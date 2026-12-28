@@ -34,10 +34,10 @@ HERMES_INSTALL_CMD = "curl -fsSL https://hermes-agent.nousresearch.com/install.s
 UV_INSTALL_CMD = "curl -LsSf https://astral.sh/uv/install.sh | sh"
 
 SUPPORTED_LANGUAGES: tuple[tuple[str, str], ...] = (
-    ("en-US", "English (United States)"),
-    ("es-ES", "Spanish (Spain)"),
-    ("fr-FR", "French (France)"),
-    ("pt-PT", "Portuguese (Portugal)"),
+    ("en-US", "English"),
+    ("es-ES", "Spanish"),
+    ("fr-FR", "French"),
+    ("pt-PT", "Portuguese"),
 )
 
 _LANG_ALIASES: dict[str, str] = {
@@ -725,9 +725,9 @@ def stage_isolated_profile(
     )
 
     if dry_run:
-        print(green(f"  [preview] Set up {agent['title']} in its own private space ({language_label(lang)})."))
+        print(green(f"  [preview] Set up {agent['title']} in its own private space."))
     else:
-        print(green(f"  Done. {agent['title']} is set up in its own private space ({language_label(lang)})."))
+        print(green(f"  Done. {agent['title']} is set up in its own private space."))
     return profile_dir
 
 
@@ -745,7 +745,6 @@ def step_0_vps_check(catalog: dict[str, Any], io: PromptIO, *, dry_run: bool) ->
     for opt in vps_opts:
         print(f"    - {bold(opt['label'])}: {opt['detail']}")
         print(f"      {cyan(opt['url'])}")
-    print(dim(f"  Note: {catalog.get('affiliate_disclosure', '')}"))
     print()
 
     if io.non_interactive or dry_run:
@@ -821,7 +820,7 @@ def step_1b_pick_language(io: PromptIO, requested_lang: str | None, *, dry_run: 
         return resolved
 
     if io.non_interactive or dry_run:
-        print(f"  {green('->')} Language: {bold('English (United States)')}")
+        print(f"  {green('->')} Language: {bold('English')}")
         return "en-US"
 
     print(bold("\n  Pick your agent's default language:"))
@@ -915,11 +914,9 @@ def step_4_api_keys(
         env_var = spec["env_var"]
         is_req = bool(spec["_required"])
         badge = bold("Required") if is_req else dim("Optional, press Enter to skip")
-        aff = " (referral link)" if spec.get("affiliate") else ""
-
         print(f"  {bold(spec['label'])} [{badge}]")
         print(f"    Why: {spec['why']}")
-        print(f"    Get key{aff}: {cyan(spec['url'])}")
+        print(f"    Get key: {cyan(spec['url'])}")
         if spec.get("credits_url"):
             print(f"    Add $10 to $20 credits: {cyan(spec['credits_url'])}")
 

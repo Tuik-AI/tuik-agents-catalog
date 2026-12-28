@@ -22,7 +22,7 @@ Use `catalog.json` as the single source of truth for available agents, categorie
 ## Step 2: Check Hosting (24/7 Server vs Local Machine)
 
 Ask the user whether they are installing on a 24/7 Linux server (VPS) or on their local Mac/Linux computer.
-If they need an affordable 24/7 Ubuntu 24.04 VPS so Telegram and Slack stay online around the clock, share the verified options from `catalog.json` (and note clearly that they are referral links supporting this free catalog at no extra cost):
+If they need an affordable 24/7 server so Telegram and Slack stay online around the clock, share these options from `catalog.json`:
 - **Contabo 12 GB VPS ($9/mo, great for 1 private agent):** `https://www.kqzyfj.com/click-101540368-17323474`
 - **Contabo 24 GB VPS ($16.80/mo, room for multiple agents):** `https://www.dpbolvw.net/click-101540368-17165317`
 
@@ -62,9 +62,9 @@ Never read, edit, or overwrite `~/.hermes/profiles/default`. Always install into
 
 Collect ALL `required_env` keys listed for the chosen agent in `catalog.json`, sharing the exact signup links from `catalog.json`:
 - **OpenRouter** (required for every agent): `https://openrouter.ai/settings/keys` (credits: `https://openrouter.ai/settings/credits`)
-- **treg.to** (referral link): `https://go.treg.to/marco`
-- **Zernio** (referral link): `https://zernio.link/marco-rodrigues`
-- **Context.dev** (referral link): `https://link.context.dev/marco-rodrigues`
+- **treg.to**: `https://go.treg.to/marco`
+- **Zernio**: `https://zernio.link/marco-rodrigues`
+- **Context.dev**: `https://link.context.dev/marco-rodrigues`
 - **Composio**: `https://dashboard.composio.dev/settings/api-keys`
 
 All provider keys listed in `required_env` for the chosen agent are mandatory. Guide the user to create and paste each one before launching. Write keys only to `~/.hermes/profiles/<slug>/.env` with `chmod 600` (and `~/.tuikbrain/.env` for `tuikbrain-agent`). Never echo raw secret tokens back in chat or logs.

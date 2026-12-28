@@ -199,15 +199,13 @@ Every agent runs for free on your Mac or Linux computer. If you want your Telegr
 
 ---
 
-## 🔑 Accounts and Transparent Referral Note
+## 🔑 Accounts Needed
 
 1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required for every agent):** One single key handles chat, web lookup, photo reading, and voice notes. [Add $10 to $20 in credits here](https://openrouter.ai/settings/credits).
-2. **[treg.to](https://go.treg.to/marco) (Referral link):** Pay-as-you-go LinkedIn, X, company, and verified email/phone lookup for LinkedIn, Competitor Analysis, Lead Sourcing, Recruiter, and Second Brain contact research.
-3. **[Zernio](https://zernio.link/marco-rodrigues) (Referral link):** 1-tap LinkedIn connection for publishing, scheduling, and approved outreach on LinkedIn Agent and Lead Sourcing Agent.
-4. **[Context.dev](https://link.context.dev/marco-rodrigues) (Referral link):** G2, Google Maps, and Reddit review data plus competitor logos and brand colors for Competitor Analysis Agent.
+2. **[treg.to](https://go.treg.to/marco):** Pay-as-you-go LinkedIn, X, company, and verified email/phone lookup for LinkedIn, Competitor Analysis, Lead Sourcing, Recruiter, and Second Brain contact research.
+3. **[Zernio](https://zernio.link/marco-rodrigues):** 1-tap LinkedIn connection for publishing, scheduling, and approved outreach on LinkedIn Agent and Lead Sourcing Agent.
+4. **[Context.dev](https://link.context.dev/marco-rodrigues):** G2, Google Maps, and Reddit review data plus competitor logos and brand colors for Competitor Analysis Agent.
 5. **[Composio](https://dashboard.composio.dev/settings/api-keys):** One key for 1-click sign-in links across Gmail, Outlook, Calendar, Notion, Drive, Slack, Google Sheets, and CRMs.
-
-**Honest referral note:** The Contabo, treg.to, Zernio, and Context.dev links above are referral links. They cost you nothing extra and help fund free updates, fixes, and new agents in this catalog.
 
 ---
 

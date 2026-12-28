@@ -57,7 +57,7 @@ Help me install a free self-hosted agent from https://github.com/Tuik-AI/tuik-fr
 
 Follow these steps in order and keep all explanations in plain English:
 1. Read catalog.json and skills/tuik-agents/SKILL.md from the repository.
-2. First ask me if I want to run the agent on a 24/7 Linux server (VPS) or on this local computer. If I need an affordable 24/7 server, share these two Ubuntu 24.04 VPS options (note they are referral links that support this free catalog):
+2. First ask me if I want to run the agent on a 24/7 server or on this local computer. If I need an affordable 24/7 server, share these two server options:
    - Contabo 12 GB VPS ($9/month, great for 1 agent): https://www.kqzyfj.com/click-101540368-17323474
    - Contabo 24 GB VPS ($16.80/month, room for multiple agents): https://www.dpbolvw.net/click-101540368-17165317
 3. Show me the available agents grouped by For Founders, For Companies, and For Everyone (from catalog.json) and ask which agent and default language (`en-US`, `es-ES`, `fr-FR`, or `pt-PT`) I want to install.
@@ -65,7 +65,7 @@ Follow these steps in order and keep all explanations in plain English:
    curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
 5. If I picked tuikbrain-agent, also guide me through starting PostgreSQL (pgvector) from https://github.com/Tuik-AI/tuikbrain and running `uv tool install tuikbrain && tuikbrain init --vault ~/brain`.
 6. Run the repo's installer for my chosen agent and language (for example `bash install.sh --agent <slug> --lang <lang>`) so it creates a clean isolated profile under `~/.hermes/profiles/<slug>` without ever touching the `default` profile, writes `TUIK_AGENT_LANG=<lang>` into `.env`, hydrates all profile paths, bundles `openrouter-everything`, sets `chmod 600` on `.env`, and sets executable permissions on hooks and scripts.
-7. Collect ALL required API keys (`required_env`) listed for that specific agent in catalog.json before launching, sharing the exact signup links from catalog.json (OpenRouter: https://openrouter.ai/settings/keys, credits: https://openrouter.ai/settings/credits, treg.to referral: https://go.treg.to/marco, Zernio referral: https://zernio.link/marco-rodrigues, Context.dev referral: https://link.context.dev/marco-rodrigues, Composio: https://dashboard.composio.dev/settings/api-keys). Never print my secret keys back to chat or commit them anywhere.
+7. Collect ALL required API keys (`required_env`) listed for that specific agent in catalog.json before launching, sharing the exact signup links from catalog.json (OpenRouter: https://openrouter.ai/settings/keys, credits: https://openrouter.ai/settings/credits, treg.to: https://go.treg.to/marco, Zernio: https://zernio.link/marco-rodrigues, Context.dev: https://link.context.dev/marco-rodrigues, Composio: https://dashboard.composio.dev/settings/api-keys). Never print my secret keys back to chat or commit them anywhere.
 8. Help me finish connecting Telegram (via @BotFather + auto-detecting my Telegram user ID on /start) or Slack (using the bundled `slack-app-manifest.yaml` in the profile folder, plus `hermes --profile tuik-pm-agent mcp login notion` for Project Manager Agent), then start the gateway and verify it is running cleanly.
 ```
 
