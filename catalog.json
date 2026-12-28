@@ -20,14 +20,14 @@
     {
       "id": "contabo-12gb",
       "label": "Contabo 12 GB VPS ($9/mo)",
-      "detail": "Ubuntu 24.04, 12 GB RAM. Great for 1 private agent running 24/7.",
+      "detail": "Great for 1 private agent running 24/7 (12 GB memory).",
       "url": "https://www.kqzyfj.com/click-101540368-17323474",
       "affiliate": true
     },
     {
       "id": "contabo-24gb",
       "label": "Contabo 24 GB VPS ($16.80/mo)",
-      "detail": "Ubuntu 24.04, 24 GB RAM. Room for multiple agents running side by side.",
+      "detail": "Room for several private agents running side by side (24 GB memory).",
       "url": "https://www.dpbolvw.net/click-101540368-17165317",
       "affiliate": true
     }
@@ -320,7 +320,7 @@
           "env_var": "OPENROUTER_API_KEY",
           "provider": "openrouter",
           "label": "OpenRouter API key",
-          "why": "Powers ICP discovery, prospect scoring, and personalized openers.",
+          "why": "Learns your ideal customers, scores leads, and writes personalized openers.",
           "url": "https://openrouter.ai/settings/keys",
           "credits_url": "https://openrouter.ai/settings/credits",
           "affiliate": false

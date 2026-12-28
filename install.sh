@@ -111,7 +111,7 @@ main() {
 
   local catalog_dir=""
   if ! catalog_dir="$(resolve_local_catalog)"; then
-    echo "Downloading Tuik Free Agents Catalog..."
+    echo "Getting your Tuik Agents setup ready..."
     TMP_CATALOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tuik-catalog.XXXXXX")"
     catalog_dir="$(fetch_remote_catalog "$TMP_CATALOG_DIR")"
   fi

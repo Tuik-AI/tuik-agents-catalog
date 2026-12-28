@@ -10,6 +10,8 @@ license: MIT
 
 Use this skill when the user asks you to install, set up, or upgrade a self-hosted Telegram or Slack AI agent from `https://github.com/Tuik-AI/tuik-free-agents-catalog`.
 
+**Tone rule:** Always speak to the user in plain, friendly, non-technical English. Never mention raw environment variable names (like `TREG_TOKEN`), file permissions (`chmod 600`), `.env` file paths, or internal architecture details unless the user specifically asks. Handle all technical steps quietly in the background.
+
 ## Step 1: Load `catalog.json`
 
 Read `catalog.json` from the local checkout if present, or fetch it from:
@@ -65,7 +67,7 @@ Collect ALL `required_env` keys listed for the chosen agent in `catalog.json`, s
 - **Context.dev** (referral link): `https://link.context.dev/marco-rodrigues`
 - **Composio**: `https://dashboard.composio.dev/settings/api-keys`
 
-All provider keys listed in `required_env` for the chosen agent are mandatory — guide the user to create and paste each one before launching. Write keys only to `~/.hermes/profiles/<slug>/.env` with `chmod 600` (and `~/.tuikbrain/.env` for `tuikbrain-agent`). Never echo raw secret tokens back in chat or logs.
+All provider keys listed in `required_env` for the chosen agent are mandatory. Guide the user to create and paste each one before launching. Write keys only to `~/.hermes/profiles/<slug>/.env` with `chmod 600` (and `~/.tuikbrain/.env` for `tuikbrain-agent`). Never echo raw secret tokens back in chat or logs.
 
 ## Step 7: Connect Channel and Verify
 
