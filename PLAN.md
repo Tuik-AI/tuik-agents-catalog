@@ -6,10 +6,10 @@ This document lays out the architecture, security model, sync pipeline, and open
 
 ## 1. Strategic Thesis: Free Self-Hosted Catalog + Custom Services Funnel
 
-Running hosted multi-tenant SaaS for 9 different personal and company AI agents creates high support overhead, server billing liability, OAuth compliance risk, and customer credential custody exposure. Flipping to a **100% self-hosted open-source catalog** turns those liabilities into growth advantages:
+Running hosted multi-tenant SaaS across a growing lineup of personal and company AI agents creates high support overhead, server billing liability, OAuth compliance risk, and customer credential custody exposure. Flipping to a **100% self-hosted open-source catalog** turns those liabilities into growth advantages:
 
 1. **Zero SaaS hosting by Tuik:** Every user runs their own agent on their own Mac, Linux desktop, or $9/month Ubuntu VPS. Tuik holds zero customer API keys, zero personal notes, zero baby logs, and zero Slack/Telegram tokens.
-2. **Free forever, zero friction:** Anyone can install any of the 9 agents in one terminal command (or by pasting one prompt into Claude Code, Cursor, Codex, or Hermes Agent).
+2. **Free forever, zero friction:** Anyone can install any agent in the catalog in one terminal command (or by pasting one prompt into Claude Code, Cursor, Codex, or Hermes Agent).
 3. **Recurring affiliate revenue on required infrastructure:** The catalog, installer wizard, AI install prompt, and `tuik.ai` pages naturally surface verified referral links for the exact tools users actually need:
    - **Contabo 12 GB VPS ($9/mo):** `https://www.kqzyfj.com/click-101540368-17323474`
    - **Contabo 24 GB VPS ($16.80/mo):** `https://www.dpbolvw.net/click-101540368-17165317`
@@ -22,7 +22,7 @@ Running hosted multi-tenant SaaS for 9 different personal and company AI agents 
 
 ## 2. Three-Category Catalog Architecture
 
-All 9 agents live in one clean monorepo organized by buyer intent, backed by a single machine-readable `catalog.json`:
+Every agent in this growing catalog lives in one clean monorepo organized by buyer intent, backed by a single machine-readable `catalog.json` (new agents slot straight into any category):
 
 | Category | Directory | Agents | Primary Persona | Funnel Goal |
 |---|---|---|---|---|
@@ -30,7 +30,7 @@ All 9 agents live in one clean monorepo organized by buyer intent, backed by a s
 | **For Companies** | `for-companies/` | `tuik-pm-agent`, `tuik-lead-sourcing-agent`, `tuik-recruiter-agent` | Product, sales, and hiring teams | Direct B2B lead engine for custom Slack/Notion/CRM/recruiting automation at `tuik.ai` |
 | **For Everyone** | `for-everyone/` | `tuik-parenting-agent`, `tuik-astrology-agent`, `tuik-english-coach-agent` | Consumers, families, language learners | Viral word-of-mouth reach, GitHub stars, community goodwill, low-friction 1-key (`OpenRouter`) entry point |
 
-### Shared Runtime Standard Across All 9 Agents
+### Shared Runtime Standard Across Every Agent
 
 Every exported agent follows one strict engineering contract:
 
@@ -82,7 +82,7 @@ Production catalog agents are developed and tested on the maintainer host in iso
 ## 5. Release and Public Launch Playbook
 
 ### Phase 1: Private Staging (Current State)
-- Keep `Tuik-AI/tuik-free-agents-catalog` **PRIVATE** while reviewing all 9 agents, installer output, and the `tuik.ai` website prototype.
+- Keep `Tuik-AI/tuik-free-agents-catalog` **PRIVATE** while reviewing the initial agent lineup, installer output, and the `tuik.ai` website prototype.
 - Keep `tuik.ai` live production unchanged until the catalog repo is flipped public (avoiding 404 errors on public `curl` commands).
 
 ### Phase 2: Flip to Public + Website Cutover
@@ -93,6 +93,6 @@ Production catalog agents are developed and tested on the maintainer host in iso
 5. Verify every `curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh` command works cleanly on a fresh Ubuntu 24.04 VM and a macOS machine.
 
 ### Phase 3: Launch Distribution and Ongoing Growth Loop
-- **Day 1 Launch Post (LinkedIn + X + Hacker News / Reddit):** Open-sourcing 9 production Telegram and Slack agents in 1 command, showing transparent costs ($9/mo VPS + own OpenRouter key) and zero lock-in.
+- **Day 1 Launch Post (LinkedIn + X + Hacker News / Reddit):** Open-sourcing a growing catalog of production Telegram and Slack agents in 1 command, showing transparent costs ($9/mo VPS + own OpenRouter key) and zero lock-in.
 - **Short Demo Clips per Category:** 45-second screen recordings showing 1-command install to live Telegram/Slack reply for Founders (LinkedIn + Second Brain), Companies (PM + Lead Sourcing + Recruiter), and Everyone (Nina Parenting + Astrology + English Coach).
 - **Ongoing Maintenance Cadence:** Weekly sync via `python3 scripts/sync_catalog.py`, tagged GitHub releases when new agents or skills land, and quarterly model-stack refreshes in one place.

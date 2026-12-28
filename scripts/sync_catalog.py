@@ -10,7 +10,7 @@ secret token, personal ID, forbidden runtime artifact, or hardcoded host root
 path remains anywhere in the catalog.
 
 Usage:
-    python3 scripts/sync_catalog.py                     # sync all 9 catalog agents + shared plugins
+    python3 scripts/sync_catalog.py                     # sync all catalog agents + shared plugins
     python3 scripts/sync_catalog.py --only tuik-pm-agent
     python3 scripts/sync_catalog.py --allow-missing     # skip agents whose source profile does not exist yet
     python3 scripts/sync_catalog.py --audit-only        # run strict security & hygiene audit only

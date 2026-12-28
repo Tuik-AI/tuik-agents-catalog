@@ -202,7 +202,8 @@ def resolve_agent(catalog: dict[str, Any], raw_query: str) -> dict[str, Any] | N
 
 
 def print_agent_list(catalog: dict[str, Any]) -> None:
-    print(bold("\nTuik Free Agents Catalog (9 self-hosted agents)\n"))
+    count = len(catalog.get("agents", []))
+    print(bold(f"\nTuik Free Agents Catalog ({count} self-hosted agents)\n"))
     by_cat: dict[str, list[dict[str, Any]]] = {}
     for ag in catalog["agents"]:
         by_cat.setdefault(ag["category"], []).append(ag)
@@ -1023,7 +1024,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--catalog-dir", type=Path, default=Path(__file__).resolve().parent.parent, help="Path to local catalog directory")
     parser.add_argument("--dry-run", action="store_true", help="Preview install steps (stages files only if --home is also set)")
     parser.add_argument("--non-interactive", action="store_true", help="Do not prompt; use flags and defaults")
-    parser.add_argument("--list", action="store_true", help="List all 9 agents by category and exit")
+    parser.add_argument("--list", action="store_true", help="List all catalog agents by category and exit")
     return parser.parse_args(argv)
 
 

@@ -1,19 +1,19 @@
 <p align="center">
-  <img src="assets/banner.png" alt="Tuik Free Agents Catalog: 9 free AI agents, installed in 1 command." width="100%" />
+  <img src="assets/banner.png" alt="Tuik Free Agents Catalog: Free AI agents, installed in 1 command." width="100%" />
 </p>
 
 <h1 align="center">🧰 Tuik Free Agents Catalog</h1>
 
 <p align="center">
-  <strong>9 practical AI agents you install in one command and own completely.</strong><br/>
-  Runs privately in Telegram or Slack on your own computer or a $9/month Linux server, with zero monthly fee from Tuik.
+  <strong>Free self-hosted AI agents for founders, companies, and everyday life.</strong><br/>
+  Installed in one command on your own computer or a $9/month Linux server, with new agents added regularly.
 </p>
 
 <p align="center">
   <a href="#-1-command-install">1-Command Install</a> •
   <a href="#-ask-your-ai-agent-to-install-it">Ask Your AI</a> •
   <a href="#-speaks-4-languages-out-of-the-box">4 Languages</a> •
-  <a href="#-the-9-free-agents">The 9 Agents</a> •
+  <a href="#-browse-the-catalog">Browse Catalog</a> •
   <a href="#-need-a-247-server">24/7 Server</a> •
   <a href="#-want-a-custom-agent-for-your-company">Custom Agents</a>
 </p>
@@ -22,7 +22,7 @@
 
 Have you ever tried to add AI to your daily work and realized twenty minutes later that you were signed up for four separate $99/month subscriptions, handing your private notes to someone else's cloud, and still copy-pasting between tabs?
 
-We built the **Tuik Free Agents Catalog** at [tuik.ai](https://tuik.ai) to kill that setup tax for good. Instead of paying per-seat software fees for tools that trap your data, you run **9 focused, ready-to-use agents** right inside **Telegram** or **Slack** on hardware you control. Every agent is free forever, locked inside its own private folder, works in **4 languages**, and uses your own pay-as-you-go accounts.
+We built the **Tuik Free Agents Catalog** at [tuik.ai](https://tuik.ai) to kill that setup tax for good. Instead of paying per-seat software fees for tools that trap your data, you get a growing catalog of **free, ready-to-use AI agents** running right inside **Telegram** or **Slack** on hardware you control. Every agent is free forever, locked inside its own private folder, works in **4 languages**, and uses your own pay-as-you-go accounts.
 
 ---
 
@@ -33,7 +33,7 @@ We built the **Tuik Free Agents Catalog** at [tuik.ai](https://tuik.ai) to kill 
 | Install an agent in one terminal command | [1-Command Install](#-1-command-install) |
 | Let Claude Code, Cursor, Codex, or Hermes install it for me | [Ask Your AI Agent to Install It](#-ask-your-ai-agent-to-install-it) |
 | See the 4 supported languages | [Speaks 4 Languages Out of the Box](#-speaks-4-languages-out-of-the-box) |
-| Browse all 9 agents (Founders, Companies, Everyone) | [The 9 Free Agents](#-the-9-free-agents) |
+| Browse the catalog (Founders, Companies, Everyone) | [Browse the Catalog](#-browse-the-catalog) |
 | Pick a $9/month 24/7 Linux server and get my keys | [Need a 24/7 Server](#-need-a-247-server) |
 | See how privacy and approval guards work | [Built for Privacy and Safety](#-built-for-privacy-and-safety) |
 | Hire Tuik to build a custom agent for my team | [Want a Custom Agent for Your Company](#-want-a-custom-agent-for-your-company) |
@@ -58,7 +58,7 @@ curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/ma
 ### What the guided installer handles for you
 
 1. **24/7 server check:** Asks whether you are on a 24/7 Linux server or your own laptop, and shares affordable Ubuntu server options if you want one.
-2. **Pick your agent and language:** Choose from all 9 agents across **For Founders**, **For Companies**, and **For Everyone**, plus your default language (`en-US`, `es-ES`, `fr-FR`, or `pt-PT`).
+2. **Pick your agent and language:** Choose any agent from the catalog across **For Founders**, **For Companies**, and **For Everyone**, plus your default language (`en-US`, `es-ES`, `fr-FR`, or `pt-PT`).
 3. **Automatic engine setup:** Installs [Hermes Agent](https://hermes-agent.nousresearch.com/docs) automatically if missing, and guides Postgres setup if you choose Second Brain Agent.
 4. **Clean isolated folder:** Creates a dedicated `~/.hermes/profiles/<agent-name>` setup and never touches your `default` profile or other agents.
 5. **Only the keys you actually need:** Prompts strictly for that agent's required and optional keys, lets you skip optional ones, and checks every key live.
@@ -70,7 +70,7 @@ curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/ma
 
 Already using **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**? Skip the manual steps and paste this single prompt into your coding assistant:
 
-> Install an agent from `https://github.com/Tuik-AI/tuik-free-agents-catalog` following `INSTALL_WITH_AI.md`. First ask me whether I am installing on a 24/7 Linux server or my local machine (and share the Contabo $9/mo 12 GB or $16.80/mo 24 GB server links from `catalog.json` if I need one). Then show me the 9 agents grouped by For Founders, For Companies, and For Everyone, ask which agent and default language (`en-US`, `es-ES`, `fr-FR`, or `pt-PT`) I want, read `catalog.json` for its exact required and optional keys with signup links, run `install.sh` with `--lang` to create an isolated profile without touching `default`, and walk me through connecting Telegram or Slack.
+> Install an agent from `https://github.com/Tuik-AI/tuik-free-agents-catalog` following `INSTALL_WITH_AI.md`. First ask me whether I am installing on a 24/7 Linux server or my local machine (and share the Contabo $9/mo 12 GB or $16.80/mo 24 GB server links from `catalog.json` if I need one). Then show me the available catalog agents grouped by For Founders, For Companies, and For Everyone, ask which agent and default language (`en-US`, `es-ES`, `fr-FR`, or `pt-PT`) I want, read `catalog.json` for its exact required and optional keys with signup links, run `install.sh` with `--lang` to create an isolated profile without touching `default`, and walk me through connecting Telegram or Slack.
 
 See [INSTALL_WITH_AI.md](INSTALL_WITH_AI.md) for direct one-line prompts for every single agent.
 
@@ -91,7 +91,9 @@ Pick your default language during setup (with `--lang pt-PT`, `--lang es-ES`, `-
 
 ---
 
-## 🧩 The 9 Free Agents
+## 🧩 Browse the Catalog
+
+This catalog grows over time as we build and open-source new agents. Every agent below installs in one command.
 
 ### 🚀 For Founders
 
@@ -140,7 +142,7 @@ Every agent runs for free on your Mac or Linux computer. If you want your Telegr
 
 You pay the providers directly for what you use (often $5 to $30 a month depending on how heavily you chat) and **$0 to Tuik**:
 
-1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required for all 9 agents):** One single key handles chat, web lookup, photo reading, and voice notes. [Add $10 to $20 in credits here](https://openrouter.ai/settings/credits).
+1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required for every agent):** One single key handles chat, web lookup, photo reading, and voice notes. [Add $10 to $20 in credits here](https://openrouter.ai/settings/credits).
 2. **[treg.to](https://go.treg.to/marco) (Referral link):** Pay-as-you-go LinkedIn, X, company, and verified email/phone lookup for LinkedIn, Competitor Analysis, Lead Sourcing, Recruiter, and optional Second Brain contact research.
 3. **[Zernio](https://zernio.link/marco-rodrigues) (Referral link):** Optional 1-tap LinkedIn connection for publishing, scheduling, and approved outreach.
 4. **[Context.dev](https://link.context.dev/marco-rodrigues) (Referral link):** Optional G2, Google Maps, and Reddit review data plus competitor logos and brand colors.
@@ -164,7 +166,7 @@ Every agent ships with strict safety boundaries switched on from day one:
 
 ## 🤝 Want a Custom Agent for Your Company?
 
-All 9 agents in this catalog are free forever to self-host. If your company wants a private AI agent custom-built around your internal tools, databases, approval rules, and workflows, we build and hand over production systems you own at **[tuik.ai](https://tuik.ai)**.
+Every agent in this catalog is free forever to self-host, and we add new ones regularly. If your company wants a private AI agent custom-built around your internal tools, databases, approval rules, and workflows, we build and hand over production systems you own at **[tuik.ai](https://tuik.ai)**.
 
 - Book a quick call at **[tuik.ai](https://tuik.ai)** to talk through your team's workflow.
 - Curious how this catalog is maintained and structured? Read [PLAN.md](PLAN.md).

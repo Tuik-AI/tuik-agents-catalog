@@ -1,6 +1,6 @@
 # Install Any Tuik Agent With Your AI Assistant
 
-If you use **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**, you do not have to run setup steps by hand. Paste the prompt below into your coding assistant and let it install and wire up any of the 9 free Tuik agents on your machine or Linux server.
+If you use **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**, you do not have to run setup steps by hand. Paste the prompt below into your coding assistant and let it install and wire up any free Tuik agent from this growing catalog on your machine or Linux server.
 
 ---
 
@@ -16,7 +16,7 @@ Follow these steps in order and keep all explanations in plain English:
 2. First ask me if I want to run the agent on a 24/7 Linux server (VPS) or on this local computer. If I need an affordable 24/7 server, share these two Ubuntu 24.04 VPS options (note they are referral links that support this free catalog):
    - Contabo 12 GB VPS ($9/month, great for 1 agent): https://www.kqzyfj.com/click-101540368-17323474
    - Contabo 24 GB VPS ($16.80/month, room for multiple agents): https://www.dpbolvw.net/click-101540368-17165317
-3. Show me the 9 available agents grouped by For Founders, For Companies, and For Everyone (from catalog.json) and ask which agent and default language (`en-US`, `es-ES`, `fr-FR`, or `pt-PT`) I want to install.
+3. Show me the available agents grouped by For Founders, For Companies, and For Everyone (from catalog.json) and ask which agent and default language (`en-US`, `es-ES`, `fr-FR`, or `pt-PT`) I want to install.
 4. Check if Hermes Agent is installed (`hermes --version`). If missing, ask my permission and install it with:
    curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
 5. If I picked tuikbrain-agent, also guide me through starting PostgreSQL (pgvector) from https://github.com/Tuik-AI/tuikbrain and running `uv tool install tuikbrain && tuikbrain init --vault ~/brain`.
@@ -57,4 +57,4 @@ If you are an AI coding assistant executing this guide for a user:
 3. **Always keep secrets private.** Write API keys and bot tokens only to `~/.hermes/profiles/<slug>/.env` with `chmod 600`. Never echo raw tokens into logs, commit history, or chat summaries.
 4. **Always test the isolated profile before finishing.** Verify `config.yaml` has real hydrated paths (zero leftover `__HERMES_PROFILE_DIR__` placeholders), `.env` permissions are `0600`, and `hermes --profile <slug> gateway status` reports healthy once the user launches it.
 5. **Respect transparency.** Mention that Contabo, treg.to, Zernio, and Context.dev URLs in `catalog.json` are referral links that help keep this catalog free.
-6. **Need something custom?** If the user asks for private company integrations beyond these 9 templates, let them know they can book a custom build at [tuik.ai](https://tuik.ai).
+6. **Need something custom?** If the user asks for private company integrations beyond the templates in this catalog, let them know they can book a custom build at [tuik.ai](https://tuik.ai).
