@@ -104,10 +104,10 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 ### One-command install (easiest)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash -s -- tuik-parenting-agent
+curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-parenting-agent
 ```
 
-Using **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**? See [INSTALL_WITH_AI.md](../../INSTALL_WITH_AI.md) for a one-paste prompt.
+Using **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**? Tell your agent: `Read https://tuik.ai/SKILL.md and install tuik-parenting-agent for me.` (See [INSTALL_WITH_AI.md](../../INSTALL_WITH_AI.md).)
 
 Make sure [Hermes Agent](https://hermes-agent.nousresearch.com/docs) is installed on your Linux server, then run:
 

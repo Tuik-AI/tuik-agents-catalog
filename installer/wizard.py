@@ -443,7 +443,12 @@ def write_env_atomic(env_path: Path, updates: dict[str, str], *, template_path: 
         raise
 
 
-def hydrate_profile_placeholders(profile_dir: Path, home_dir: Path) -> int:
+def hydrate_profile_placeholders(
+    profile_dir: Path,
+    home_dir: Path,
+    *,
+    skip_rel_paths: frozenset[str] = frozenset(),
+) -> int:
     """Replace __HERMES_PROFILE_DIR__ and __TUIKBRAIN_VAULT__ in config & scripts."""
     replacements = {
         "__HERMES_PROFILE_DIR__": str(profile_dir),
@@ -452,7 +457,11 @@ def hydrate_profile_placeholders(profile_dir: Path, home_dir: Path) -> int:
     hydrated_files = 0
     for root_str, _, filenames in os.walk(profile_dir):
         root_path = Path(root_str)
+        rel_root = root_path.relative_to(profile_dir)
         for fname in filenames:
+            rel_posix = (rel_root / fname).as_posix() if rel_root != Path(".") else fname
+            if rel_posix in skip_rel_paths:
+                continue
             fpath = root_path / fname
             if fpath.suffix.lower() not in {".yaml", ".yml", ".json", ".sh", ".py", ".md", ".example", ".txt"}:
                 continue
@@ -517,6 +526,110 @@ def find_hermes_venv_python(hermes_bin: str | None, home_dir: Path) -> str:
         if c.is_file() and os.access(c, os.X_OK):
             return str(c)
     return sys.executable
+
+
+# Paths preserved verbatim during --upgrade so user secrets, settings, DBs, and notes are never overwritten.
+UPGRADE_PROTECTED_FILES = frozenset({
+    ".env",
+    "config.yaml",
+    "auth.json",
+    "state.db",
+    "projects.db",
+    "cron/jobs.json",
+})
+
+UPGRADE_PROTECTED_DIRS = frozenset({
+    "workspace",
+    "sessions",
+    "memories",
+    "runtime",
+    "logs",
+    "cache",
+    "audio_cache",
+    "image_cache",
+    "backups",
+    "plugin-data",
+    "pairing",
+})
+
+
+def upgrade_isolated_profile(
+    *,
+    catalog_dir: Path,
+    agent: dict[str, Any],
+    home_dir: Path,
+    dry_run: bool,
+    write_files: bool,
+) -> Path:
+    """Refresh templates, hooks, plugins, and skills in place without touching user data."""
+    slug = agent["slug"]
+    if slug == "default":
+        raise ValueError("Refusing to upgrade the default profile.")
+
+    src_agent_dir = catalog_dir / agent["path"]
+    if not src_agent_dir.is_dir():
+        raise FileNotFoundError(f"Agent template folder missing: {src_agent_dir}")
+
+    profile_dir = home_dir / ".hermes" / "profiles" / slug
+    if not profile_dir.is_dir():
+        print(red(f"Error: Profile '{slug}' does not exist at {profile_dir}."), file=sys.stderr)
+        print(f"Run a fresh install first (without --upgrade): install.sh --agent {slug}", file=sys.stderr)
+        raise SystemExit(2)
+
+    if not write_files:
+        print(dim(f"  [dry-run] Would upgrade templates/hooks/plugins/skills in: {profile_dir}"))
+        print(dim("  [dry-run] Would preserve .env, config.yaml, state.db, cron/jobs.json, and workspace/"))
+        return profile_dir
+
+    updated_count = 0
+    for root_str, _, filenames in os.walk(src_agent_dir):
+        root_path = Path(root_str)
+        rel_root = root_path.relative_to(src_agent_dir)
+        if rel_root.parts and rel_root.parts[0] in UPGRADE_PROTECTED_DIRS:
+            continue
+        dest_root = profile_dir / rel_root
+        dest_root.mkdir(parents=True, exist_ok=True)
+        for fname in filenames:
+            rel_file = (rel_root / fname).as_posix() if rel_root != Path(".") else fname
+            if rel_file in UPGRADE_PROTECTED_FILES:
+                continue
+            shutil.copy2(root_path / fname, dest_root / fname)
+            updated_count += 1
+
+    # Refresh required shared plugins
+    shared_src_root = catalog_dir / "shared-plugins"
+    shared_plugins = list(agent.get("shared_plugins") or [
+        "openrouter-everything",
+        "model-providers/openrouter-everything",
+    ])
+    for plugin_rel in shared_plugins:
+        src_plugin = shared_src_root / plugin_rel
+        dest_plugin = profile_dir / "plugins" / plugin_rel
+        if src_plugin.is_dir():
+            if dest_plugin.exists():
+                shutil.rmtree(dest_plugin)
+            shutil.copytree(src_plugin, dest_plugin)
+
+    # Hydrate placeholders ONLY in refreshed template files (never touch user config.yaml or .env)
+    hydrate_profile_placeholders(profile_dir, home_dir, skip_rel_paths=UPGRADE_PROTECTED_FILES)
+
+    # Restore executable permissions on hooks and scripts
+    for folder in ("agent-hooks", "scripts"):
+        fdir = profile_dir / folder
+        if fdir.is_dir():
+            for item in fdir.iterdir():
+                if item.is_file() and item.suffix in (".py", ".sh"):
+                    os.chmod(item, 0o755)
+
+    # Ensure .env stays 0600 if present (never modifying its contents)
+    env_file = profile_dir / ".env"
+    if env_file.is_file():
+        os.chmod(env_file, 0o600)
+
+    tag = "[sandbox dry-run] Upgraded" if dry_run else "Upgraded"
+    print(green(f"  {tag} {updated_count} template/code files in {profile_dir}"))
+    print(dim("  Preserved: .env, config.yaml, state.db, cron/jobs.json, and workspace/"))
+    return profile_dir
 
 
 def stage_isolated_profile(
@@ -1022,6 +1135,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     parser.add_argument("--channel", default=None, help="Channel for dual-channel agents: telegram, slack, or telegram,slack")
     parser.add_argument("--home", type=Path, default=None, help="Override $HOME for isolated sandbox installs/tests")
     parser.add_argument("--catalog-dir", type=Path, default=Path(__file__).resolve().parent.parent, help="Path to local catalog directory")
+    parser.add_argument("--upgrade", action="store_true", help="Refresh an existing profile's templates/hooks/plugins/skills without overwriting .env, config.yaml, DBs, or workspace")
     parser.add_argument("--dry-run", action="store_true", help="Preview install steps (stages files only if --home is also set)")
     parser.add_argument("--non-interactive", action="store_true", help="Do not prompt; use flags and defaults")
     parser.add_argument("--list", action="store_true", help="List all catalog agents by category and exit")
@@ -1049,6 +1163,23 @@ def main(argv: list[str] | None = None) -> int:
 
     io = PromptIO(non_interactive=args.non_interactive)
     try:
+        if args.upgrade:
+            agent = step_1_pick_agent(catalog, io, requested_agent)
+            print(bold(f"\nUpgrading isolated profile '{agent['slug']}' (safe in-place refresh)"))
+            profile_dir = upgrade_isolated_profile(
+                catalog_dir=catalog_dir,
+                agent=agent,
+                home_dir=home_dir,
+                dry_run=args.dry_run,
+                write_files=write_files,
+            )
+            print(bold("\n------------------------------------------------------------"))
+            print(green(f"  Upgrade complete for {agent['title']} in:"))
+            print(f"    {bold(str(profile_dir))}")
+            print(f"  Restart to load updates: hermes --profile {agent['slug']} gateway restart")
+            print(bold("------------------------------------------------------------\n"))
+            return 0
+
         if not step_0_vps_check(catalog, io, dry_run=args.dry_run):
             return 0
 

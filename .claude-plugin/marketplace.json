@@ -1,0 +1,27 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-marketplace.json",
+  "name": "tuik-free-agents-catalog",
+  "description": "Free self-hosted Telegram and Slack AI agents for founders, companies, and everyday life, installed in 1 command.",
+  "owner": {
+    "name": "Tuik AI (Marco Rodrigues)",
+    "email": "marco@tuik.ai",
+    "url": "https://tuik.ai"
+  },
+  "plugins": [
+    {
+      "name": "tuik-agents",
+      "source": "./",
+      "description": "Install or upgrade any free self-hosted AI agent from the Tuik Free Agents Catalog into an isolated Hermes profile with 4-language support.",
+      "category": "productivity",
+      "tags": [
+        "ai-agents",
+        "self-hosted",
+        "telegram",
+        "slack",
+        "hermes-agent",
+        "openrouter",
+        "multilingual"
+      ]
+    }
+  ]
+}

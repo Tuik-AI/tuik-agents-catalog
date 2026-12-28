@@ -1,12 +1,18 @@
 #!/usr/bin/env bash
-# Tuik Free Agents Catalog - 1-command installer
+# Tuik Free Agents Catalog - 1-command self-hosted installer
+#
+# Inspect before running:
+#   curl -fsSL https://tuik.ai/install.sh -o install.sh && less install.sh
 #
 # Interactive menu:
-#   curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash
+#   curl -fsSL https://tuik.ai/install.sh | bash
 #
 # Targeted install (with optional language: en-US, es-ES, fr-FR, pt-PT):
-#   curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash -s -- tuik-linkedin-agent
-#   curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash -s -- --agent linkedin --lang pt-PT
+#   curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-linkedin-agent
+#   curl -fsSL https://tuik.ai/install.sh | bash -s -- --agent linkedin --lang pt-PT
+#
+# Safe in-place template upgrade (preserves .env, config.yaml, DBs, workspace):
+#   curl -fsSL https://tuik.ai/install.sh | bash -s -- --agent linkedin --upgrade
 #
 # Sandbox / dry-run test:
 #   bash install.sh --agent linkedin --lang pt-PT --dry-run --home /tmp/tuik-test-home
@@ -66,15 +72,15 @@ resolve_local_catalog() {
 }
 
 fetch_remote_catalog() {
-  TMP_CATALOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tuik-catalog.XXXXXX")"
+  local work_dir="$1"
 
   if command -v curl >/dev/null 2>&1 && command -v tar >/dev/null 2>&1; then
-    local archive="${TMP_CATALOG_DIR}/catalog.tar.gz"
+    local archive="${work_dir}/catalog.tar.gz"
     if curl -fsSL "$TUIK_TARBALL_URL" -o "$archive" 2>/dev/null; then
-      tar -xzf "$archive" -C "$TMP_CATALOG_DIR"
+      tar -xzf "$archive" -C "$work_dir"
       rm -f "$archive"
       local extracted
-      extracted="$(find "$TMP_CATALOG_DIR" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+      extracted="$(find "$work_dir" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
       if [[ -n "$extracted" && -f "${extracted}/catalog.json" ]]; then
         printf '%s\n' "$extracted"
         return 0
@@ -83,7 +89,7 @@ fetch_remote_catalog() {
   fi
 
   if command -v git >/dev/null 2>&1; then
-    local clone_dir="${TMP_CATALOG_DIR}/repo"
+    local clone_dir="${work_dir}/repo"
     if git clone --depth 1 --branch "$TUIK_REPO_REF" "$TUIK_REPO_URL" "$clone_dir" >/dev/null 2>&1; then
       printf '%s\n' "$clone_dir"
       return 0
@@ -106,7 +112,8 @@ main() {
   local catalog_dir=""
   if ! catalog_dir="$(resolve_local_catalog)"; then
     echo "Downloading Tuik Free Agents Catalog..."
-    catalog_dir="$(fetch_remote_catalog)"
+    TMP_CATALOG_DIR="$(mktemp -d "${TMPDIR:-/tmp}/tuik-catalog.XXXXXX")"
+    catalog_dir="$(fetch_remote_catalog "$TMP_CATALOG_DIR")"
   fi
 
   # Run without exec so trap cleanup EXIT always removes TMP_CATALOG_DIR

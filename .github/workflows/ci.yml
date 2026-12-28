@@ -1,0 +1,144 @@
+name: CI Security & Catalog Audit
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+jobs:
+  audit-and-test:
+    name: Security Audit, Lint & Sandbox E2E
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - name: Run Gitleaks secret scan
+        uses: gitleaks/gitleaks-action@v2
+        env:
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Set up Python 3.12
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install YAML validator
+        run: python3 -m pip install --upgrade pyyaml
+
+      - name: Run shellcheck and bash syntax checks
+        run: |
+          shellcheck install.sh
+          bash -n install.sh
+          find for-* -name "*.sh" -exec bash -n {} +
+
+      - name: Compile all Python files
+        run: |
+          PYTHONDONTWRITEBYTECODE=1 python3 - <<'PY'
+          import pathlib, py_compile
+          files = [p for p in sorted(pathlib.Path(".").rglob("*.py")) if ".git" not in p.parts]
+          for f in files:
+              py_compile.compile(str(f), doraise=True)
+          print(f"Compiled {len(files)} Python files cleanly.")
+          PY
+
+      - name: Validate catalog.json, marketplace manifests, and YAML templates
+        run: |
+          python3 - <<'PY'
+          import json, pathlib, yaml
+
+          for jf in (
+              "catalog.json",
+              "skills.sh.json",
+              ".claude-plugin/marketplace.json",
+              ".claude-plugin/plugin.json",
+              ".cursor-plugin/marketplace.json",
+              ".cursor-plugin/plugin.json",
+          ):
+              data = json.loads(pathlib.Path(jf).read_text(encoding="utf-8"))
+              assert data, f"Empty JSON in {jf}"
+
+          cat = json.loads(pathlib.Path("catalog.json").read_text(encoding="utf-8"))
+          assert cat["languages"] == ["en-US", "es-ES", "fr-FR", "pt-PT"]
+          for ag in cat["agents"]:
+              ad = pathlib.Path(ag["path"])
+              assert ad.is_dir(), f"Missing {ad}"
+              assert (ad / ag["guard_hook"]).is_file(), f"Missing guard {ag['guard_hook']}"
+
+          yaml_files = [p for p in sorted(pathlib.Path(".").rglob("*.y*ml")) if ".git" not in p.parts]
+          for yf in yaml_files:
+              yaml.safe_load(yf.read_text(encoding="utf-8"))
+          print(f"Validated catalog.json, marketplace manifests, and {len(yaml_files)} YAML files.")
+          PY
+
+      - name: Run catalog sanitizer audit gate
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/sync_catalog.py --audit-only
+
+      - name: Run sandbox fresh install and --upgrade E2E tests across all 3 categories
+        run: |
+          SANDBOX=/tmp/ci-home
+          rm -rf "$SANDBOX"
+          mkdir -p "$SANDBOX/.hermes/profiles/default"
+          printf 'DO_NOT_TOUCH\n' > "$SANDBOX/.hermes/profiles/default/sentinel.txt"
+
+          # Fresh sandbox installs across all 3 categories and 3 non-default locales
+          PYTHONDONTWRITEBYTECODE=1 bash install.sh --agent tuik-linkedin-agent --lang pt-PT --dry-run --non-interactive --home "$SANDBOX"
+          PYTHONDONTWRITEBYTECODE=1 bash install.sh --agent tuik-pm-agent --lang es-ES --dry-run --non-interactive --home "$SANDBOX"
+          PYTHONDONTWRITEBYTECODE=1 bash install.sh --agent tuik-astrology-agent --lang fr-FR --dry-run --non-interactive --home "$SANDBOX"
+
+          # Plant user data sentinels + mutate a template file, then test --upgrade
+          python3 - "$SANDBOX" <<'PY'
+          import os, stat, subprocess, sys
+          from pathlib import Path
+
+          sb = Path(sys.argv[1])
+          cases = [
+              ("tuik-linkedin-agent", "pt-PT"),
+              ("tuik-pm-agent", "es-ES"),
+              ("tuik-astrology-agent", "fr-FR"),
+          ]
+          for slug, lang in cases:
+              pdir = sb / ".hermes/profiles" / slug
+              env_p = pdir / ".env"
+              cfg_p = pdir / "config.yaml"
+              cron_p = pdir / "cron/jobs.json"
+              ws_file = pdir / "workspace/user_note.txt"
+              soul_p = pdir / "SOUL.md"
+
+              assert stat.S_IMODE(env_p.stat().st_mode) == 0o600
+              assert f"TUIK_AGENT_LANG={lang}" in env_p.read_text(encoding="utf-8")
+              assert "__HERMES_PROFILE_DIR__" not in cfg_p.read_text(encoding="utf-8")
+
+              # Add user customizations that --upgrade must preserve verbatim
+              env_p.write_text(env_p.read_text(encoding="utf-8") + "USER_SENTINEL=keep_me\n", encoding="utf-8")
+              os.chmod(env_p, 0o600)
+              cfg_p.write_text(cfg_p.read_text(encoding="utf-8") + "\n# user_custom_setting: keep\n", encoding="utf-8")
+              ws_file.parent.mkdir(parents=True, exist_ok=True)
+              ws_file.write_text("private user note\n", encoding="utf-8")
+              cron_p.write_text('{"jobs": [{"id": "user-job"}]}\n', encoding="utf-8")
+
+              # Corrupt template file to verify --upgrade refreshes it
+              soul_p.write_text("STALE_TEMPLATE\n", encoding="utf-8")
+
+              subprocess.run(
+                  ["bash", "install.sh", "--agent", slug, "--upgrade", "--dry-run", "--non-interactive", "--home", str(sb)],
+                  check=True,
+              )
+
+              assert "STALE_TEMPLATE" not in soul_p.read_text(encoding="utf-8"), f"{slug} SOUL.md was not upgraded"
+              assert "USER_SENTINEL=keep_me" in env_p.read_text(encoding="utf-8"), f"{slug} .env was overwritten"
+              assert stat.S_IMODE(env_p.stat().st_mode) == 0o600, f"{slug} .env permissions changed"
+              assert "# user_custom_setting: keep" in cfg_p.read_text(encoding="utf-8"), f"{slug} config.yaml was overwritten"
+              assert ws_file.read_text(encoding="utf-8") == "private user note\n", f"{slug} workspace overwritten"
+              assert '"user-job"' in cron_p.read_text(encoding="utf-8"), f"{slug} cron/jobs.json overwritten"
+
+          assert (sb / ".hermes/profiles/default/sentinel.txt").read_text(encoding="utf-8") == "DO_NOT_TOUCH\n"
+          print("Fresh install + --upgrade sandbox E2E PASS across all 3 categories.")
+          PY
+          rm -rf "$SANDBOX"

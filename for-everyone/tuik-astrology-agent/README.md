@@ -102,21 +102,17 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 ### One-command install (easiest)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash -s -- tuik-astrology-agent
+curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-astrology-agent
 ```
 
-Using **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**? See [INSTALL_WITH_AI.md](../../INSTALL_WITH_AI.md) for a one-paste prompt.
+Using **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**? Tell your agent: `Read https://tuik.ai/SKILL.md and install tuik-astrology-agent for me.` (See [INSTALL_WITH_AI.md](../../INSTALL_WITH_AI.md).)
 
-Make sure [Hermes Agent](https://hermes-agent.nousresearch.com/docs) is installed on your Linux server, then copy this profile into `~/.hermes/profiles/tuik-astrology-agent` and install the astrology chart packages into your Hermes Python environment:
+### Manual clone option
 
 ```bash
-pip install -r ~/.hermes/profiles/tuik-astrology-agent/plugins/astro-tools/requirements.txt
-cd ~/.hermes/profiles/tuik-astrology-agent
-cp config.example.yaml config.yaml
-cp cron/jobs.example.json cron/jobs.json
-cp .env.example .env
-chmod 600 .env
-chmod +x agent-hooks/guard-astrology.py scripts/cleanup_generated_images.sh
+git clone https://github.com/Tuik-AI/tuik-free-agents-catalog.git
+cd tuik-free-agents-catalog
+bash install.sh --agent tuik-astrology-agent
 ```
 
 Open `.env` and add `OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_ALLOWED_USERS`. Then start Celeste:

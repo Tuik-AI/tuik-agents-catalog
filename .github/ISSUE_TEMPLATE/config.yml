@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Need a custom AI agent built for your company?
+    url: https://tuik.ai
+    about: We build and hand over private, self-hosted AI agents wired into your internal tools, databases, and approval flows.
+  - name: Book a discovery call with Marco (Tuik AI)
+    url: https://calendar.app.google/SGfZy7pituzWKgFP9
+    about: Talk through a custom company agent build directly with Marco.
+  - name: Security Vulnerability (Private Report)
+    url: https://github.com/Tuik-AI/tuik-free-agents-catalog/security/advisories/new
+    about: Report security issues privately instead of opening a public issue.

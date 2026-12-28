@@ -49,10 +49,10 @@ Every exported agent follows one strict engineering contract:
 Modeled after Tiny Fish's clean single-command onboarding UX:
 
 1. **Zero external Python dependencies:** `installer/wizard.py` uses Python 3.10+ standard library only so it runs immediately on fresh Ubuntu, Debian, and macOS machines.
-2. **Works piped or local:** `curl -fsSL ... | bash` automatically falls back to `/dev/tty` for interactive prompts, while `... | bash -s -- <slug>` skips the menu and installs a specific agent directly.
+2. **Works piped, local, or in-place upgrade:** `curl -fsSL https://tuik.ai/install.sh | bash` automatically falls back to `/dev/tty` for interactive prompts, `... | bash -s -- <slug>` installs a specific agent directly, and `--upgrade` safely refreshes templates/hooks/plugins/skills without touching `.env`, `config.yaml`, databases, or `workspace/`.
 3. **Sandbox testable:** `--dry-run --home /tmp/test-home --agent <slug> --lang pt-PT` stages the full isolated profile, writes `TUIK_AGENT_LANG`, hydrates placeholders, sets `0600` permissions on `.env`, and prints all links and steps without touching the host's real `$HOME` or hitting external APIs.
 4. **Live zero-spend key checks:** When run interactively, the wizard verifies OpenRouter, treg.to, Zernio, Composio, Context.dev, Telegram bot tokens, and Slack bot tokens live before saving them to `.env` (`0600`).
-5. **Dual human + AI track:** Every human CLI flow has a matching AI-agent prompt in `INSTALL_WITH_AI.md` so Claude Code, Cursor, Codex, and Hermes users can delegate setup in one message.
+5. **Dual human + AI-native marketplace track:** Every human CLI flow has a 1-line AI-agent equivalent (`Read https://tuik.ai/SKILL.md and install a Tuik agent for me`), backed by `AGENTS.md`, `CLAUDE.md`, `skills/tuik-agents/SKILL.md`, `skills.sh.json`, `.claude-plugin/marketplace.json`, and `.cursor-plugin/marketplace.json`.
 
 ---
 
@@ -88,9 +88,9 @@ Production catalog agents are developed and tested on the maintainer host in iso
 ### Phase 2: Flip to Public + Website Cutover
 1. Run `python3 scripts/sync_catalog.py` and confirm 0 audit errors.
 2. Run sandbox E2E tests across all 3 categories (`for-founders`, `for-companies`, `for-everyone`).
-3. Flip `Tuik-AI/tuik-free-agents-catalog` from Private to Public on GitHub and enable GitHub Discussions and Issue templates.
-4. Merge the prepared `tuik.ai` website diff replacing `/setup/onboard/...` links with the 2-tab Install Agent panel (**Run in terminal** + **Ask your AI agent** + **Need a 24/7 server?** + custom agent CTA).
-5. Verify every `curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh` command works cleanly on a fresh Ubuntu 24.04 VM and a macOS machine.
+3. Flip `Tuik-AI/tuik-free-agents-catalog` from Private to Public on GitHub and publish the `v1.0.0` release tag.
+4. Deploy the `tuik.ai` website diff and vanity Nginx redirects (`tuik.ai/install.sh` and `tuik.ai/SKILL.md`) replacing `/setup/onboard/...` links with the 2-tab Install Agent panel (**Run in terminal** + **Ask your AI agent** + **Need a 24/7 server?** + custom agent CTA).
+5. Verify `curl -fsSL https://tuik.ai/install.sh | bash` and `https://tuik.ai/SKILL.md` work cleanly on a fresh Ubuntu 24.04 VM and a macOS machine.
 
 ### Phase 3: Launch Distribution and Ongoing Growth Loop
 - **Day 1 Launch Post (LinkedIn + X + Hacker News / Reddit):** Open-sourcing a growing catalog of production Telegram and Slack agents in 1 command, showing transparent costs ($9/mo VPS + own OpenRouter key) and zero lock-in.

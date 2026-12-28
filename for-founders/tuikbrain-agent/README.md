@@ -129,15 +129,12 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 ### One-command install (easiest)
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash -s -- tuikbrain-agent
+curl -fsSL https://tuik.ai/install.sh | bash -s -- tuikbrain-agent
 ```
 
-Using **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**? See [INSTALL_WITH_AI.md](../../INSTALL_WITH_AI.md) for a one-paste prompt.
+Using **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**? Tell your agent: `Read https://tuik.ai/SKILL.md and install tuikbrain-agent for me.` (See [INSTALL_WITH_AI.md](../../INSTALL_WITH_AI.md).)
 
-### Option A: Guided free setup on tuik.ai (easiest)
-Skip the manual steps and walk through the free guided setup on the [Second Brain Agent page](https://tuik.ai/agents/second-brain-agent).
-
-### Option B: Self-install with Hermes Agent
+### Manual clone option
 Make sure [Tuik Brain](https://github.com/Tuik-AI/tuikbrain) and [Hermes Agent](https://hermes-agent.nousresearch.com/docs) are installed on your server first, then run:
 
 ```bash

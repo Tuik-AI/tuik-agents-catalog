@@ -1,0 +1,54 @@
+name: Bug Report
+description: Report a bug in an agent template, guardrail, or the 1-command installer
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for reporting a bug! Please remove any API keys, bot tokens, or personal IDs before pasting logs.
+  - type: dropdown
+    id: agent
+    attributes:
+      label: Which agent or component?
+      options:
+        - Installer (install.sh / wizard.py)
+        - Second Brain Agent (tuikbrain-agent)
+        - LinkedIn Agent (tuik-linkedin-agent)
+        - Competitor Analysis Agent (tuik-competitor-analysis-agent)
+        - Project Manager Agent (tuik-pm-agent)
+        - Lead Sourcing Agent (tuik-lead-sourcing-agent)
+        - Recruiter Agent (tuik-recruiter-agent)
+        - Parenting Agent (tuik-parenting-agent)
+        - Astrology Agent (tuik-astrology-agent)
+        - English Coach Agent (tuik-english-coach-agent)
+        - Documentation / AI skill
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: Operating System & Hermes Version
+      placeholder: "Ubuntu 24.04 / macOS 15, Hermes Agent v1.x"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to Reproduce
+      placeholder: "1. Ran curl -fsSL https://tuik.ai/install.sh | bash -s -- ...\n2. Sent message ...\n3. Saw error ..."
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected vs Actual Behavior
+      placeholder: "Describe what you expected and what happened instead."
+    validations:
+      required: true
+  - type: checkboxes
+    id: secrets_check
+    attributes:
+      label: Safety Check
+      options:
+        - label: I confirmed no API keys, tokens, or private user IDs are included above.
+          required: true

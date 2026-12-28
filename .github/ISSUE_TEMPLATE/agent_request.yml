@@ -1,0 +1,41 @@
+name: Request a New Free Agent
+description: Suggest a new self-hosted agent or language for the open-source catalog
+labels: ["enhancement"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Have an idea for a self-hosted Telegram or Slack agent the community would love? Tell us about it below.
+        (Need a private, custom-built agent wired into your company's internal tools? Book a call at https://tuik.ai instead.)
+  - type: dropdown
+    id: category
+    attributes:
+      label: Target Category
+      options:
+        - For Founders
+        - For Companies
+        - For Everyone
+    validations:
+      required: true
+  - type: dropdown
+    id: channel
+    attributes:
+      label: Preferred Chat App
+      options:
+        - Telegram
+        - Slack
+        - Telegram and Slack
+    validations:
+      required: true
+  - type: textarea
+    id: workflow
+    attributes:
+      label: What should this agent do?
+      placeholder: "Describe the everyday task it replaces, what inputs you would send in chat, and what output you want back."
+    validations:
+      required: true
+  - type: input
+    id: integrations
+    attributes:
+      label: Tools or Integrations Needed (optional)
+      placeholder: "e.g. Google Calendar, Notion, Stripe, HubSpot"

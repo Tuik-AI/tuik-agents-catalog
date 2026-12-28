@@ -206,6 +206,7 @@ CANDIDATE_ID_RE = re.compile(r"\b(?:[0-9]{8,12}|U[A-Z0-9]{8,12}|[A-Za-z][A-Za-z0
 PRIVATE_SINGLE_REPO_CLONE_RE = re.compile(
     r"git\s+clone\s+https://github\.com/Tuik-AI/(?!tuik-free-agents-catalog(?:\.git)?(?:\s|$)|tuikbrain(?:\.git)?(?:\s|$))[A-Za-z0-9._-]+(?:\.git)?[^\n]*"
 )
+LEGACY_ONBOARD_HEADING_RE = re.compile(r"Option A:\s+Guided free setup on tuik\.ai", re.IGNORECASE)
 
 # Check for '/' + 'root/' without storing the raw literal anywhere in this file.
 FORBIDDEN_ROOT_LITERAL = "/" + "root/"
@@ -419,6 +420,32 @@ def sanitize_text_content(text: str, *, slug: str, rel_path: str) -> str:
         text = text.replace("\u2014", ",")
         text = text.replace("\u2013", "-")
         text = text.replace("- Highlights what worked first", "- Points out what worked first")
+        # Fix LinkedIn README Zernio requirement wording to match catalog.json (optional for drafting, needed for publishing)
+        if slug == "tuik-linkedin-agent":
+            text = text.replace(
+                "3. **[Zernio](https://zernio.link/marco-rodrigues) (Required):**",
+                "3. **[Zernio](https://zernio.link/marco-rodrigues) (Optional, needed only for 1-tap publishing):**",
+            )
+        # Remove legacy Option A hosted onboarding section (replaced by 1-command self-hosted installer)
+        text = re.sub(
+            r"### Option A: Guided free setup on tuik\.ai \(easiest\)\n[^\n]+\n\n### Option B: Self-install with Hermes Agent\n",
+            "### Manual clone option\n",
+            text,
+        )
+        # Clean up manual cp/chmod setup block in tuik-astrology-agent README to point to install.sh
+        if slug == "tuik-astrology-agent":
+            text = re.sub(
+                r"Make sure \[Hermes Agent\][^\n]+\n\n```bash\npip install -r[^\n]+[\s\S]*?```\n",
+                (
+                    "### Manual clone option\n\n"
+                    "```bash\n"
+                    "git clone https://github.com/Tuik-AI/tuik-free-agents-catalog.git\n"
+                    "cd tuik-free-agents-catalog\n"
+                    "bash install.sh --agent tuik-astrology-agent\n"
+                    "```\n"
+                ),
+                text,
+            )
         # Rewrite private single-agent git clone blocks to point to this catalog repo + install.sh
         text = re.sub(
             r"```bash\n(?:mkdir -p ~/\.hermes/profiles\n)?git clone https://github\.com/Tuik-AI/(?!tuik-free-agents-catalog(?:\.git)?(?:\s|$)|tuikbrain(?:\.git)?(?:\s|$))[^\n]+\n(?:(?:cd |cp |chmod |bash )[^\n]*\n)*```",
@@ -432,7 +459,7 @@ def sanitize_text_content(text: str, *, slug: str, rel_path: str) -> str:
             text,
         )
         # Add 1-command catalog installer right under Quick Setup if not already present
-        one_cmd = f"curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash -s -- {slug}"
+        one_cmd = f"curl -fsSL https://tuik.ai/install.sh | bash -s -- {slug}"
         if one_cmd not in text and "## 🚀 Quick Setup" in text:
             inject = (
                 "## 🚀 Quick Setup\n\n"
@@ -441,7 +468,8 @@ def sanitize_text_content(text: str, *, slug: str, rel_path: str) -> str:
                 f"{one_cmd}\n"
                 "```\n\n"
                 "Using **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**? "
-                "See [INSTALL_WITH_AI.md](../../INSTALL_WITH_AI.md) for a one-paste prompt.\n\n"
+                f"Tell your agent: `Read https://tuik.ai/SKILL.md and install {slug} for me.` "
+                "(See [INSTALL_WITH_AI.md](../../INSTALL_WITH_AI.md).)\n\n"
             )
             text = text.replace("## 🚀 Quick Setup\n\n", inject, 1)
 
@@ -744,6 +772,8 @@ def audit_repository(catalog: dict[str, Any], *, require_all_agents: bool = True
                         errors.append(f"BLOCKED {BLOCKED_TOKEN_SHA256[digest]} detected at {rel_posix}:{lineno}")
                 if fname == "README.md" and PRIVATE_SINGLE_REPO_CLONE_RE.search(line):
                     errors.append(f"PRIVATE single-agent clone URL at {rel_posix}:{lineno}")
+                if fname == "README.md" and LEGACY_ONBOARD_HEADING_RE.search(line):
+                    errors.append(f"LEGACY guided-setup heading at {rel_posix}:{lineno}")
 
     return errors
 
