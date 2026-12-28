@@ -94,5 +94,5 @@ Production catalog agents are developed and tested on the maintainer host in iso
 
 ### Phase 3: Launch Distribution and Ongoing Growth Loop
 - **Day 1 Launch Post (LinkedIn + X + Hacker News / Reddit):** Open-sourcing a growing catalog of production Telegram and Slack agents in 1 command, showing transparent costs ($9/mo VPS + own OpenRouter key) and zero lock-in.
-- **Short Demo Clips per Category:** 45-second screen recordings showing 1-command install to live Telegram/Slack reply for Founders (LinkedIn + Second Brain), Companies (PM + Lead Sourcing + Recruiter), and Everyone (Nina Parenting + Astrology + English Coach).
+- **Short Demo Clips per Category:** 45-second screen recordings showing 1-command install to live Telegram/Slack reply for Founders (LinkedIn + Second Brain), Companies (PM + Lead Sourcing + Recruiter), and Everyone (Parenting + Astrology + English Coach).
 - **Ongoing Maintenance Cadence:** Weekly sync via `python3 scripts/sync_catalog.py`, tagged GitHub releases when new agents or skills land, and quarterly model-stack refreshes in one place.

@@ -1,4 +1,4 @@
-<h1 align="center">💛 Parenting Agent (Nina)</h1>
+<h1 align="center">💛 Parenting Agent</h1>
 
 <p align="center">
   <strong>A warm, caring parenting partner on Telegram that remembers your family and keeps daily baby care organized.</strong><br/>
@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="#-what-nina-does">What Nina Does</a> •
+  <a href="#-what-it-does">What It Does</a> •
   <a href="#-handy-telegram-commands">Commands</a> •
   <a href="#-privacy--safety">Privacy</a> •
   <a href="#-what-you-need">What You Need</a> •
@@ -17,7 +17,7 @@
 
 At 2 a.m. with a crying baby, the last thing any parent wants is five different tracking apps, conflicting forum posts, or a cold robotic answer.
 
-**Nina** is a warm, private parenting companion on Telegram built at [tuik.ai](https://tuik.ai) alongside Karenina's `@ninamomai`, [BLW Solids Tracker](https://blw.kareninatech.com/), and [MilkDrop Planner](https://drop.kareninatech.com/). She talks like a thoughtful, supportive mom friend, speaks **8 languages** naturally (including both European Portuguese and Brazilian Portuguese), remembers your children's ages and allergies, tracks your pumped milk stash and first foods, and sends printable PDF sheets straight into chat. Everything runs on your own server with **just one OpenRouter key**.
+**Parenting Agent** is a warm, private parenting companion on Telegram built at [tuik.ai](https://tuik.ai) alongside [BLW Solids Tracker](https://blw.kareninatech.com/) and [MilkDrop Planner](https://drop.kareninatech.com/). It talks like a thoughtful, supportive parent friend, speaks **8 languages** naturally (including both European Portuguese and Brazilian Portuguese), remembers your children's ages and allergies, tracks your pumped milk stash and first foods, and sends printable PDF sheets straight into chat. Everything runs on your own server with **just one OpenRouter key**.
 
 ---
 
@@ -25,15 +25,15 @@ At 2 a.m. with a crying baby, the last thing any parent wants is five different 
 
 | I want to... | Go here |
 |---|---|
-| See everything Nina helps with every day | [What Nina Does](#-what-nina-does) |
+| See everything Parenting Agent helps with every day | [What It Does](#-what-it-does) |
 | Browse the one-tap Telegram commands | [Handy Telegram Commands](#-handy-telegram-commands) |
 | Check privacy and family data safety | [Privacy & Safety](#-privacy--safety) |
 | See what accounts and server are needed | [What You Need](#-what-you-need) |
-| Install Nina on my own server | [Quick Setup](#-quick-setup) |
+| Install Parenting Agent on my own server | [Quick Setup](#-quick-setup) |
 
 ---
 
-## ✨ What Nina Does
+## ✨ What It Does
 
 ### 🍼 Pumped milk stash and expiry alerts (`/milk`)
 - **Log bags in seconds:** Add pumped milk bags by text, quick voice note, photo of your stash, or CSV import (in `oz` or `mL`), and mark bags used in one tap.
@@ -63,7 +63,7 @@ At 2 a.m. with a crying baby, the last thing any parent wants is five different 
 
 ## 💬 Handy Telegram Commands
 
-Just chat with Nina naturally (or send a voice note), or tap a shortcut from the Telegram menu:
+Just chat naturally (or send a voice note), or tap a shortcut from the Telegram menu:
 
 - `/family`: View or update kids' ages, allergies, language, and timezone
 - `/log`: Record feeds, diapers, symptoms, or daily notes, or print care sheets
@@ -80,16 +80,16 @@ Just chat with Nina naturally (or send a voice note), or tap a shortcut from the
 ## 🛡️ Privacy & Safety
 
 - **Your family data stays private:** Runs on your own server with your own OpenRouter key. Your baby logs, photos, and family notes are never sold or shared with a third-party app.
-- **Private Telegram access:** Only the Telegram account(s) you allow can talk to Nina.
-- **Locked-down boundaries:** Nina stays strictly inside her parenting tools and cannot access other files or programs on your server.
-- **Practical support, not a doctor:** For urgent symptoms or medical emergencies, Nina always encourages contacting your pediatrician or emergency care.
+- **Private Telegram access:** Only the Telegram account(s) you allow can talk to your agent.
+- **Locked-down boundaries:** Parenting Agent stays strictly inside its parenting tools and cannot access other files or programs on your server.
+- **Practical support, not a doctor:** For urgent symptoms or medical emergencies, it always encourages contacting your pediatrician or emergency care.
 
 ---
 
 ## 🔑 What You Need
 
 ### Accounts (takes 2 minutes)
-1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One single key handles Nina's replies, photo checks, web lookup, and voice messages.
+1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One single key handles replies, photo checks, web lookup, and voice messages.
 2. **A Telegram bot:** Free from `@BotFather` in Telegram.
 
 ### Server
@@ -121,7 +121,7 @@ Open `~/.hermes/profiles/tuik-parenting-agent/.env` (`chmod 600`) and add:
 - `OPENROUTER_API_KEY`
 - `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS`
 
-Start Nina:
+Start Parenting Agent:
 
 ```bash
 hermes --profile tuik-parenting-agent gateway run
@@ -133,4 +133,4 @@ Open Telegram, tap `/start`, introduce your family, and chat in whichever langua
 
 ## 👋 Wrap-Up
 
-Nina was built at [tuik.ai](https://tuik.ai) to give parents one warm, dependable place on Telegram for daily baby tracking, food safety, milk stash planning, and honest support without juggling five apps or subscriptions.
+Parenting Agent was built at [tuik.ai](https://tuik.ai) to give parents one warm, dependable place on Telegram for daily baby tracking, food safety, milk stash planning, and honest support without juggling five apps or subscriptions.

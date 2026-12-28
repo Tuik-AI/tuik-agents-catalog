@@ -417,8 +417,8 @@
     {
       "slug": "tuik-parenting-agent",
       "short_slug": "parenting",
-      "aliases": ["parenting", "nina", "parenting-agent", "tuik-parenting-agent"],
-      "title": "Parenting Agent (Nina)",
+      "aliases": ["parenting", "parenting-agent", "tuik-parenting-agent"],
+      "title": "Parenting Agent",
       "category": "for-everyone",
       "category_label": "For Everyone",
       "path": "for-everyone/tuik-parenting-agent",

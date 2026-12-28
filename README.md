@@ -107,12 +107,12 @@ Project Manager Agent:
   [Create in Notion]  [Edit Fields]  [Cancel]
 ```
 
-### 3. Parenting Agent Nina (Telegram: milk expiry and first-foods safety)
+### 3. Parenting Agent (Telegram: milk expiry and first-foods safety)
 
 ```text
 You: [Photo of cut grapes on a toddler plate] Safe for Leo (10 months)? Also check my milk stash.
 
-Nina:
+Parenting Agent:
   Quick safety heads-up before you serve that plate: those grapes are cut in halves,
   which is still a choking hazard at 10 months. Quarter them lengthwise into thin strips first.
 
@@ -169,7 +169,7 @@ Warm, private everyday companions on Telegram that need just one OpenRouter acco
 
 | Agent | Channel | What it does | Accounts needed | 1-command install |
 |---|---|---|---|---|
-| 🍼 [**Parenting Agent (Nina)**](for-everyone/tuik-parenting-agent/README.md) | Telegram | Warm multilingual parenting partner for baby logs, sleep tracking, pumped milk expiry alerts, safe first-food prep, and printable fridge checklists. | [OpenRouter](https://openrouter.ai/settings/keys) | `curl -fsSL https://tuik.ai/install.sh \| bash -s -- tuik-parenting-agent` |
+| 🍼 [**Parenting Agent**](for-everyone/tuik-parenting-agent/README.md) | Telegram | Warm multilingual parenting partner for baby logs, sleep tracking, pumped milk expiry alerts, safe first-food prep, and printable fridge checklists. | [OpenRouter](https://openrouter.ai/settings/keys) | `curl -fsSL https://tuik.ai/install.sh \| bash -s -- tuik-parenting-agent` |
 | ✨ [**Astrology Agent**](for-everyone/tuik-astrology-agent/README.md) | Telegram | Personal astrology companion for natal charts, daily transits, moon cycles, compatibility readings, and custom chart artwork powered by real ephemeris math. | [OpenRouter](https://openrouter.ai/settings/keys) | `curl -fsSL https://tuik.ai/install.sh \| bash -s -- tuik-astrology-agent` |
 | 🗣️ [**English Coach Agent**](for-everyone/tuik-english-coach-agent/README.md) | Telegram | Patient daily English tutor for voice and text practice at your exact level (British or American), with gentle corrections and spaced word review. | [OpenRouter](https://openrouter.ai/settings/keys) | `curl -fsSL https://tuik.ai/install.sh \| bash -s -- tuik-english-coach-agent` |
 

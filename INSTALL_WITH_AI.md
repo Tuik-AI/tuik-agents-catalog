@@ -40,7 +40,7 @@ Already know which agent you want? Copy the matching line and paste it into your
 - **Recruiter Agent:** `Read https://tuik.ai/SKILL.md and install tuik-recruiter-agent for me.`
 
 ### For Everyone
-- **Parenting Agent (Nina):** `Read https://tuik.ai/SKILL.md and install tuik-parenting-agent for me.`
+- **Parenting Agent:** `Read https://tuik.ai/SKILL.md and install tuik-parenting-agent for me.`
 - **Astrology Agent:** `Read https://tuik.ai/SKILL.md and install tuik-astrology-agent for me.`
 - **English Coach Agent:** `Read https://tuik.ai/SKILL.md and install tuik-english-coach-agent for me.`
 
