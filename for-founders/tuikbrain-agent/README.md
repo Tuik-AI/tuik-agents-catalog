@@ -113,8 +113,8 @@ Works in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, and
 
 ### Accounts (takes 3 minutes)
 1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One key that runs chat, search, image reading, and voice messages.
-2. **[Composio](https://app.composio.dev) (Recommended):** One key for 1-click sign-in across your 10 work apps.
-3. **[treg.to](https://go.treg.to/marco) (Optional):** Powers deeper LinkedIn and company lookups before calls (capped at `$0.25` per lookup).
+2. **[Composio](https://dashboard.composio.dev/settings/api-keys) (Required):** One key for 1-click sign-in across your 10 work apps.
+3. **[treg.to](https://go.treg.to/marco) (Required):** Powers deeper LinkedIn and company lookups before calls (capped at `$0.25` per lookup).
 4. **A Telegram bot:** Free from `@BotFather` in Telegram (or created automatically through our guided setup).
 
 ### Server
@@ -143,7 +143,7 @@ cd tuik-free-agents-catalog
 bash install.sh --agent tuikbrain-agent
 ```
 
-Next, open `.env` and add your keys (`OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, optional `COMPOSIO_API_KEY` and `TREG_TOKEN`, and optional `TUIK_AGENT_LANG`). Update any default home directory path in `config.yaml` to match your server user, then start the bot:
+Next, open `.env` and add your keys (`OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `COMPOSIO_API_KEY`, `TREG_TOKEN`, and optional `TUIK_AGENT_LANG`). Update any default home directory path in `config.yaml` to match your server user, then start the bot:
 
 ```bash
 hermes --profile tuikbrain-agent gateway run

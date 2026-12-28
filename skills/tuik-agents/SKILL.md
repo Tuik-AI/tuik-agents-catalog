@@ -15,7 +15,7 @@ Use this skill when the user asks you to install, set up, or upgrade a self-host
 Read `catalog.json` from the local checkout if present, or fetch it from:
 - `https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/catalog.json`
 
-Use `catalog.json` as the single source of truth for available agents, categories, channels, supported languages (`en-US`, `es-ES`, `fr-FR`, `pt-PT`), required/optional API keys, Python packages (`pip_deps`), and signup links.
+Use `catalog.json` as the single source of truth for available agents, categories, channels, supported languages (`en-US`, `es-ES`, `fr-FR`, `pt-PT`), required API keys, Python packages (`pip_deps`), and signup links.
 
 ## Step 2: Check Hosting (24/7 Server vs Local Machine)
 
@@ -56,16 +56,16 @@ Never read, edit, or overwrite `~/.hermes/profiles/default`. Always install into
   curl -fsSL https://tuik.ai/install.sh | bash -s -- --agent <slug> --upgrade
   ```
 
-## Step 6: Collect Agent-Specific Keys Privately
+## Step 6: Collect All Required Agent Keys Privately
 
-Prompt ONLY for the `required_env` and `optional_env` keys listed for the chosen agent in `catalog.json`, sharing the exact signup links from `catalog.json`:
+Collect ALL `required_env` keys listed for the chosen agent in `catalog.json`, sharing the exact signup links from `catalog.json`:
 - **OpenRouter** (required for every agent): `https://openrouter.ai/settings/keys` (credits: `https://openrouter.ai/settings/credits`)
 - **treg.to** (referral link): `https://go.treg.to/marco`
 - **Zernio** (referral link): `https://zernio.link/marco-rodrigues`
 - **Context.dev** (referral link): `https://link.context.dev/marco-rodrigues`
 - **Composio**: `https://dashboard.composio.dev/settings/api-keys`
 
-Allow the user to skip optional keys. Write keys only to `~/.hermes/profiles/<slug>/.env` with `chmod 600` (and `~/.tuikbrain/.env` for `tuikbrain-agent`). Never echo raw secret tokens back in chat or logs.
+All provider keys listed in `required_env` for the chosen agent are mandatory — guide the user to create and paste each one before launching. Write keys only to `~/.hermes/profiles/<slug>/.env` with `chmod 600` (and `~/.tuikbrain/.env` for `tuikbrain-agent`). Never echo raw secret tokens back in chat or logs.
 
 ## Step 7: Connect Channel and Verify
 

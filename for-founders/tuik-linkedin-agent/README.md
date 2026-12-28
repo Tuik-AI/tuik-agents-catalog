@@ -96,7 +96,7 @@ Works in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, and
 ### Accounts (takes 3 minutes)
 1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One key for writing, voice transcription, and optional post images.
 2. **[treg.to](https://go.treg.to/marco) (Required):** Reads your LinkedIn profile to learn your voice and researches live LinkedIn posts in your space.
-3. **[Zernio](https://zernio.link/marco-rodrigues) (Optional, needed only for 1-tap publishing):** Handles 1-tap LinkedIn sign-in, publishing, scheduling, and post stats.
+3. **[Zernio](https://zernio.link/marco-rodrigues) (Required):** Handles 1-tap LinkedIn sign-in, publishing, scheduling, and post stats.
 4. **A Telegram bot:** Free from `@BotFather` in Telegram (or created automatically through our guided setup).
 
 ### Server

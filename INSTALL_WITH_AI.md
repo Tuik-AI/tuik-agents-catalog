@@ -65,7 +65,7 @@ Follow these steps in order and keep all explanations in plain English:
    curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash
 5. If I picked tuikbrain-agent, also guide me through starting PostgreSQL (pgvector) from https://github.com/Tuik-AI/tuikbrain and running `uv tool install tuikbrain && tuikbrain init --vault ~/brain`.
 6. Run the repo's installer for my chosen agent and language (for example `bash install.sh --agent <slug> --lang <lang>`) so it creates a clean isolated profile under `~/.hermes/profiles/<slug>` without ever touching the `default` profile, writes `TUIK_AGENT_LANG=<lang>` into `.env`, hydrates all profile paths, bundles `openrouter-everything`, sets `chmod 600` on `.env`, and sets executable permissions on hooks and scripts.
-7. Ask me ONLY for the required and optional API keys listed for that specific agent in catalog.json, sharing the exact signup links from catalog.json (OpenRouter: https://openrouter.ai/settings/keys, credits: https://openrouter.ai/settings/credits, treg.to referral: https://go.treg.to/marco, Zernio referral: https://zernio.link/marco-rodrigues, Context.dev referral: https://link.context.dev/marco-rodrigues, Composio: https://dashboard.composio.dev/settings/api-keys). Never print my secret keys back to chat or commit them anywhere.
+7. Collect ALL required API keys (`required_env`) listed for that specific agent in catalog.json before launching, sharing the exact signup links from catalog.json (OpenRouter: https://openrouter.ai/settings/keys, credits: https://openrouter.ai/settings/credits, treg.to referral: https://go.treg.to/marco, Zernio referral: https://zernio.link/marco-rodrigues, Context.dev referral: https://link.context.dev/marco-rodrigues, Composio: https://dashboard.composio.dev/settings/api-keys). Never print my secret keys back to chat or commit them anywhere.
 8. Help me finish connecting Telegram (via @BotFather + auto-detecting my Telegram user ID on /start) or Slack (using the bundled `slack-app-manifest.yaml` in the profile folder, plus `hermes --profile tuik-pm-agent mcp login notion` for Project Manager Agent), then start the gateway and verify it is running cleanly.
 ```
 
@@ -73,7 +73,7 @@ Follow these steps in order and keep all explanations in plain English:
 
 ## Rules for Coding Agents Running This Setup
 
-1. **Always check `catalog.json` and `AGENTS.md` first.** They hold the exact agent slugs, channels, supported languages (`en-US`, `es-ES`, `fr-FR`, `pt-PT`), required and optional keys, Python packages, and referral links.
+1. **Always check `catalog.json` and `AGENTS.md` first.** They hold the exact agent slugs, channels, supported languages (`en-US`, `es-ES`, `fr-FR`, `pt-PT`), required API keys, Python packages, and referral links.
 2. **Never touch `~/.hermes/profiles/default`.** Always install into `~/.hermes/profiles/<slug>` via `install.sh`.
 3. **Use `--upgrade` for existing profiles.** Running `bash install.sh --agent <slug> --upgrade` refreshes templates, hooks, plugins, and skills without overwriting `.env`, `config.yaml`, `state.db`, `cron/jobs.json`, or `workspace/`.
 4. **Always keep secrets private.** Write API keys and bot tokens only to `~/.hermes/profiles/<slug>/.env` with `chmod 600`. Never echo raw tokens into logs, commit history, or chat summaries.

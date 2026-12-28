@@ -93,8 +93,9 @@ In **Slack**, workspace owners also get `/access add`, `/access remove`, and `/a
 ### Accounts (takes 3 minutes)
 1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One key for chat, research, and voice notes.
 2. **[treg.to](https://go.treg.to/marco) (Required):** Pay-as-you-go company search, buying signals, LinkedIn lookup, and email/phone verification.
-3. **[Composio](https://app.composio.dev) (Recommended):** One key for 1-click sign-in to HubSpot, Pipedrive, Attio, Google Sheets, Google Docs, Gmail, and Outlook.
-4. **Telegram or Slack:** A free Telegram bot from `@BotFather`, or a Slack app connected through our guided setup.
+3. **[Composio](https://dashboard.composio.dev/settings/api-keys) (Required):** One key for 1-click sign-in to HubSpot, Pipedrive, Attio, Google Sheets, Google Docs, Gmail, and Outlook.
+4. **[Zernio](https://zernio.link/marco-rodrigues) (Required):** Handles approved LinkedIn and social outreach straight from chat.
+5. **Telegram or Slack:** A free Telegram bot from `@BotFather`, or a Slack app connected through our guided setup.
 
 ### Server
 Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($9/month)** handles it comfortably:
@@ -122,7 +123,7 @@ cd tuik-free-agents-catalog
 bash install.sh --agent tuik-lead-sourcing-agent
 ```
 
-Open `.env` and fill in your `OPENROUTER_API_KEY`, `TREG_TOKEN`, optional `COMPOSIO_API_KEY`, and your Telegram or Slack tokens (plus your optional daily spend cap or `TUIK_AGENT_LANG` if you want to default to `es-ES`, `fr-FR`, or `pt-PT`). If you are using Slack, add your Slack member ID to `config.yaml` so you have owner controls.
+Open `.env` and fill in your `OPENROUTER_API_KEY`, `TREG_TOKEN`, `COMPOSIO_API_KEY`, `ZERNIO_API_KEY`, and your Telegram or Slack tokens (plus your optional daily spend cap or `TUIK_AGENT_LANG` if you want to default to `es-ES`, `fr-FR`, or `pt-PT`). If you are using Slack, add your Slack member ID to `config.yaml` so you have owner controls.
 
 Start the agent:
 

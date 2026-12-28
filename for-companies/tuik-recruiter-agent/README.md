@@ -95,8 +95,8 @@ In **Slack**, workspace owners can also add or remove teammates live with `/acce
 
 ### Accounts (takes 3 minutes)
 1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One key for chat, resume reading, scanned CV reading, and candidate scoring.
-2. **[treg.to](https://go.treg.to/marco) (Recommended):** Pay-as-you-go LinkedIn sourcing and verified email/phone lookups.
-3. **[Composio](https://app.composio.dev) (Recommended):** One key for 1-click sign-in to Gmail, Microsoft Outlook, Google Docs, Google Sheets, and Google Drive.
+2. **[treg.to](https://go.treg.to/marco) (Required):** Pay-as-you-go LinkedIn sourcing and verified email/phone lookups.
+3. **[Composio](https://dashboard.composio.dev/settings/api-keys) (Required):** One key for 1-click sign-in to Gmail, Microsoft Outlook, Google Docs, Google Sheets, and Google Drive.
 4. **Telegram or Slack:** A free Telegram bot from `@BotFather`, or a Slack app connected through our guided setup.
 
 ### Server
@@ -125,7 +125,7 @@ cd tuik-free-agents-catalog
 bash install.sh --agent tuik-recruiter-agent
 ```
 
-Open `.env` and fill in your `OPENROUTER_API_KEY`, optional `TREG_TOKEN` and `COMPOSIO_API_KEY`, your Telegram or Slack tokens, and optional `TUIK_AGENT_LANG` if you want to default to `es-ES`, `fr-FR`, or `pt-PT`. Then start the agent:
+Open `.env` and fill in your `OPENROUTER_API_KEY`, `TREG_TOKEN`, `COMPOSIO_API_KEY`, your Telegram or Slack tokens, and optional `TUIK_AGENT_LANG` if you want to default to `es-ES`, `fr-FR`, or `pt-PT`. Then start the agent:
 
 ```bash
 hermes --profile tuik-recruiter-agent gateway install

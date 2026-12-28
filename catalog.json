@@ -133,9 +133,7 @@
           "why": "Handles 1-click sign-in for Gmail, Calendar, Outlook, Drive, Notion, Slack, HubSpot, and ClickUp.",
           "url": "https://dashboard.composio.dev/settings/api-keys",
           "affiliate": false
-        }
-      ],
-      "optional_env": [
+        },
         {
           "env_var": "TREG_TOKEN",
           "provider": "treg",
@@ -145,6 +143,7 @@
           "affiliate": true
         }
       ],
+      "optional_env": [],
       "post_install_hooks": [
         "chmod_executables",
         "check_tuikbrain_engine",
@@ -188,18 +187,17 @@
           "why": "Imports your writing voice from your LinkedIn profile and researches live LinkedIn posts.",
           "url": "https://go.treg.to/marco",
           "affiliate": true
-        }
-      ],
-      "optional_env": [
+        },
         {
           "env_var": "ZERNIO_API_KEY",
           "provider": "zernio",
           "label": "Zernio API key",
-          "why": "Publishes and schedules approved posts straight from Telegram (skip if you prefer copy and paste).",
+          "why": "Handles 1-tap LinkedIn sign-in, publishing, scheduling, and post stats straight from Telegram.",
           "url": "https://zernio.link/marco-rodrigues",
           "affiliate": true
         }
       ],
+      "optional_env": [],
       "post_install_hooks": [
         "chmod_executables"
       ]
@@ -241,9 +239,7 @@
           "why": "Finds competitors and reads LinkedIn posts, X posts, company updates, and SEO signals.",
           "url": "https://go.treg.to/marco",
           "affiliate": true
-        }
-      ],
-      "optional_env": [
+        },
         {
           "env_var": "CONTEXT_DEV_API_KEY",
           "provider": "context_dev",
@@ -253,6 +249,7 @@
           "affiliate": true
         }
       ],
+      "optional_env": [],
       "post_install_hooks": [
         "chmod_executables"
       ]
@@ -335,14 +332,12 @@
           "why": "Finds matching companies, buying signals, LinkedIn profiles, and verified emails and phone numbers.",
           "url": "https://go.treg.to/marco",
           "affiliate": true
-        }
-      ],
-      "optional_env": [
+        },
         {
           "env_var": "COMPOSIO_API_KEY",
           "provider": "composio",
           "label": "Composio API key",
-          "why": "Syncs approved lead lists in 1 click to HubSpot, Pipedrive, Attio, Google Sheets, and Google Docs.",
+          "why": "Connects Gmail, Outlook, HubSpot, Pipedrive, Attio, Google Sheets, and Google Docs in 1 click.",
           "url": "https://dashboard.composio.dev/settings/api-keys",
           "affiliate": false
         },
@@ -350,11 +345,12 @@
           "env_var": "ZERNIO_API_KEY",
           "provider": "zernio",
           "label": "Zernio API key",
-          "why": "Sends approved LinkedIn outreach messages straight from chat.",
+          "why": "Sends approved LinkedIn and social outreach messages straight from chat.",
           "url": "https://zernio.link/marco-rodrigues",
           "affiliate": true
         }
       ],
+      "optional_env": [],
       "post_install_hooks": [
         "chmod_executables"
       ]
@@ -398,9 +394,7 @@
           "why": "Sources matching LinkedIn profiles and verifies candidate emails and phone numbers.",
           "url": "https://go.treg.to/marco",
           "affiliate": true
-        }
-      ],
-      "optional_env": [
+        },
         {
           "env_var": "COMPOSIO_API_KEY",
           "provider": "composio",
@@ -410,6 +404,7 @@
           "affiliate": false
         }
       ],
+      "optional_env": [],
       "post_install_hooks": [
         "chmod_executables"
       ]

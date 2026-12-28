@@ -956,8 +956,7 @@ def step_4_api_keys(
             preset = ""
             if not val:
                 if is_req:
-                    if io.confirm("    Leave blank for now and add it later via /keys or .env?", default=False):
-                        break
+                    print(yellow(f"    {spec['label']} is required. Grab your key at {spec['url']} and paste it above."))
                     continue
                 print(dim("    Skipped (you can add it anytime later with /keys in chat)."))
                 break
@@ -972,10 +971,15 @@ def step_4_api_keys(
                 collected[env_var] = val
                 break
             print(red(f"    Invalid key: {detail}"))
-            if not io.confirm("    Try pasting this key again?", default=True):
-                if io.confirm("    Save it anyway?", default=False):
-                    collected[env_var] = val
+            if io.confirm("    Try pasting this key again?", default=True):
+                continue
+            if io.confirm("    Save it anyway?", default=False):
+                collected[env_var] = val
                 break
+            if is_req:
+                print(yellow(f"    {spec['label']} is required. Please paste a valid key (or Ctrl+C to exit)."))
+                continue
+            break
         print()
 
     if write_files and collected:

@@ -104,8 +104,8 @@ Works in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, and
 
 ### Accounts (takes 3 minutes)
 1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One key that powers chat, research summaries, and voice notes.
-2. **[treg.to](https://go.treg.to/marco) (Required for full research):** Pulls LinkedIn and X posts, company details, ads, search data, and Trustpilot/ProductHunt reviews.
-3. **[Context.dev](https://link.context.dev/marco-rodrigues) (Required for full research):** Pulls G2, Google Maps, and Reddit reviews, brand styles, and lookalike company search.
+2. **[treg.to](https://go.treg.to/marco) (Required):** Pulls LinkedIn and X posts, company details, ads, search data, and Trustpilot/ProductHunt reviews.
+3. **[Context.dev](https://link.context.dev/marco-rodrigues) (Required):** Pulls G2, Google Maps, and Reddit reviews, brand styles, and lookalike company search.
 4. **A Telegram bot:** Free from `@BotFather` in Telegram (or created automatically through our guided setup).
 
 ### Server

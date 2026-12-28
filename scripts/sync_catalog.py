@@ -420,12 +420,6 @@ def sanitize_text_content(text: str, *, slug: str, rel_path: str) -> str:
         text = text.replace("\u2014", ",")
         text = text.replace("\u2013", "-")
         text = text.replace("- Highlights what worked first", "- Points out what worked first")
-        # Fix LinkedIn README Zernio requirement wording to match catalog.json (optional for drafting, needed for publishing)
-        if slug == "tuik-linkedin-agent":
-            text = text.replace(
-                "3. **[Zernio](https://zernio.link/marco-rodrigues) (Required):**",
-                "3. **[Zernio](https://zernio.link/marco-rodrigues) (Optional, needed only for 1-tap publishing):**",
-            )
         # Remove legacy Option A hosted onboarding section (replaced by 1-command self-hosted installer)
         text = re.sub(
             r"### Option A: Guided free setup on tuik\.ai \(easiest\)\n[^\n]+\n\n### Option B: Self-install with Hermes Agent\n",
@@ -574,7 +568,7 @@ def post_process_agent_export(dest_dir: Path, agent: dict[str, Any]) -> None:
     if (dest_dir / "assets").is_dir():
         _ensure_gitignore_allows(dest_dir, ["!assets/", "!assets/**"])
 
-    # Ensure tuik-lead-sourcing-agent .env.example lists Telegram + Zernio optional keys too
+    # Ensure tuik-lead-sourcing-agent .env.example lists Telegram + required Zernio key too
     if slug == "tuik-lead-sourcing-agent":
         env_ex = dest_dir / ".env.example"
         if env_ex.is_file():
@@ -590,7 +584,7 @@ def post_process_agent_export(dest_dir: Path, agent: dict[str, Any]) -> None:
             if "ZERNIO_API_KEY" not in cur:
                 additions.extend([
                     "",
-                    "# Optional: Zernio API key for approved LinkedIn outreach",
+                    "# Required: Zernio API key for approved LinkedIn outreach (https://zernio.link/marco-rodrigues)",
                     "ZERNIO_API_KEY=",
                 ])
             if additions:
