@@ -1,7 +1,3 @@
-<p align="center">
-  <img src="assets/banner.png" alt="Tuik Free Agents Catalog: Free AI agents, installed in 1 command." width="100%" />
-</p>
-
 <h1 align="center">🧰 Tuik Free Agents Catalog</h1>
 
 <p align="center">

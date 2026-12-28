@@ -1,7 +1,6 @@
 {
   "schema_version": 1,
   "name": "Tuik Free Agents Catalog",
-  "banner": "assets/banner.png",
   "repository": "https://github.com/Tuik-AI/tuik-free-agents-catalog",
   "raw_base_url": "https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main",
   "website": "https://tuik.ai",
