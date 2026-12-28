@@ -1,0 +1,6 @@
+name: parenting-tools
+version: 1.0.0
+description: Sandboxed parenting tools for Nina (family memory profile, daily baby/family diary, CDC/AAP pumped milk stash & FIFO planner, and WHO/AAP baby-led weaning readiness & choking-hazard checker).
+author: Tuik
+provides_toolsets:
+  - parenting_tools

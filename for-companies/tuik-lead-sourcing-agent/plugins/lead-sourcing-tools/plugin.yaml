@@ -1,0 +1,19 @@
+name: lead-sourcing-tools
+version: 1.0.0
+description: Lead Sourcing Agent domain tools for ICP management, treg.to B2B sourcing/enrichment, and Composio CRM/Sheets/Docs integrations.
+provides_tools:
+  - ls_icp_manage
+  - ls_people_search
+  - ls_social_search
+  - ls_company_search
+  - ls_company_enrich
+  - ls_company_signals
+  - ls_enrich_contacts
+  - ls_active_list_manage
+  - ls_export_csv
+  - ls_integrations_status
+  - ls_connect_integration
+  - ls_crm_read
+  - ls_crm_push_leads
+  - ls_sheets_export
+  - ls_docs_create

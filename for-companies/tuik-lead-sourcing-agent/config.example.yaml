@@ -1,0 +1,378 @@
+model:
+  default: deepseek/deepseek-v4.1-flash-1214
+  provider: openrouter-everything
+providers:
+  openrouter:
+    api_key: ${OPENROUTER_API_KEY}
+fallback_providers:
+  - provider: openrouter-everything
+    model: anthropic/claude-haiku-5.5
+openrouter_everything:
+  text: deepseek/deepseek-v4.1-flash-1214
+  web_search: deepseek/deepseek-v4.1-flash-1214
+  web_search_engine: auto
+  stt: openai/whisper-large-v3-turbo
+  decision: ~google/gemini-decision-latest
+  extraction: cloudflare/clairic
+  rerank: cohere/rerank-v3.5
+  embeddings: google/gemini-embedding-2
+web:
+  backend: openrouter-everything
+toolsets:
+  - skills
+  - vision
+  - web
+  - cronjob
+  - delegation
+  - openrouter_everything
+  - lead_sourcing_tools
+delegation:
+  backend: model_map
+  reasoning_effort: high
+  backends:
+    model_map:
+      options:
+        - name: fast
+          provider: openrouter-everything
+          model: deepseek/deepseek-v4.1-flash-1214
+          reasoning_effort: high
+          description: Fast worker for bulk lead summarization and structured extraction.
+agent:
+  max_turns: 90
+  gateway_timeout: 1800
+  restart_drain_timeout: 180
+  api_max_retries: 3
+  tool_use_enforcement: auto
+  task_completion_guidance: true
+  environment_probe: false
+  verify_on_stop: false
+  image_input_mode: auto
+  reasoning_effort: medium
+  verbose: false
+  disabled_toolsets:
+    - browser
+    - catalog
+    - clarify
+    - code_execution
+    - computer_use
+    - connections
+    - debugging
+    - desktop_ui
+    - file
+    - image_gen
+    - kanban
+    - memory
+    - onboarding
+    - project
+    - session_search
+    - terminal
+    - todo
+    - tts
+    - video
+    - video_gen
+    - x_search
+tool_loop_guardrails:
+  warn_after:
+    exact_failure: 2
+    same_tool_failure: 3
+    idempotent_no_progress: 2
+  hard_stop_after:
+    exact_failure: 5
+    same_tool_failure: 8
+    idempotent_no_progress: 5
+hooks:
+  pre_tool_call:
+    - command: __HERMES_PROFILE_DIR__/agent-hooks/guard-sourcing.py
+      fail_closed: true
+      timeout: 10
+hooks_auto_accept: true
+command_allowlist: []
+checkpoints:
+  enabled: false
+lsp:
+  enabled: false
+auxiliary:
+  vision:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    max_tokens: 4096
+  background_review:
+    enabled: false
+  compression:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    timeout: 30
+compression:
+  enabled: true
+  threshold_tokens: 140000
+  progress_notices: false
+  abort_on_summary_failure: false
+context:
+  engine: compressor
+prompt_caching:
+  cache_ttl: 5m
+openrouter:
+  response_cache: true
+  response_cache_ttl: 300
+display:
+  memory_notifications: false
+  show_reasoning: false
+  suppress_warning_notifications: true
+  credits_notices: false
+  streaming: true
+  timestamps: false
+  turn_completion_explainer: false
+  show_cost: false
+  interim_assistant_messages: false
+  tool_progress_command: false
+  tool_preview_length: 0
+  tool_progress: false
+  background_process_notifications: false
+  long_running_notifications: 'off'
+  busy_ack_enabled: false
+  busy_steer_ack_enabled: false
+  busy_input_mode: steer
+  runtime_footer:
+    enabled: false
+  sections:
+    thinking: hidden
+  platforms:
+    slack:
+      live_status: verb
+stt:
+  enabled: true
+  provider: openrouter-everything
+  openrouter-everything:
+    model: openai/whisper-large-v3-turbo
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+skills:
+  external_dirs: []
+  template_vars: false
+  inline_shell: false
+  guard_agent_created: false
+  allowed_skills:
+    - icp-discovery
+    - lead-sourcing
+    - contact-enrichment
+    - crm-and-sheets-sync
+  default_includes:
+    - icp-discovery
+    - lead-sourcing
+  creation_nudge_interval: 0
+  write_approval: true
+curator:
+  enabled: false
+approvals:
+  mode: false
+  timeout: 60
+  cron_mode: deny
+  mcp_reload_confirm: true
+  destructive_slash_confirm: false
+security:
+  allow_private_urls: false
+  redact_secrets: true
+  protected_instruction_extra_patterns:
+    - SKILL.md
+  allow_lazy_installs: false
+cron:
+  wrap_response: false
+kanban:
+  dispatch_in_gateway: false
+tools:
+  tool_search:
+    enabled: false
+    defer:
+      - openrouter_everything_config
+logging:
+  level: INFO
+  max_size_mb: 5
+  backup_count: 3
+model_catalog:
+  enabled: false
+gateway:
+  strict: false
+  media_delivery_allow_dirs:
+    - __HERMES_PROFILE_DIR__/workspace/exports
+  trust_recent_files: true
+  trust_recent_files_seconds: 600
+  thread_sessions_per_user: true
+streaming:
+  enabled: true
+  transport: auto
+  edit_interval: 0.8
+  buffer_threshold: 24
+  cursor: ▉
+  fresh_final_after_seconds: 60.0
+sessions:
+  auto_prune: false
+  retention_days: 90
+  vacuum_after_prune: true
+  write_json_snapshots: false
+group_sessions_per_user: true
+env:
+  CURRENT_USER_ID: ${CURRENT_USER_ID}
+slack:
+  require_mention: true
+  thread_require_mention: true
+  single_participant_free_response: true
+  free_response_channels:
+  allowed_channels:
+platform_toolsets:
+  cli:
+    - skills
+    - vision
+    - web
+    - cronjob
+    - delegation
+    - openrouter_everything
+    - lead_sourcing_tools
+  slack:
+    - skills
+    - vision
+    - web
+    - cronjob
+    - delegation
+    - openrouter_everything
+    - lead_sourcing_tools
+  telegram:
+    - skills
+    - vision
+    - web
+    - cronjob
+    - delegation
+    - openrouter_everything
+    - lead_sourcing_tools
+platforms:
+  telegram:
+    bot_name: Lead Sourcing Agent
+    gateway_restart_notification: false
+    extra:
+      drop_pending_on_cold_boot: false
+      disable_link_previews: true
+      allow_admin_from: []
+      user_allowed_commands:
+        - new
+        - reset
+        - stop
+        - start
+        - help
+        - icp
+        - find
+        - signals
+        - enrich
+        - lists
+        - connect
+        - reminders
+        - credits
+        - billing
+      command_menu:
+        priority_mode: replace
+        max_commands: 10
+        priority:
+          - new
+          - icp
+          - find
+          - signals
+          - enrich
+          - lists
+          - connect
+          - reminders
+          - credits
+          - help
+  slack:
+    gateway_restart_notification: false
+    home_channel:
+      platform: slack
+      chat_id:
+      name: tuik-lead-sourcing-agent
+    extra:
+      allow_admin_from:
+        - REPLACE_WITH_SLACK_ADMIN_USER_ID
+      group_allow_admin_from:
+        - REPLACE_WITH_SLACK_ADMIN_USER_ID
+      user_allowed_commands:
+        - new
+        - reset
+        - stop
+        - help
+        - icp
+        - find
+        - signals
+        - enrich
+        - lists
+        - connect
+        - reminders
+        - credits
+        - billing
+      group_user_allowed_commands:
+        - new
+        - reset
+        - stop
+        - help
+        - icp
+        - find
+        - signals
+        - enrich
+        - lists
+        - connect
+        - reminders
+        - credits
+        - billing
+      unauthorized_dm_behavior: ignore
+      rich_blocks: true
+      native_task_cards: true
+      assistant_thread_titles: true
+      feedback_buttons: true
+      unfurl_links: false
+      unfurl_media: false
+      suggested_prompts:
+        - title: "🎯 Define my ICP"
+          message: "Help me set up or refine my Ideal Customer Profile from my website, CRM deals, or a quick Q and A."
+        - title: "🔍 Find matching leads"
+          message: "Find decision-makers matching my active ICP."
+        - title: "📡 Company hiring and signals"
+          message: "Find target companies with recent hiring, funding, or tech stack signals."
+        - title: "🔗 Connect CRM and Sheets"
+          message: "Check which CRM and Google Workspace apps are connected and help me connect one."
+plugins:
+  enabled:
+    - tuik-ops-commands
+    - openrouter-everything
+    - lead-sourcing-tools
+    - lead-sourcing-guard
+    - advanced-delegation
+  entries:
+    lead-sourcing-guard:
+      enabled: true
+      allow_tool_override: true
+      allow_gateway_injection: true
+      granted_capabilities:
+        - tools.override
+  disabled: []
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+    offer_version: 2
+
+platform_hints:
+  slack:
+    replace: >-
+      You are in a Slack workspace helping your user with B2B ICP definition, lead sourcing, contact enrichment, and syncing lists to CRM (HubSpot, Pipedrive, Attio), Google Sheets, or Google Docs. Standard markdown is auto-converted to Slack formatting. Present leads and companies as concise cards (bold name/link + score + post link on first line, fit reason and opener below, blank line between cards — never use --- dividers). Show all leads inline when <=20, or top 15-20 with in-chat pagination when 21-100. NEVER generate or attach a CSV file unless there are more than 100 leads or the user explicitly asks for a CSV. Only render a Markdown pipe table when the user explicitly asks for a table (never inside a code block). Never use italics anywhere. Always reply in text (no voice/audio replies).
+
+  telegram:
+    replace: >-
+      You are in Telegram helping your user with B2B ICP definition, lead sourcing, contact enrichment, and syncing lists to CRM (HubSpot, Pipedrive, Attio), Google Sheets, or Google Docs. Telegram renders plain text only: no tables, no rich blocks, no code-block wrappers. Present leads and companies as concise cards (bold name/link + score + post link on the first line, fit reason and opener below, blank line between cards — never use --- dividers). Show all leads inline when <=20, or top 15-20 with in-chat pagination when 21-100. NEVER generate or attach a CSV file on Telegram unless there are more than 100 leads or the user explicitly asks for a CSV. Use **bold** for emphasis only; never use italics and never render Markdown pipe tables. For any paid sourcing run or CRM/Sheets/Docs write, show the target, count and estimated USD cost, and wait for explicit approval before running it. Always reply in text (no voice/audio replies).
+onboarding:
+  seen:
+    profile_build_offered: true
+tts:
+  provider: openrouter-everything
+  openrouter-everything:
+    model: fish-audio/drama-3
+    voice: bf322df2096a46f18c579d0baa36f41d
+_config_version: 58
+voice:
+  voice_chat_mode: chained

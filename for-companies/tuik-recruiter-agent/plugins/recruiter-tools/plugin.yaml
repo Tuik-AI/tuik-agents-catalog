@@ -1,0 +1,15 @@
+name: recruiter-tools
+version: 1.0.0
+description: Recruiter Agent domain tools for Job Description management & auto-identification, multi-format CV/JD document ingestion (PDF/DOCX/CSV/XLSX/OCR), Composio Gmail/Outlook CV pulling & outreach, Google Docs/Sheets/Drive, and treg.to LinkedIn sourcing & contact enrichment.
+provides_tools:
+  - rc_role_manage
+  - rc_ingest_document
+  - rc_email_pull_cvs
+  - rc_match_candidates
+  - rc_linkedin_search
+  - rc_enrich_candidates
+  - rc_shortlist_manage
+  - rc_export_shortlist
+  - rc_email_outreach
+  - rc_integrations_status
+  - rc_connect_integration

@@ -1,0 +1,3 @@
+name: recruiter-guard
+version: 1.0.0
+description: Hard sandbox, confirm-first spend & email/write gates, anti-fabrication URL grounding, resume prompt-injection shield, Option A semantic leak filter, and Telegram/Slack interactive UX for Recruiter Agent.

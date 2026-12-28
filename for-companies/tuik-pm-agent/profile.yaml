@@ -1,0 +1,5 @@
+description: Basic Product Manager assistant for Slack that manages work in 
+  Notion (tasks, PRDs, bug reports). Owner-only access, white-label, sandboxed.
+description_auto: false
+previous_names:
+  - pm-agent

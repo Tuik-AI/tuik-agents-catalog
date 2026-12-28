@@ -1,0 +1,510 @@
+{
+  "schema_version": 1,
+  "name": "Tuik Free Agents Catalog",
+  "repository": "https://github.com/Tuik-AI/tuik-free-agents-catalog",
+  "raw_base_url": "https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main",
+  "website": "https://tuik.ai",
+  "custom_agents_url": "https://tuik.ai/#contact",
+  "install_command": "curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash",
+  "affiliate_disclosure": "Some links below (Contabo, treg.to, Zernio, and Context.dev) are referral links that help fund free updates to this open-source catalog at no extra cost to you.",
+  "vps_options": [
+    {
+      "id": "contabo-12gb",
+      "label": "Contabo 12 GB VPS ($9/mo)",
+      "detail": "Ubuntu 24.04, 12 GB RAM. Great for 1 private agent running 24/7.",
+      "url": "https://www.kqzyfj.com/click-101540368-17323474",
+      "affiliate": true
+    },
+    {
+      "id": "contabo-24gb",
+      "label": "Contabo 24 GB VPS ($16.80/mo)",
+      "detail": "Ubuntu 24.04, 24 GB RAM. Room for multiple agents running side by side.",
+      "url": "https://www.dpbolvw.net/click-101540368-17165317",
+      "affiliate": true
+    }
+  ],
+  "providers": {
+    "openrouter": {
+      "label": "OpenRouter",
+      "env_var": "OPENROUTER_API_KEY",
+      "url": "https://openrouter.ai/settings/keys",
+      "credits_url": "https://openrouter.ai/settings/credits",
+      "affiliate": false,
+      "summary": "One account for chat, web lookup, image reading, and voice notes. Add $10 to $20 in credits to start."
+    },
+    "treg": {
+      "label": "treg.to",
+      "env_var": "TREG_TOKEN",
+      "url": "https://go.treg.to/marco",
+      "affiliate": true,
+      "summary": "Pay-as-you-go people, company, LinkedIn, X, and verified contact lookup."
+    },
+    "zernio": {
+      "label": "Zernio",
+      "env_var": "ZERNIO_API_KEY",
+      "url": "https://zernio.link/marco-rodrigues",
+      "affiliate": true,
+      "summary": "1-tap LinkedIn connection for publishing, scheduling, and outreach after your approval."
+    },
+    "composio": {
+      "label": "Composio",
+      "env_var": "COMPOSIO_API_KEY",
+      "url": "https://dashboard.composio.dev/settings/api-keys",
+      "fallback_url": "https://app.composio.dev",
+      "affiliate": false,
+      "summary": "1-click sign-in links for Gmail, Outlook, Calendar, Notion, Drive, Slack, Sheets, and CRMs."
+    },
+    "context_dev": {
+      "label": "Context.dev",
+      "env_var": "CONTEXT_DEV_API_KEY",
+      "url": "https://link.context.dev/marco-rodrigues",
+      "affiliate": true,
+      "summary": "Customer reviews from G2, Google Maps, and Reddit plus competitor logos and brand colors."
+    },
+    "notion": {
+      "label": "Notion",
+      "env_var": "",
+      "url": "https://www.notion.so",
+      "affiliate": false,
+      "summary": "1-click Notion sign-in via 'hermes --profile tuik-pm-agent mcp login notion'. No API key needed."
+    }
+  },
+  "categories": [
+    {
+      "id": "for-founders",
+      "label": "For Founders",
+      "description": "Daily personal agents for solo founders and executives running on Telegram."
+    },
+    {
+      "id": "for-companies",
+      "label": "For Companies",
+      "description": "Team-ready agents for product, sales, and hiring on Slack or Telegram."
+    },
+    {
+      "id": "for-everyone",
+      "label": "For Everyone",
+      "description": "Private everyday companions for parenting, astrology, and English practice on Telegram."
+    }
+  ],
+  "agents": [
+    {
+      "slug": "tuikbrain-agent",
+      "short_slug": "tuikbrain",
+      "aliases": ["tuikbrain", "second-brain", "second-brain-agent", "brain", "tuikbrain-agent"],
+      "title": "Second Brain Agent",
+      "category": "for-founders",
+      "category_label": "For Founders",
+      "path": "for-founders/tuikbrain-agent",
+      "channels": ["telegram"],
+      "one_liner": "Your private Second Brain on Telegram for notes, meetings, voice memos, contact research, and follow-up reminders.",
+      "needs_tuikbrain_engine": true,
+      "needs_notion_oauth": false,
+      "shared_plugins": ["openrouter-everything", "model-providers/openrouter-everything"],
+      "guard_hook": "agent-hooks/guard-tuikbrain.py",
+      "model": {
+        "provider": "openrouter-everything",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "anthropic/claude-haiku-5.5"
+      },
+      "required_env": [
+        {
+          "env_var": "OPENROUTER_API_KEY",
+          "provider": "openrouter",
+          "label": "OpenRouter API key",
+          "why": "Powers chat, note search, image reading, and voice transcription.",
+          "url": "https://openrouter.ai/settings/keys",
+          "credits_url": "https://openrouter.ai/settings/credits",
+          "affiliate": false
+        },
+        {
+          "env_var": "COMPOSIO_API_KEY",
+          "provider": "composio",
+          "label": "Composio API key",
+          "why": "Handles 1-click sign-in for Gmail, Calendar, Outlook, Drive, Notion, Slack, HubSpot, and ClickUp.",
+          "url": "https://dashboard.composio.dev/settings/api-keys",
+          "affiliate": false
+        }
+      ],
+      "optional_env": [
+        {
+          "env_var": "TREG_TOKEN",
+          "provider": "treg",
+          "label": "treg.to token",
+          "why": "Pulls LinkedIn profiles and company context before meetings.",
+          "url": "https://go.treg.to/marco",
+          "affiliate": true
+        }
+      ],
+      "post_install_hooks": [
+        "chmod_executables",
+        "check_tuikbrain_engine",
+        "sync_tuikbrain_env"
+      ]
+    },
+    {
+      "slug": "tuik-linkedin-agent",
+      "short_slug": "linkedin",
+      "aliases": ["linkedin", "linkedin-agent", "tuik-linkedin-agent"],
+      "title": "LinkedIn Agent",
+      "category": "for-founders",
+      "category_label": "For Founders",
+      "path": "for-founders/tuik-linkedin-agent",
+      "channels": ["telegram"],
+      "one_liner": "Turn a 60-second Telegram voice note into a LinkedIn post in your real voice, with hook choices, optional visuals, and approval-first publishing.",
+      "needs_tuikbrain_engine": false,
+      "needs_notion_oauth": false,
+      "shared_plugins": ["openrouter-everything", "model-providers/openrouter-everything", "advanced-delegation"],
+      "guard_hook": "agent-hooks/guard-linkedin.py",
+      "model": {
+        "provider": "openrouter-everything",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "anthropic/claude-haiku-5.5"
+      },
+      "required_env": [
+        {
+          "env_var": "OPENROUTER_API_KEY",
+          "provider": "openrouter",
+          "label": "OpenRouter API key",
+          "why": "Powers writing, voice transcription, and optional post visuals.",
+          "url": "https://openrouter.ai/settings/keys",
+          "credits_url": "https://openrouter.ai/settings/credits",
+          "affiliate": false
+        },
+        {
+          "env_var": "TREG_TOKEN",
+          "provider": "treg",
+          "label": "treg.to token",
+          "why": "Imports your writing voice from your LinkedIn profile and researches live LinkedIn posts.",
+          "url": "https://go.treg.to/marco",
+          "affiliate": true
+        }
+      ],
+      "optional_env": [
+        {
+          "env_var": "ZERNIO_API_KEY",
+          "provider": "zernio",
+          "label": "Zernio API key",
+          "why": "Publishes and schedules approved posts straight from Telegram (skip if you prefer copy and paste).",
+          "url": "https://zernio.link/marco-rodrigues",
+          "affiliate": true
+        }
+      ],
+      "post_install_hooks": [
+        "chmod_executables"
+      ]
+    },
+    {
+      "slug": "tuik-competitor-analysis-agent",
+      "short_slug": "competitor",
+      "aliases": ["competitor", "competitor-agent", "competitor-analysis", "competitor-analysis-agent", "tuik-competitor-analysis-agent"],
+      "title": "Competitor Analysis Agent",
+      "category": "for-founders",
+      "category_label": "For Founders",
+      "path": "for-founders/tuik-competitor-analysis-agent",
+      "channels": ["telegram"],
+      "one_liner": "Track up to 3 brands on Telegram, inspect competitor pricing and sites, pull real customer reviews, and generate positioning maps.",
+      "needs_tuikbrain_engine": false,
+      "needs_notion_oauth": false,
+      "shared_plugins": ["openrouter-everything", "model-providers/openrouter-everything"],
+      "guard_hook": "agent-hooks/guard-competitor.py",
+      "model": {
+        "provider": "openrouter-everything",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "anthropic/claude-haiku-5.5"
+      },
+      "required_env": [
+        {
+          "env_var": "OPENROUTER_API_KEY",
+          "provider": "openrouter",
+          "label": "OpenRouter API key",
+          "why": "Powers competitor teardowns, web research, and positioning visuals.",
+          "url": "https://openrouter.ai/settings/keys",
+          "credits_url": "https://openrouter.ai/settings/credits",
+          "affiliate": false
+        },
+        {
+          "env_var": "TREG_TOKEN",
+          "provider": "treg",
+          "label": "treg.to token",
+          "why": "Finds competitors and reads LinkedIn posts, X posts, company updates, and SEO signals.",
+          "url": "https://go.treg.to/marco",
+          "affiliate": true
+        }
+      ],
+      "optional_env": [
+        {
+          "env_var": "CONTEXT_DEV_API_KEY",
+          "provider": "context_dev",
+          "label": "Context.dev API key",
+          "why": "Pulls real G2, Google Maps, and Reddit reviews plus competitor logos and brand colors.",
+          "url": "https://link.context.dev/marco-rodrigues",
+          "affiliate": true
+        }
+      ],
+      "post_install_hooks": [
+        "chmod_executables"
+      ]
+    },
+    {
+      "slug": "tuik-pm-agent",
+      "short_slug": "pm",
+      "aliases": ["pm", "pm-agent", "project-manager", "project-manager-agent", "tuik-pm-agent"],
+      "title": "Project Manager Agent",
+      "category": "for-companies",
+      "category_label": "For Companies",
+      "path": "for-companies/tuik-pm-agent",
+      "channels": ["slack"],
+      "one_liner": "Runs in Slack and connects to Notion to track tasks, draft PRDs, file bug reports from threads, and keep projects moving with approval first.",
+      "needs_tuikbrain_engine": false,
+      "needs_notion_oauth": true,
+      "slack_manifest": "installer/slack_manifests/tuik-pm-agent.yaml",
+      "slack_owner_env_var": "PM_AGENT_OWNER_IDS",
+      "shared_plugins": ["openrouter-everything", "model-providers/openrouter-everything", "advanced-delegation"],
+      "guard_hook": "agent-hooks/guard-pm.py",
+      "model": {
+        "provider": "openrouter-everything",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "anthropic/claude-haiku-5.5"
+      },
+      "required_env": [
+        {
+          "env_var": "OPENROUTER_API_KEY",
+          "provider": "openrouter",
+          "label": "OpenRouter API key",
+          "why": "Powers Slack replies, PRD writing, screenshot bug reading, and voice transcription.",
+          "url": "https://openrouter.ai/settings/keys",
+          "credits_url": "https://openrouter.ai/settings/credits",
+          "affiliate": false
+        }
+      ],
+      "optional_env": [],
+      "post_install_hooks": [
+        "chmod_executables",
+        "notion_mcp_login"
+      ]
+    },
+    {
+      "slug": "tuik-lead-sourcing-agent",
+      "short_slug": "lead-sourcing",
+      "aliases": ["lead-sourcing", "lead_sourcing", "leads", "sourcing", "lead-sourcing-agent", "tuik-lead-sourcing-agent"],
+      "title": "Lead Sourcing Agent",
+      "category": "for-companies",
+      "category_label": "For Companies",
+      "path": "for-companies/tuik-lead-sourcing-agent",
+      "channels": ["telegram", "slack"],
+      "one_liner": "Define up to 3 customer profiles, find B2B and B2C prospects with buying signals, verify emails and phones, and sync lists to your CRM or Sheets.",
+      "needs_tuikbrain_engine": false,
+      "needs_notion_oauth": false,
+      "slack_manifest": "installer/slack_manifests/tuik-lead-sourcing-agent.yaml",
+      "slack_owner_env_var": "LEAD_SOURCING_OWNER_IDS",
+      "shared_plugins": ["openrouter-everything", "model-providers/openrouter-everything", "advanced-delegation"],
+      "guard_hook": "agent-hooks/guard-sourcing.py",
+      "model": {
+        "provider": "openrouter-everything",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "anthropic/claude-haiku-5.5"
+      },
+      "required_env": [
+        {
+          "env_var": "OPENROUTER_API_KEY",
+          "provider": "openrouter",
+          "label": "OpenRouter API key",
+          "why": "Powers ICP discovery, prospect scoring, and personalized openers.",
+          "url": "https://openrouter.ai/settings/keys",
+          "credits_url": "https://openrouter.ai/settings/credits",
+          "affiliate": false
+        },
+        {
+          "env_var": "TREG_TOKEN",
+          "provider": "treg",
+          "label": "treg.to token",
+          "why": "Finds matching companies, buying signals, LinkedIn profiles, and verified emails and phone numbers.",
+          "url": "https://go.treg.to/marco",
+          "affiliate": true
+        }
+      ],
+      "optional_env": [
+        {
+          "env_var": "COMPOSIO_API_KEY",
+          "provider": "composio",
+          "label": "Composio API key",
+          "why": "Syncs approved lead lists in 1 click to HubSpot, Pipedrive, Attio, Google Sheets, and Google Docs.",
+          "url": "https://dashboard.composio.dev/settings/api-keys",
+          "affiliate": false
+        },
+        {
+          "env_var": "ZERNIO_API_KEY",
+          "provider": "zernio",
+          "label": "Zernio API key",
+          "why": "Sends approved LinkedIn outreach messages straight from chat.",
+          "url": "https://zernio.link/marco-rodrigues",
+          "affiliate": true
+        }
+      ],
+      "post_install_hooks": [
+        "chmod_executables"
+      ]
+    },
+    {
+      "slug": "tuik-recruiter-agent",
+      "short_slug": "recruiter",
+      "aliases": ["recruiter", "recruiting", "recruiter-agent", "tuik-recruiter-agent"],
+      "title": "Recruiter Agent",
+      "category": "for-companies",
+      "category_label": "For Companies",
+      "path": "for-companies/tuik-recruiter-agent",
+      "channels": ["telegram", "slack"],
+      "one_liner": "Screen resumes, pull applicant CVs from Gmail or Outlook, source LinkedIn profiles, verify contacts, and build hiring manager briefs.",
+      "needs_tuikbrain_engine": false,
+      "needs_notion_oauth": false,
+      "slack_manifest": "installer/slack_manifests/tuik-recruiter-agent.yaml",
+      "slack_owner_env_var": "RECRUITER_OWNER_IDS",
+      "shared_plugins": ["openrouter-everything", "model-providers/openrouter-everything", "advanced-delegation"],
+      "guard_hook": "agent-hooks/guard-recruiter.py",
+      "model": {
+        "provider": "openrouter-everything",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "anthropic/claude-haiku-5.5"
+      },
+      "required_env": [
+        {
+          "env_var": "OPENROUTER_API_KEY",
+          "provider": "openrouter",
+          "label": "OpenRouter API key",
+          "why": "Powers resume reading, candidate scoring, and hiring manager briefs.",
+          "url": "https://openrouter.ai/settings/keys",
+          "credits_url": "https://openrouter.ai/settings/credits",
+          "affiliate": false
+        },
+        {
+          "env_var": "TREG_TOKEN",
+          "provider": "treg",
+          "label": "treg.to token",
+          "why": "Sources matching LinkedIn profiles and verifies candidate emails and phone numbers.",
+          "url": "https://go.treg.to/marco",
+          "affiliate": true
+        }
+      ],
+      "optional_env": [
+        {
+          "env_var": "COMPOSIO_API_KEY",
+          "provider": "composio",
+          "label": "Composio API key",
+          "why": "Connects Gmail, Outlook, Google Sheets, Docs, and Drive for inbox CV screening and shortlist exports.",
+          "url": "https://dashboard.composio.dev/settings/api-keys",
+          "affiliate": false
+        }
+      ],
+      "post_install_hooks": [
+        "chmod_executables"
+      ]
+    },
+    {
+      "slug": "tuik-parenting-agent",
+      "short_slug": "parenting",
+      "aliases": ["parenting", "nina", "parenting-agent", "tuik-parenting-agent"],
+      "title": "Parenting Agent (Nina)",
+      "category": "for-everyone",
+      "category_label": "For Everyone",
+      "path": "for-everyone/tuik-parenting-agent",
+      "channels": ["telegram"],
+      "one_liner": "A warm, multilingual parenting companion on Telegram for baby logs, sleep, pumped milk expiry, safe first foods, and printable fridge checklists.",
+      "needs_tuikbrain_engine": false,
+      "needs_notion_oauth": false,
+      "shared_plugins": ["openrouter-everything", "model-providers/openrouter-everything"],
+      "guard_hook": "agent-hooks/guard-parenting.py",
+      "model": {
+        "provider": "openrouter-everything",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "anthropic/claude-haiku-5.5"
+      },
+      "required_env": [
+        {
+          "env_var": "OPENROUTER_API_KEY",
+          "provider": "openrouter",
+          "label": "OpenRouter API key",
+          "why": "One key covers replies, food photo checks, and voice notes across 8 languages.",
+          "url": "https://openrouter.ai/settings/keys",
+          "credits_url": "https://openrouter.ai/settings/credits",
+          "affiliate": false
+        }
+      ],
+      "optional_env": [],
+      "post_install_hooks": [
+        "chmod_executables"
+      ]
+    },
+    {
+      "slug": "tuik-astrology-agent",
+      "short_slug": "astrology",
+      "aliases": ["astrology", "celeste", "astrology-agent", "tuik-astrology-agent"],
+      "title": "Astrology Agent",
+      "category": "for-everyone",
+      "category_label": "For Everyone",
+      "path": "for-everyone/tuik-astrology-agent",
+      "channels": ["telegram"],
+      "one_liner": "A personal astrology companion on Telegram for natal charts, daily transits, moon cycles, synastry, and custom chart illustrations with real ephemeris math.",
+      "needs_tuikbrain_engine": false,
+      "needs_notion_oauth": false,
+      "shared_plugins": ["openrouter-everything", "model-providers/openrouter-everything"],
+      "guard_hook": "agent-hooks/guard-astrology.py",
+      "pip_deps": ["pyswisseph", "beautifulsoup4", "tzdata", "Pillow"],
+      "model": {
+        "provider": "openrouter-everything",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "anthropic/claude-haiku-5.5"
+      },
+      "required_env": [
+        {
+          "env_var": "OPENROUTER_API_KEY",
+          "provider": "openrouter",
+          "label": "OpenRouter API key",
+          "why": "One key covers readings, voice notes, web lookup, and custom chart illustrations.",
+          "url": "https://openrouter.ai/settings/keys",
+          "credits_url": "https://openrouter.ai/settings/credits",
+          "affiliate": false
+        }
+      ],
+      "optional_env": [],
+      "post_install_hooks": [
+        "chmod_executables",
+        "install_python_requirements"
+      ]
+    },
+    {
+      "slug": "tuik-english-coach-agent",
+      "short_slug": "english-coach",
+      "aliases": ["english", "english-coach", "english-coach-agent", "tuik-english-coach-agent", "coach"],
+      "title": "English Coach Agent",
+      "category": "for-everyone",
+      "category_label": "For Everyone",
+      "path": "for-everyone/tuik-english-coach-agent",
+      "channels": ["telegram"],
+      "one_liner": "A patient daily English tutor on Telegram that practices voice and text at your exact level, corrects mistakes gently, and remembers what you need next.",
+      "needs_tuikbrain_engine": false,
+      "needs_notion_oauth": false,
+      "shared_plugins": ["openrouter-everything", "model-providers/openrouter-everything"],
+      "guard_hook": "agent-hooks/guard-english-coach.py",
+      "model": {
+        "provider": "openrouter-everything",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "anthropic/claude-haiku-5.5"
+      },
+      "required_env": [
+        {
+          "env_var": "OPENROUTER_API_KEY",
+          "provider": "openrouter",
+          "label": "OpenRouter API key",
+          "why": "One key covers conversation practice, spoken voice replies, and voice-note listening.",
+          "url": "https://openrouter.ai/settings/keys",
+          "credits_url": "https://openrouter.ai/settings/credits",
+          "affiliate": false
+        }
+      ],
+      "optional_env": [],
+      "post_install_hooks": [
+        "chmod_executables"
+      ]
+    }
+  ]
+}

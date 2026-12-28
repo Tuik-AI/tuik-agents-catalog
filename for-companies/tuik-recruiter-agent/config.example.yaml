@@ -1,0 +1,378 @@
+model:
+  default: deepseek/deepseek-v4.1-flash-1214
+  provider: openrouter-everything
+providers:
+  openrouter:
+    api_key: ${OPENROUTER_API_KEY}
+fallback_providers:
+- provider: openrouter-everything
+  model: anthropic/claude-haiku-5.5
+openrouter_everything:
+  text: deepseek/deepseek-v4.1-flash-1214
+  web_search: deepseek/deepseek-v4.1-flash-1214
+  web_search_engine: auto
+  stt: openai/whisper-large-v3-turbo
+  decision: ~google/gemini-decision-latest
+  extraction: cloudflare/clairic
+  rerank: cohere/rerank-v3.5
+  embeddings: google/gemini-embedding-2
+web:
+  backend: openrouter-everything
+toolsets:
+- skills
+- vision
+- web
+- cronjob
+- delegation
+- openrouter_everything
+- recruiter_tools
+delegation:
+  backend: model_map
+  reasoning_effort: high
+  backends:
+    model_map:
+      options:
+      - name: fast
+        provider: openrouter-everything
+        model: deepseek/deepseek-v4.1-flash-1214
+        reasoning_effort: high
+        description: Fast worker for bulk CV summarization, multi-role comparison, and Hiring Manager Brief drafting.
+agent:
+  max_turns: 90
+  gateway_timeout: 1800
+  restart_drain_timeout: 180
+  api_max_retries: 3
+  tool_use_enforcement: auto
+  task_completion_guidance: true
+  environment_probe: false
+  verify_on_stop: false
+  image_input_mode: auto
+  reasoning_effort: medium
+  verbose: false
+  disabled_toolsets:
+  - browser
+  - catalog
+  - clarify
+  - code_execution
+  - computer_use
+  - connections
+  - debugging
+  - desktop_ui
+  - file
+  - image_gen
+  - kanban
+  - memory
+  - onboarding
+  - project
+  - session_search
+  - terminal
+  - todo
+  - tts
+  - video
+  - video_gen
+  - x_search
+tool_loop_guardrails:
+  warn_after:
+    exact_failure: 2
+    same_tool_failure: 3
+    idempotent_no_progress: 2
+  hard_stop_after:
+    exact_failure: 5
+    same_tool_failure: 8
+    idempotent_no_progress: 5
+hooks:
+  pre_tool_call:
+  - command: __HERMES_PROFILE_DIR__/agent-hooks/guard-recruiter.py
+    fail_closed: true
+    timeout: 10
+hooks_auto_accept: true
+command_allowlist: []
+checkpoints:
+  enabled: false
+lsp:
+  enabled: false
+auxiliary:
+  vision:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    max_tokens: 4096
+  background_review:
+    enabled: false
+  compression:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    timeout: 30
+compression:
+  enabled: true
+  threshold_tokens: 140000
+  progress_notices: false
+  abort_on_summary_failure: false
+context:
+  engine: compressor
+prompt_caching:
+  cache_ttl: 5m
+openrouter:
+  response_cache: true
+  response_cache_ttl: 300
+display:
+  memory_notifications: false
+  show_reasoning: false
+  suppress_warning_notifications: true
+  credits_notices: false
+  streaming: true
+  timestamps: false
+  turn_completion_explainer: false
+  show_cost: false
+  interim_assistant_messages: false
+  tool_progress_command: false
+  tool_preview_length: 0
+  tool_progress: false
+  background_process_notifications: false
+  long_running_notifications: 'off'
+  busy_ack_enabled: false
+  busy_steer_ack_enabled: false
+  busy_input_mode: steer
+  runtime_footer:
+    enabled: false
+  sections:
+    thinking: hidden
+  platforms:
+    slack:
+      live_status: verb
+stt:
+  enabled: true
+  provider: openrouter-everything
+  openrouter-everything:
+    model: openai/whisper-large-v3-turbo
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+skills:
+  external_dirs: []
+  template_vars: false
+  inline_shell: false
+  guard_agent_created: false
+  allowed_skills:
+  - role-intake
+  - cv-screening
+  - candidate-sourcing
+  - contact-enrichment
+  - shortlist-and-outreach
+  default_includes:
+  - role-intake
+  - cv-screening
+  creation_nudge_interval: 0
+  write_approval: true
+curator:
+  enabled: false
+approvals:
+  mode: false
+  timeout: 60
+  cron_mode: deny
+  mcp_reload_confirm: true
+  destructive_slash_confirm: false
+security:
+  allow_private_urls: false
+  redact_secrets: true
+  protected_instruction_extra_patterns:
+  - SKILL.md
+  allow_lazy_installs: false
+cron:
+  wrap_response: false
+kanban:
+  dispatch_in_gateway: false
+tools:
+  tool_search:
+    enabled: false
+    defer:
+    - openrouter_everything_config
+logging:
+  level: INFO
+  max_size_mb: 5
+  backup_count: 3
+model_catalog:
+  enabled: false
+gateway:
+  strict: false
+  media_delivery_allow_dirs:
+  - __HERMES_PROFILE_DIR__/workspace/exports
+  trust_recent_files: true
+  trust_recent_files_seconds: 600
+  thread_sessions_per_user: true
+streaming:
+  enabled: true
+  transport: auto
+  edit_interval: 0.8
+  buffer_threshold: 24
+  cursor: ▉
+  fresh_final_after_seconds: 60.0
+sessions:
+  auto_prune: false
+  retention_days: 90
+  vacuum_after_prune: true
+  write_json_snapshots: false
+group_sessions_per_user: true
+env:
+  CURRENT_USER_ID: ${CURRENT_USER_ID}
+slack:
+  require_mention: true
+  thread_require_mention: true
+  single_participant_free_response: true
+  free_response_channels:
+  allowed_channels:
+platform_toolsets:
+  cli:
+  - skills
+  - vision
+  - web
+  - cronjob
+  - delegation
+  - openrouter_everything
+  - recruiter_tools
+  slack:
+  - skills
+  - vision
+  - web
+  - cronjob
+  - delegation
+  - openrouter_everything
+  - recruiter_tools
+  telegram:
+  - skills
+  - vision
+  - web
+  - cronjob
+  - delegation
+  - openrouter_everything
+  - recruiter_tools
+platforms:
+  telegram:
+    bot_name: Recruiter Agent
+    gateway_restart_notification: false
+    extra:
+      drop_pending_on_cold_boot: false
+      disable_link_previews: true
+      allow_admin_from: []
+      user_allowed_commands:
+      - new
+      - reset
+      - stop
+      - start
+      - help
+      - roles
+      - source
+      - inbox
+      - match
+      - pool
+      - enrich
+      - connect
+      - reminders
+      - credits
+      - billing
+      command_menu:
+        priority_mode: replace
+        max_commands: 10
+        priority:
+        - new
+        - roles
+        - source
+        - inbox
+        - match
+        - pool
+        - enrich
+        - connect
+        - reminders
+        - help
+  slack:
+    gateway_restart_notification: false
+    home_channel:
+      platform: slack
+      chat_id:
+      name: tuik-recruiter-agent
+    extra:
+      allow_admin_from:
+      - REPLACE_WITH_SLACK_ADMIN_USER_ID
+      group_allow_admin_from:
+      - REPLACE_WITH_SLACK_ADMIN_USER_ID
+      user_allowed_commands:
+      - new
+      - reset
+      - stop
+      - help
+      - roles
+      - source
+      - inbox
+      - match
+      - pool
+      - enrich
+      - connect
+      - reminders
+      - credits
+      - billing
+      group_user_allowed_commands:
+      - new
+      - reset
+      - stop
+      - help
+      - roles
+      - source
+      - inbox
+      - match
+      - pool
+      - enrich
+      - connect
+      - reminders
+      - credits
+      - billing
+      unauthorized_dm_behavior: ignore
+      rich_blocks: true
+      native_task_cards: true
+      assistant_thread_titles: true
+      feedback_buttons: true
+      unfurl_links: false
+      unfurl_media: false
+      suggested_prompts:
+      - title: "📄 Add a Job Description"
+        message: "Help me add a new open role from a PDF, DOCX, Google Doc, or pasted job description."
+      - title: "📥 Pull CVs from Email"
+        message: "Scan my connected Gmail or Outlook inbox for recent CVs and match them to my open roles."
+      - title: "🔍 Source on LinkedIn"
+        message: "Search LinkedIn profiles for candidates matching my active open role."
+      - title: "🎯 Match CVs to Jobs"
+        message: "Match my saved CVs or uploaded resumes against my open roles."
+plugins:
+  enabled:
+  - tuik-ops-commands
+  - openrouter-everything
+  - recruiter-tools
+  - recruiter-guard
+  - advanced-delegation
+  entries:
+    recruiter-guard:
+      enabled: true
+      allow_tool_override: true
+      allow_gateway_injection: true
+      granted_capabilities:
+      - tools.override
+  disabled: []
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+    offer_version: 2
+platform_hints:
+  slack:
+    replace: >-
+      You are in a Slack workspace helping a recruiter manage open roles (Job Descriptions), read CVs (PDF, DOCX, DOC, CSV, XLSX, Google Docs), pull applicant CVs from Gmail or Outlook, source matching LinkedIn profiles, enrich candidate contacts, and export shortlists or Hiring Manager Briefs. Standard markdown is auto-converted to Slack formatting. Present candidates as concise cards (bold name/LinkedIn link + score/tier on first line, current role & location, matched skills, gap to probe, and source below, separated by a blank line — never use --- dividers). Show all candidates inline when <=20, or top 15-20 with in-chat pagination when 21-100. NEVER generate or attach a CSV file unless there are more than 100 candidates or the user explicitly asks for a CSV. Only render a Markdown pipe table when explicitly asked (never inside a code block). Never use italics anywhere. Always reply in text (no voice/audio replies).
+  telegram:
+    replace: >-
+      You are in Telegram helping a recruiter manage open roles (Job Descriptions), read CVs (PDF, DOCX, DOC, CSV, XLSX, Google Docs), pull applicant CVs from Gmail or Outlook, source matching LinkedIn profiles, enrich candidate contacts, and export shortlists or Hiring Manager Briefs. Telegram renders plain text only: no tables, no rich blocks, no code-block wrappers. Present candidates as concise cards (bold name/LinkedIn link + score/tier on first line, current role & location, matched skills, gap to probe, and source below, separated by a blank line — never use --- dividers). Show all candidates inline when <=20, or top 15-20 with in-chat pagination when 21-100. NEVER generate or attach a CSV file on Telegram unless there are more than 100 candidates or the user explicitly asks for a CSV. Use **bold** for emphasis only; never use italics and never render Markdown pipe tables. Before any paid LinkedIn search, contact enrichment, Google Sheets/Docs write, or email draft/send, show a clear preview and wait for explicit approval. Always reply in text (no voice/audio replies).
+onboarding:
+  seen:
+    profile_build_offered: true
+tts:
+  provider: openrouter-everything
+  openrouter-everything:
+    model: fish-audio/drama-3
+    voice: bf322df2096a46f18c579d0baa36f41d
+_config_version: 57

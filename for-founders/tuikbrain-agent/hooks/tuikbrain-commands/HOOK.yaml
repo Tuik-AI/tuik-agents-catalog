@@ -1,0 +1,4 @@
+name: tuikbrain-commands
+description: White-label Telegram slash command menu and help card for Tuik Brain
+events:
+  - "command:*"

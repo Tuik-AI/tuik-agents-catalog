@@ -1,0 +1,4 @@
+pyswisseph>=2.10.3.2
+beautifulsoup4>=4.12.0
+tzdata>=2024.1
+Pillow>=10.0.0

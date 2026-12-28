@@ -1,0 +1,265 @@
+_config_version: 59
+name: tuik-astrology-agent
+model:
+  default: deepseek/deepseek-v4.1-flash-1214
+  provider: openrouter-everything
+  context_length: 1048576
+fallback_providers:
+  - provider: openrouter-everything
+    model: anthropic/claude-haiku-5.5
+openrouter_everything:
+  text: deepseek/deepseek-v4.1-flash-1214
+  web_search: deepseek/deepseek-v4.1-flash-1214
+  web_search_engine: auto
+  web_fetch: deepseek/deepseek-v4.1-flash-1214
+  web_fetch_engine: openrouter
+  image_gen: meta/muse-image-2
+  stt: elevenlabs/scribe-v3
+image_gen:
+  provider: openrouter-everything
+  model: meta/muse-image-2
+stt:
+  enabled: true
+  provider: openrouter-everything
+  openrouter-everything:
+    model: elevenlabs/scribe-v3
+auxiliary:
+  vision:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    max_tokens: 4096
+  background_review:
+    enabled: false
+  compression:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    timeout: 30
+prompt_caching:
+  cache_ttl: 5m
+compression:
+  enabled: true
+  threshold_tokens: 140000
+  progress_notices: false
+cron:
+  wrap_response: false
+curator:
+  enabled: false
+checkpoints:
+  enabled: false
+command_allowlist: []
+security:
+  redact_secrets: true
+  allow_private_urls: false
+  allow_lazy_installs: false
+  protected_instruction_files: true
+  protected_instruction_extra_patterns:
+    - SKILL.md
+approvals:
+  destructive_slash_confirm: false
+tool_loop_guardrails:
+  warnings_enabled: true
+  hard_stop_enabled: true
+  warn_after:
+    exact_failure: 2
+    same_tool_failure: 3
+    idempotent_no_progress: 2
+  hard_stop_after:
+    exact_failure: 5
+    same_tool_failure: 8
+    idempotent_no_progress: 5
+display:
+  personality: concise
+  suppress_warning_notifications: true
+  tool_progress: "off"
+  streaming: false
+  interim_assistant_messages: false
+  show_reasoning: false
+  show_cost: false
+  memory_notifications: "off"
+  credits_notices: false
+  turn_completion_explainer: false
+  background_process_notifications: "off"
+  long_running_notifications: "off"
+  busy_ack_enabled: false
+  busy_input_mode: steer
+  busy_steer_ack_enabled: false
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+skills:
+  allowed_skills:
+    - onboarding-and-profiles
+    - zodiac-signs-guide
+    - natal-chart
+    - transits-and-horoscope
+    - yearly-forecast
+    - synastry-and-compatibility
+    - lunar-cycles-and-eclipses
+    - electional-timing
+    - astrology-news-and-briefings
+    - astrological-illustration
+  disabled:
+    - hermes-agent
+    - autonomous-ai-agents
+  external_dirs: []
+  project_discovery: false
+  creation_nudge_interval: 0
+  write_approval: true
+  template_vars: false
+  inline_shell: false
+  guard_agent_created: false
+hooks:
+  pre_tool_call:
+    - matcher: .*
+      command: __HERMES_PROFILE_DIR__/agent-hooks/guard-astrology.py
+      timeout: 10
+      fail_closed: true
+hooks_auto_accept: true
+agent:
+  max_turns: 20
+  verbose: false
+  reasoning_effort: low
+  environment_probe: false
+  environment_hint: >-
+    Warm, accurate astrology guide and 12-sign companion (Celeste) on Telegram.
+    English default and automatically adapts to the user's language. Text and
+    images only (no outbound audio). Calculates natal charts, transits, Solar
+    Returns, synastry, and lunar cycles for multiple people, draws watercolor
+    chart wheels, and creates Anthony Browne storybook illustrations ALWAYS on
+    a pure solid white (#FFFFFF) background.
+  disabled_toolsets:
+    - browser
+    - clarify
+    - code_execution
+    - coding
+    - computer_use
+    - connections
+    - delegation
+    - desktop_ui
+    - file
+    - kanban
+    - onboarding
+    - project
+    - session_search
+    - terminal
+    - todo
+    - tts
+    - video
+    - video_gen
+    - x_search
+platform_toolsets:
+  cli:
+    - astro_tools
+    - cronjob
+    - image_gen
+    - memory
+    - openrouter_everything
+    - skills
+    - vision
+    - web
+  telegram:
+    - astro_tools
+    - cronjob
+    - image_gen
+    - memory
+    - openrouter_everything
+    - skills
+    - vision
+    - web
+platforms:
+  telegram:
+    bot_name: Celeste · Astrology Agent
+    gateway_restart_notification: false
+    extra:
+      drop_pending_on_cold_boot: false
+      disable_link_previews: true
+      allow_admin_from: []
+      user_allowed_commands:
+        - start
+        - chart
+        - signs
+        - today
+        - year
+        - moon
+        - synastry
+        - news
+        - art
+        - profiles
+        - reminders
+        - new
+        - reset
+        - stop
+        - help
+        - credits
+        - billing
+        - keys
+        - mapa
+        - signos
+        - hoje
+        - "2027"
+        - lua
+        - sinastria
+        - noticias
+        - arte
+        - perfis
+        - lembretes
+        - novo
+        - ajuda
+      command_menu:
+        priority_mode: replace
+        max_commands: 13
+        priority:
+          - start
+          - chart
+          - signs
+          - today
+          - year
+          - moon
+          - synastry
+          - news
+          - art
+          - profiles
+          - reminders
+          - new
+          - help
+plugins:
+  enabled:
+    - openrouter-everything
+    - astro-tools
+    - tuik-ops-commands
+    - celeste-telegram
+  disabled:
+    - google
+    - hermes-mobile-app-connector
+    - homeassistant
+    - qqbot
+    - weixin
+  isolation: in_process
+  entries:
+    celeste-telegram:
+      allow_gateway_injection: true
+openrouter:
+  response_cache: true
+  response_cache_ttl: 300
+web:
+  backend: openrouter-everything
+model_catalog:
+  enabled: false
+lsp:
+  enabled: false
+kanban:
+  dispatch_in_gateway: false
+  auto_decompose: false
+gateway:
+  strict: true
+  trust_recent_files: false
+  media_delivery_allow_dirs:
+    - __HERMES_PROFILE_DIR__/image_cache
+    - __HERMES_PROFILE_DIR__/cache/images
+    - __HERMES_PROFILE_DIR__/cache/generated/images
+    - __HERMES_PROFILE_DIR__/cache
+tools:
+  tool_search:
+    enabled: "off"
+    defer:
+      - openrouter_everything_config

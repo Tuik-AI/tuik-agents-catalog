@@ -1,0 +1,7 @@
+display_name: LinkedIn Agent
+description: White-labeled, sandboxed LinkedIn content partner on Telegram. 
+  Captures your writing style from up to 4 example posts/articles, drafts 
+  zero-AI-slop posts via high-reasoning Gemini subagents, researches via 
+  treg.to, and publishes via Zernio on explicit approval.
+previous_names:
+  - linkedin-agent

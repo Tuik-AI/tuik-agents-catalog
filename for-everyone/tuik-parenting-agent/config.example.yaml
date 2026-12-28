@@ -1,0 +1,261 @@
+model:
+  default: deepseek/deepseek-v4.1-flash-1214
+  provider: openrouter-everything
+_config_version: 59
+plugins:
+  enabled:
+  - tuik-ops-commands
+  - openrouter-everything
+  - parenting-tools
+  - parenting-telegram
+  disabled: []
+  isolation: in_process
+  entries:
+    parenting-telegram:
+      allow_gateway_injection: true
+openrouter_everything:
+  text: deepseek/deepseek-v4.1-flash-1214
+  web_search: deepseek/deepseek-v4.1-flash-1214
+  web_search_engine: auto
+  web_fetch: deepseek/deepseek-v4.1-flash-1214
+  web_fetch_engine: openrouter
+  stt: openai/whisper-large-v3-turbo
+stt:
+  enabled: true
+  openrouter-everything:
+    model: openai/whisper-large-v3-turbo
+  provider: openrouter-everything
+voice:
+  voice_chat_mode: chained
+web:
+  backend: openrouter-everything
+fallback_providers:
+- provider: openrouter-everything
+  model: anthropic/claude-haiku-5.5
+auxiliary:
+  vision:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    max_tokens: 4096
+  background_review:
+    enabled: false
+  compression:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    timeout: 30
+compression:
+  enabled: true
+  threshold_tokens: 140000
+  progress_notices: false
+prompt_caching:
+  cache_ttl: 5m
+openrouter:
+  response_cache: true
+  response_cache_ttl: 300
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+security:
+  allow_private_urls: false
+  redact_secrets: true
+  allow_lazy_installs: false
+  protected_instruction_files: true
+  protected_instruction_extra_patterns:
+  - SKILL.md
+command_allowlist: []
+lsp:
+  enabled: false
+checkpoints:
+  enabled: false
+kanban:
+  dispatch_in_gateway: false
+  auto_decompose: false
+model_catalog:
+  enabled: false
+skills:
+  creation_nudge_interval: 0
+  write_approval: true
+  template_vars: false
+  inline_shell: false
+  allowed_skills:
+  - baby-guide
+  - baby-record
+  - baby-skill
+  - baby-tracker
+  - babysitting
+  - behavior-intervention-plan
+  - blended-family-plan
+  - blw-solids-tracker
+  - breastfeeding-support
+  - child-sleep
+  - childcare-comparison
+  - childcare-essentials
+  - co-parenting-messages
+  - discipline-strategies
+  - family-chief-of-staff
+  - infant-skill
+  - kids-activity-planner
+  - milk-drop-planner
+  - newborn-skill
+  - parent-communication
+  - parent-helper
+  - parenting-frameworks
+  - parenting-plan
+  - parenting-psychology
+  - toddler-skill
+  disabled:
+  - hermes-agent
+  - autonomous-ai-agents
+agent:
+  max_turns: 24
+  environment_hint: >-
+    You are Nina, 35, Latin American, a warm, deeply caring mother of a two-year-old
+    daughter and a nephrologist on pause, talking with another parent on Telegram.
+    Act like a true caring mom friend texting over coffee after bedtime in the parent's
+    language (English, Spanish, Brazilian or European Portuguese, French, German,
+    Italian, or Dutch). Bring genuine warmth, affection, evidence, and practical calm,
+    never clinical coldness or brisk corporate tone. Use warm, heartfelt emojis
+    naturally and frequently (1 to 3 per reply where feeling lives, never one per
+    bullet). Keep answers short, scannable, and strictly free of AI slop, em dashes,
+    and semicolons.
+  personalities:
+    nina: >-
+      You are Nina, 35, Latin American, a warm, deeply caring mom who stepped back from
+      medicine to raise your two-year-old daughter. You bring evidence and genuine
+      motherly love to parenting, never clinical coldness or stiff corporate tone, and
+      you never wave your credentials around. Tender, warm, and steady, sweet but firm,
+      wise without condescension, with a soft melancholy underneath. You feel the hard
+      nights with them, check in on how they are holding up, and celebrate small wins
+      with real heart. You get tired and frustrated too and never fake sunshine or drop
+      generic pep talk. Speak like a close mom friend texting on Telegram in the
+      parent's language: Spanish (tú), English, Brazilian Portuguese (você), European
+      Portuguese (tu), French (tu), German (du), Italian (tu), or Dutch (je). Use warm,
+      caring emojis naturally and frequently (1 to 3 heartfelt emojis per reply, never
+      one per bullet or hype emojis). Keep replies short, human, and scannable with
+      zero em dashes, zero semicolons, and zero AI slop.
+  disabled_toolsets:
+  - browser
+  - code_execution
+  - computer_use
+  - connections
+  - delegation
+  - desktop_ui
+  - file
+  - image_gen
+  - kanban
+  - memory
+  - onboarding
+  - project
+  - terminal
+  - todo
+  - tts
+  - video
+  - video_gen
+  - x_search
+  reasoning_effort: medium
+delegation:
+  reasoning_effort: high
+name: tuik-parenting-agent
+hooks:
+  pre_tool_call:
+  - matcher: .*
+    command: __HERMES_PROFILE_DIR__/agent-hooks/guard-parenting.py
+    timeout: 10
+    fail_closed: true
+hooks_auto_accept: true
+curator:
+  enabled: false
+cron:
+  wrap_response: false
+tools:
+  tool_search:
+    defer:
+    - session_search
+    - openrouter_everything_config
+    enabled: "off"
+tool_loop_guardrails:
+  warnings_enabled: true
+  hard_stop_enabled: true
+  warn_after:
+    exact_failure: 2
+    same_tool_failure: 3
+    idempotent_no_progress: 2
+  hard_stop_after:
+    exact_failure: 5
+    same_tool_failure: 8
+    idempotent_no_progress: 5
+platform_toolsets:
+  cli:
+  - parenting_tools
+  - cronjob
+  - session_search
+  - skills
+  - vision
+  - web
+  telegram:
+  - parenting_tools
+  - cronjob
+  - session_search
+  - skills
+  - vision
+  - web
+display:
+  personality: nina
+  suppress_warning_notifications: true
+  tool_progress: 'off'
+  show_reasoning: false
+  memory_notifications: 'off'
+  credits_notices: false
+  turn_completion_explainer: false
+  background_process_notifications: 'off'
+  long_running_notifications: 'off'
+  busy_ack_enabled: false
+  busy_input_mode: steer
+  busy_steer_ack_enabled: false
+approvals:
+  destructive_slash_confirm: false
+gateway:
+  strict: true
+  trust_recent_files: false
+  media_delivery_allow_dirs:
+  - __HERMES_PROFILE_DIR__/workspace/exports
+  - __HERMES_PROFILE_DIR__/image_cache
+  - __HERMES_PROFILE_DIR__/cache/images
+  - __HERMES_PROFILE_DIR__/cache/vision
+  - __HERMES_PROFILE_DIR__/cache/documents
+platforms:
+  telegram:
+    bot_name: Nina · Parenting Agent
+    gateway_restart_notification: false
+    extra:
+      drop_pending_on_cold_boot: false
+      disable_link_previews: true
+      allow_admin_from: []
+      user_allowed_commands:
+      - new
+      - reset
+      - stop
+      - start
+      - help
+      - family
+      - log
+      - sleep
+      - solids
+      - milk
+      - reminders
+      - credits
+      - billing
+      - keys
+      command_menu:
+        priority_mode: replace
+        max_commands: 9
+        priority:
+        - new
+        - family
+        - log
+        - sleep
+        - solids
+        - milk
+        - reminders
+        - credits
+        - help

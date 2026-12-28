@@ -1,0 +1,102 @@
+_metadata:
+  major_version: 1
+  minor_version: 1
+display_information:
+  name: Recruiter Agent
+  description: AI recruiting assistant for Job Descriptions, CVs, inbox screening, and LinkedIn sourcing.
+  background_color: "#0F172A"
+features:
+  app_home:
+    home_tab_enabled: true
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: Recruiter Agent
+    always_online: true
+  assistant_view:
+    assistant_description: Chat with Recruiter Agent to screen CVs, source profiles, and prep shortlists.
+  slash_commands:
+    - command: /new
+      description: Start a fresh conversation with Recruiter Agent
+      should_escape: false
+      usage_hint: "[optional topic]"
+    - command: /roles
+      description: View, switch, or add Open Roles (Job Descriptions)
+      should_escape: false
+      usage_hint: "[role name or criteria]"
+    - command: /inbox
+      description: Pull and match candidate CVs from Gmail or Outlook
+      should_escape: false
+      usage_hint: "[optional search or days]"
+    - command: /source
+      description: Search LinkedIn profiles matching an open role
+      should_escape: false
+      usage_hint: "[role or criteria]"
+    - command: /match
+      description: Score and match CVs against open Job Descriptions
+      should_escape: false
+      usage_hint: "[role]"
+    - command: /pool
+      description: Browse your Talent Pool and active candidate shortlist
+      should_escape: false
+    - command: /enrich
+      description: Find and verify candidate emails or phone numbers
+      should_escape: false
+    - command: /connect
+      description: Check or connect Gmail, Outlook, Sheets, Docs, or Drive
+      should_escape: false
+      usage_hint: "[app]"
+    - command: /reminders
+      description: Schedule daily inbox CV scans or passive talent digests
+      should_escape: false
+      usage_hint: "[optional schedule]"
+    - command: /stop
+      description: Cancel an in-progress response
+      should_escape: false
+    - command: /help
+      description: Show Recruiter Agent commands and quick actions
+      should_escape: false
+    - command: /access
+      description: Choose who can use Recruiter Agent (owner only)
+      should_escape: false
+      usage_hint: "list | add <email> | remove <email>"
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - assistant:write
+      - channels:history
+      - channels:read
+      - chat:write
+      - commands
+      - files:read
+      - files:write
+      - groups:history
+      - groups:read
+      - im:history
+      - im:read
+      - im:write
+      - mpim:history
+      - mpim:read
+      - reactions:read
+      - reactions:write
+      - users:read
+      - users:read.email
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_home_opened
+      - app_mention
+      - assistant_thread_context_changed
+      - assistant_thread_started
+      - message.channels
+      - message.groups
+      - message.im
+      - message.mpim
+      - reaction_added
+      - reaction_removed
+  interactivity:
+    is_enabled: true
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

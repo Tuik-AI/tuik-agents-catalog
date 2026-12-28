@@ -1,0 +1,4 @@
+name: linkedin-commands
+description: White-label Telegram slash command menu and help card for LinkedIn Agent
+events:
+  - "command:*"

@@ -1,0 +1,218 @@
+model:
+  default: deepseek/deepseek-v4.1-flash-1214
+  provider: openrouter-everything
+_config_version: 57
+plugins:
+  enabled:
+    - tuik-ops-commands
+    - openrouter-everything
+    - competitor-tools
+    - competitor-telegram
+  disabled: []
+  isolation: in_process
+  entries:
+    competitor-telegram:
+      allow_gateway_injection: true
+openrouter_everything:
+  text: deepseek/deepseek-v4.1-flash-1214
+  web_search: deepseek/deepseek-v4.1-flash-1214
+  web_search_engine: auto
+  web_fetch: deepseek/deepseek-v4.1-flash-1214
+  web_fetch_engine: openrouter
+  image_gen: black-forest-labs/flux-3-1-image
+  stt: openai/whisper-large-v3-turbo
+  tts_voice: bf322df2096a46f18c579d0baa36f41d
+stt:
+  enabled: true
+  openrouter-everything:
+    model: openai/whisper-large-v3-turbo
+  provider: openrouter-everything
+web:
+  backend: openrouter-everything
+image_gen:
+  provider: openrouter-everything
+  model: black-forest-labs/flux-3-1-image
+fallback_providers:
+  - provider: openrouter-everything
+    model: anthropic/claude-haiku-5.5
+auxiliary:
+  vision:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    max_tokens: 4096
+  background_review:
+    enabled: false
+  compression:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    timeout: 30
+compression:
+  enabled: true
+  threshold_tokens: 140000
+  progress_notices: false
+prompt_caching:
+  cache_ttl: 5m
+openrouter:
+  response_cache: true
+  response_cache_ttl: 300
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+security:
+  redact_secrets: true
+  allow_lazy_installs: false
+  protected_instruction_extra_patterns:
+    - SKILL.md
+command_allowlist: []
+lsp:
+  enabled: false
+checkpoints:
+  enabled: false
+kanban:
+  dispatch_in_gateway: false
+  auto_decompose: false
+model_catalog:
+  enabled: false
+skills:
+  creation_nudge_interval: 0
+  write_approval: true
+  template_vars: false
+  inline_shell: false
+  allowed_skills:
+    - brand-setup-and-discovery
+    - competitor-product-pricing-tech
+    - competitor-marketing-social-brand
+    - competitor-reviews-sentiment
+    - competitor-swot-positioning
+  disabled:
+    - hermes-agent
+agent:
+  environment_hint: Dedicated exclusively to researching, comparing, and analyzing competitors against the user's active focused brand (up to 3 user brands).
+  disabled_toolsets:
+    - browser
+    - code_execution
+    - computer_use
+    - connections
+    - delegation
+    - desktop_ui
+    - file
+    - kanban
+    - memory
+    - onboarding
+    - project
+    - terminal
+    - todo
+    - tts
+    - video
+    - video_gen
+    - x_search
+  reasoning_effort: medium
+delegation:
+  reasoning_effort: high
+name: tuik-competitor-analysis-agent
+hooks:
+  pre_tool_call:
+    - matcher: .*
+      command: __HERMES_PROFILE_DIR__/agent-hooks/guard-competitor.py
+      timeout: 10
+      fail_closed: true
+hooks_auto_accept: true
+curator:
+  enabled: false
+cron:
+  wrap_response: false
+tools:
+  tool_search:
+    defer:
+      - session_search
+      - openrouter_everything_config
+    enabled: "off"
+tool_loop_guardrails:
+  warnings_enabled: true
+  hard_stop_enabled: true
+  warn_after:
+    exact_failure: 2
+    same_tool_failure: 3
+    idempotent_no_progress: 2
+  hard_stop_after:
+    exact_failure: 5
+    same_tool_failure: 8
+    idempotent_no_progress: 5
+platform_toolsets:
+  cli:
+    - competitor_tools
+    - cronjob
+    - image_gen
+    - session_search
+    - skills
+    - vision
+    - web
+  telegram:
+    - competitor_tools
+    - cronjob
+    - image_gen
+    - session_search
+    - skills
+    - vision
+    - web
+display:
+  personality: concise
+  suppress_warning_notifications: true
+  tool_progress: 'off'
+  show_reasoning: false
+  memory_notifications: 'off'
+  credits_notices: false
+  turn_completion_explainer: false
+  background_process_notifications: 'off'
+  long_running_notifications: 'off'
+  busy_ack_enabled: false
+  busy_input_mode: steer
+  busy_steer_ack_enabled: false
+approvals:
+  destructive_slash_confirm: false
+platforms:
+  telegram:
+    bot_name: Competitor Analysis Agent
+    gateway_restart_notification: false
+    extra:
+      drop_pending_on_cold_boot: false
+      disable_link_previews: true
+      allow_admin_from: []
+      user_allowed_commands:
+        - new
+        - reset
+        - stop
+        - start
+        - help
+        - brands
+        - brand
+        - focus
+        - competitors
+        - teardown
+        - reviews
+        - marketing
+        - swot
+        - reminders
+        - credits
+        - billing
+      command_menu:
+        priority_mode: replace
+        max_commands: 11
+        priority:
+          - new
+          - brands
+          - brand
+          - competitors
+          - teardown
+          - reviews
+          - marketing
+          - swot
+          - reminders
+          - credits
+          - help
+tts:
+  provider: openrouter-everything
+  model: fish-audio/drama-3
+  openrouter-everything:
+    model: fish-audio/drama-3
+    voice: bf322df2096a46f18c579d0baa36f41d

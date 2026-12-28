@@ -1,0 +1,6 @@
+name: competitor-tools
+version: 1.0.0
+description: Sandboxed competitor analysis tools (3-brand focus manager, treg.to & Context.dev discovery, website/pricing/technographics analyzer, LinkedIn/X posts & marketing channels, reviews, and 2x2 positioning matrix).
+author: Tuik
+provides_toolsets:
+  - competitor_tools

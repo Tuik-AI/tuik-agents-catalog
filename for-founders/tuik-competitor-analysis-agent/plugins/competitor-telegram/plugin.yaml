@@ -1,0 +1,4 @@
+name: competitor-telegram
+version: 1.0.0
+description: White-label Telegram UX for competitor-analysis-agent (3-brand focus switcher, instant slash commands, contextual inline buttons, reminder controls, and status indicator).
+author: Tuik

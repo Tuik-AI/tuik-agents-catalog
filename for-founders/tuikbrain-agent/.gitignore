@@ -1,0 +1,36 @@
+# Allowlist-only .gitignore: live Hermes runtime state, secrets, DBs, and caches are ignored by default
+*
+!.gitignore
+!.env.example
+!.no-bundled-skills
+!README.md
+!SOUL.md
+!profile.yaml
+!config.example.yaml
+
+!agent-hooks/
+!agent-hooks/**
+!assets/
+!assets/**
+!cron/
+!cron/jobs.example.json
+!hooks/
+!hooks/**
+!plugins/
+!plugins/tuikbrain-telegram/
+!plugins/tuikbrain-telegram/**
+!plugins/tuik-ops-commands/
+!plugins/tuik-ops-commands/**
+!scripts/
+!scripts/**
+!skills/
+!skills/tuikbrain/
+!skills/tuikbrain/**
+
+# Exclude caches, tests, and runtime junk inside tracked directories
+**/__pycache__/
+*.pyc
+*.pyo
+.pytest_cache/
+.ruff_cache/
+tests/

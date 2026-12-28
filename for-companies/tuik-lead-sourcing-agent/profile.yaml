@@ -1,0 +1,9 @@
+display_name: Lead Sourcing Agent
+description: White-labeled, sandboxed Slack & Telegram Lead Sourcing Agent. Builds and 
+  refines up to 3 ICPs (from CRM deals, website scan, or Q and A), discovers B2B
+  buyers and account signals via treg.to, verifies work emails and phones, and 
+  syncs approved lists to HubSpot, Pipedrive, Attio, Google Sheets, and Google 
+  Docs via Composio.
+description_auto: false
+previous_names:
+  - lead-sourcing-agent

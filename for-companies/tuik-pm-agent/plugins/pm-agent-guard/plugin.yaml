@@ -1,0 +1,16 @@
+name: pm-agent-guard
+version: 1.2.0
+description: "Locks down the PM Agent tool surface, uses OpenRouter structured outputs for smart leak filtering and Slack Block Kit UX, gates commands, and provides get_bug_routing."
+author: "PM Agent Template"
+capabilities:
+  - tools.override
+provides_tools:
+  - get_bug_routing
+provides_hooks:
+  - pre_tool_call
+  - post_tool_call
+  - transform_llm_output
+  - pre_gateway_dispatch
+  - transform_tool_result
+provides_commands:
+  - access

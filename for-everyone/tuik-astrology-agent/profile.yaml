@@ -1,0 +1,8 @@
+display_name: Astrology Agent (Celeste)
+description: Warm, multilingual astrology guide and 12-sign companion on Telegram.
+  Calculates exact natal charts, daily transits, Solar Returns, Annual Profections,
+  synastry, and lunar cycles for multiple people using Swiss Ephemeris, pulls live
+  astrology news, draws watercolor chart wheels, and creates pure-white storybook
+  astrological illustrations.
+previous_names:
+  - celeste

@@ -1,0 +1,10 @@
+display_name: Recruiter Agent
+description: Non-technical, sandboxed Recruiter Agent for Telegram and Slack. 
+  Ingests Job Descriptions and CVs (PDF, DOCX, DOC, CSV, XLSX, Google Docs, 
+  scanned resumes), pulls applicant CVs from Gmail and Outlook via Composio, 
+  sources LinkedIn profiles and verifies candidate contacts via treg.to, scores 
+  candidates bidirectionally (CV to Jobs and Job to Candidates), and exports 
+  shortlists, Hiring Manager Briefs, and confirm-first outreach drafts/emails.
+description_auto: false
+previous_names:
+  - recruiter-agent

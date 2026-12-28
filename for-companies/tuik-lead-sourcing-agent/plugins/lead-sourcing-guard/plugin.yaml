@@ -1,0 +1,3 @@
+name: lead-sourcing-guard
+version: 1.0.0
+description: Hard sandbox, pre-spend and CRM write confirmation gates, anti-fabrication grounding, leak filter, and Slack Block Kit UX for Lead Sourcing Agent.

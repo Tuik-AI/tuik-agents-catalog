@@ -1,0 +1,5 @@
+name: openrouter-everything-provider
+kind: model-provider
+version: 1.0.0
+description: Chat/model provider identity for the openrouter-everything plugin (inherits OpenRouter wire behaviour, default model from plugin's text setting)
+author: Marco Rodrigues (Dad Half Dev)

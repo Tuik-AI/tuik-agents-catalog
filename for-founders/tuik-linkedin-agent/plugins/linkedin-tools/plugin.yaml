@@ -1,0 +1,7 @@
+name: linkedin-tools
+version: "1.0.0"
+description: Sandboxed LinkedIn writing style store, anti-slop checker, treg.to reader, and Zernio publisher
+author: Tuik
+requires_env: []
+provides_hooks:
+  - transform_tool_result

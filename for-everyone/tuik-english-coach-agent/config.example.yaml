@@ -1,0 +1,238 @@
+model:
+  default: deepseek/deepseek-v4.1-flash-1214
+  provider: openrouter-everything
+_config_version: 59
+plugins:
+  enabled:
+    - tuik-ops-commands
+    - openrouter-everything
+    - coach-tools
+    - lingua
+  disabled:
+    - google
+    - hermes-mobile-app-connector
+    - homeassistant
+    - qqbot
+    - weixin
+  isolation: in_process
+  entries:
+    coach-tools:
+      allow_gateway_injection: true
+    lingua:
+      settings:
+        daily_target: 10
+        nudge_on_first_turn: true
+openrouter_everything:
+  text: deepseek/deepseek-v4.1-flash-1214
+  stt: openai/whisper-large-v3-turbo
+  tts: fish-audio/drama-3
+  tts_voice: bf322df2096a46f18c579d0baa36f41d
+stt:
+  enabled: true
+  openrouter-everything:
+    model: openai/whisper-large-v3-turbo
+  provider: openrouter-everything
+tts:
+  provider: openrouter-everything
+  model: fish-audio/drama-3
+  openrouter-everything:
+    model: fish-audio/drama-3
+    voice: bf322df2096a46f18c579d0baa36f41d
+voice:
+  voice_chat_mode: chained
+  auto_tts: true
+  auto_tts_mode: voice_only
+  concise_responses: true
+  instructions: "Always reply in English only, at the learner's level, in the learner's chosen British or American English. Sound warm, encouraging, and natural. Speak clearly and a little slowly."
+fallback_providers:
+  - provider: openrouter-everything
+    model: anthropic/claude-haiku-5.5
+auxiliary:
+  background_review:
+    enabled: false
+  compression:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    timeout: 30
+compression:
+  enabled: true
+  threshold_tokens: 140000
+  progress_notices: false
+prompt_caching:
+  cache_ttl: 5m
+openrouter:
+  response_cache: true
+  response_cache_ttl: 300
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+security:
+  allow_private_urls: false
+  redact_secrets: true
+  allow_lazy_installs: false
+  protected_instruction_files: true
+  protected_instruction_extra_patterns:
+    - SKILL.md
+command_allowlist: []
+lsp:
+  enabled: false
+checkpoints:
+  enabled: false
+kanban:
+  dispatch_in_gateway: false
+  auto_decompose: false
+model_catalog:
+  enabled: false
+skills:
+  creation_nudge_interval: 0
+  write_approval: true
+  template_vars: false
+  inline_shell: false
+  external_dirs: []
+  project_discovery: false
+  guard_agent_created: false
+  allowed_skills:
+    - learner-setup
+    - cefr-levels
+    - british-and-american
+    - corrections-and-feedback
+    - practice-sessions
+  disabled:
+    - hermes-agent
+    - autonomous-ai-agents
+    - lingua:lingua-learning
+agent:
+  environment_hint: Dedicated exclusively to coaching one learner in English (British or American, CEFR levels A1 to C2) by text and voice notes in a warm, witty, peer-level, human-sounding tone with natural phrases and follow-up questions. Never use em dashes, en dashes, or semicolons. Replies are always in English only. Never generates images.
+  disabled_toolsets:
+    - browser
+    - clarify
+    - code_execution
+    - computer_use
+    - connections
+    - cronjob
+    - delegation
+    - desktop_ui
+    - file
+    - image_gen
+    - kanban
+    - memory
+    - onboarding
+    - project
+    - terminal
+    - todo
+    - video
+    - video_gen
+    - vision
+    - web
+    - x_search
+  reasoning_effort: medium
+delegation:
+  reasoning_effort: high
+name: tuik-english-coach-agent
+hooks:
+  pre_tool_call:
+    - matcher: .*
+      command: __HERMES_PROFILE_DIR__/agent-hooks/guard-english-coach.py
+      timeout: 10
+      fail_closed: true
+hooks_auto_accept: true
+curator:
+  enabled: false
+cron:
+  wrap_response: false
+tools:
+  tool_search:
+    defer:
+      - session_search
+    enabled: "off"
+tool_loop_guardrails:
+  warnings_enabled: true
+  hard_stop_enabled: true
+  warn_after:
+    exact_failure: 2
+    same_tool_failure: 3
+    idempotent_no_progress: 2
+  hard_stop_after:
+    exact_failure: 5
+    same_tool_failure: 8
+    idempotent_no_progress: 5
+platform_toolsets:
+  cli:
+    - coach_tools
+    - lingua
+    - session_search
+    - skills
+    - tts
+  telegram:
+    - coach_tools
+    - lingua
+    - session_search
+    - skills
+    - tts
+display:
+  personality: concise
+  suppress_warning_notifications: true
+  tool_progress: 'off'
+  streaming: false
+  interim_assistant_messages: false
+  show_reasoning: false
+  show_cost: false
+  memory_notifications: 'off'
+  credits_notices: false
+  turn_completion_explainer: false
+  background_process_notifications: 'off'
+  long_running_notifications: 'off'
+  busy_ack_enabled: false
+  busy_input_mode: steer
+  busy_steer_ack_enabled: false
+approvals:
+  destructive_slash_confirm: false
+session_reset:
+  mode: both
+  idle_minutes: 1440
+  at_hour: 4
+  notify: false
+gateway:
+  strict: true
+  trust_recent_files: false
+  media_delivery_allow_dirs:
+    - __HERMES_PROFILE_DIR__/audio_cache
+    - __HERMES_PROFILE_DIR__/cache/audio
+    - __HERMES_PROFILE_DIR__/cache/tts
+    - __HERMES_PROFILE_DIR__/workspace/audio
+platforms:
+  telegram:
+    bot_name: English Coach
+    gateway_restart_notification: false
+    extra:
+      drop_pending_on_cold_boot: false
+      disable_link_previews: true
+      allow_admin_from: []
+      user_allowed_commands:
+        - new
+        - reset
+        - stop
+        - start
+        - help
+        - level
+        - dialect
+        - practice
+        - quiz
+        - words
+        - progress
+        - credits
+        - billing
+        - keys
+      command_menu:
+        priority_mode: replace
+        max_commands: 11
+        priority:
+          - new
+          - level
+          - dialect
+          - practice
+          - quiz
+          - words
+          - progress
+          - credits
+          - help

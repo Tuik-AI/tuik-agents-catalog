@@ -1,0 +1,19 @@
+name: coach-tools
+version: 1.1.0
+description: English Coach learner profile (British or American English, CEFR level A1 to C2, goal, recurring mistakes), Telegram quick-start buttons, progressive loading status, outbound leak audit, and slash commands (/start, /help, /level, /dialect, /practice, /quiz, /words, /progress, /new, /reset, /stop).
+author: Tuik
+provides_toolsets:
+  - coach_tools
+provides_hooks:
+  - pre_gateway_dispatch
+  - on_tool_start
+  - post_tool_call
+  - post_llm_call
+  - transform_llm_output
+provides_commands:
+  - level
+  - dialect
+  - practice
+  - quiz
+  - words
+  - progress

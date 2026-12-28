@@ -1,0 +1,770 @@
+#!/usr/bin/env python3
+"""Idempotent sanitizer and sync script for Tuik Free Agents Catalog.
+
+Syncs clean allowlisted template files from local Hermes profiles
+($HOME/.hermes/profiles/<slug>) and shared plugins ($HOME/tuik/shared-plugins)
+into this repository, strips all runtime state/secrets/internal ops files,
+replaces machine-specific paths with portable placeholders
+(__HERMES_PROFILE_DIR__, __TUIKBRAIN_VAULT__, $HOME), and fails fast if any
+secret token, personal ID, forbidden runtime artifact, or hardcoded host root
+path remains anywhere in the catalog.
+
+Usage:
+    python3 scripts/sync_catalog.py                     # sync all 9 catalog agents + shared plugins
+    python3 scripts/sync_catalog.py --only tuik-pm-agent
+    python3 scripts/sync_catalog.py --allow-missing     # skip agents whose source profile does not exist yet
+    python3 scripts/sync_catalog.py --audit-only        # run strict security & hygiene audit only
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import shutil
+import stat
+import subprocess
+import sys
+from pathlib import Path
+from typing import Any
+
+REPO_ROOT = Path(__file__).resolve().parent.parent
+CATALOG_JSON = REPO_ROOT / "catalog.json"
+DEFAULT_PROFILES_ROOT = Path(os.environ.get("HERMES_PROFILES_DIR", Path.home() / ".hermes" / "profiles"))
+DEFAULT_SHARED_PLUGINS_ROOT = Path(os.environ.get("TUIK_SHARED_PLUGINS_DIR", Path.home() / "tuik" / "shared-plugins"))
+SLACK_MANIFESTS_DIR = REPO_ROOT / "installer" / "slack_manifests"
+
+# Strict top-level allowlist for files and folders copied from each profile.
+ALLOWED_TOP_LEVEL_FILES = frozenset({
+    ".env.example",
+    ".gitignore",
+    ".no-bundled-skills",
+    "README.md",
+    "SOUL.md",
+    "config.example.yaml",
+    "profile.yaml",
+    "pm-agent-bug-routing.example.json",
+})
+
+ALLOWED_TOP_LEVEL_DIRS = frozenset({
+    "agent-hooks",
+    "assets",
+    "cron",
+    "hooks",
+    "plugins",
+    "scripts",
+    "skills",
+})
+
+# Shared plugins synced once at repo root (never duplicated per agent).
+SHARED_PLUGIN_DIRS = (
+    "openrouter-everything",
+    "model-providers/openrouter-everything",
+    "advanced-delegation",
+)
+
+# Relative paths or filenames inside a profile that are NEVER exported.
+EXCLUDED_DIR_NAMES = frozenset({
+    ".git",
+    "__pycache__",
+    ".pytest_cache",
+    "vendor",
+    "tests",
+    "test",
+    "sessions",
+    "memories",
+    "logs",
+    "cache",
+    "audio_cache",
+    "image_cache",
+    "backups",
+    "state-snapshots",
+    "pending",
+    "pending_messages",
+    "plugin-data",
+    "plugin-update-checks",
+    "runtime",
+    "workspace",
+    "bot_relay",
+    "bot-desktop",
+    "platforms",
+    "pairing",
+    "pt-pt-guard",
+    # Shared plugins are synced into repo-level shared-plugins/, not duplicated per agent.
+    "openrouter-everything",
+    "model-providers",
+    "advanced-delegation",
+})
+
+EXCLUDED_FILE_NAMES = frozenset({
+    ".env",
+    "config.yaml",
+    "auth.json",
+    "QA_PLAYBOOK.md",
+    "slack-app-relay-manifest.yaml",
+    "jobs.json",
+    ".bundled_manifest",
+    ".skills_prompt_snapshot.json",
+    ".clean_shutdown",
+    "log_hash_salt",
+    "shell-hooks-allowlist.json",
+    "models_dev_cache.json",
+    "models_dev_cache.etag",
+    "pytest.ini",
+    "check_skill_boundary.py",
+    "pm_agent_error_watchdog.py",
+    "qa_cases.json",
+    "qa_local.py",
+    "qa_slack_driver.py",
+    "tuikbrain-bootstrap.sh",
+    "welcome_message.py",
+})
+
+EXCLUDED_FILE_SUFFIXES = frozenset({
+    ".db",
+    ".db-shm",
+    ".db-wal",
+    ".sqlite",
+    ".sqlite3",
+    ".pyc",
+    ".pyo",
+    ".so",
+    ".dylib",
+    ".dll",
+    ".log",
+    ".lock",
+    ".pem",
+    ".key",
+})
+
+EXCLUDED_FILE_PATTERNS = (
+    re.compile(r"^qa_.*\.(?:py|json|sh)$"),
+    re.compile(r".*-claim\.py$"),
+    re.compile(r"^test_.*\.py$"),
+    re.compile(r".*_test\.py$"),
+)
+
+TEXT_EXTENSIONS = frozenset({
+    ".py",
+    ".sh",
+    ".yaml",
+    ".yml",
+    ".json",
+    ".md",
+    ".txt",
+    ".example",
+    ".toml",
+    ".cfg",
+    ".ini",
+})
+
+TEXT_FILENAMES = frozenset({
+    ".env.example",
+    ".gitignore",
+    ".no-bundled-skills",
+    "README.md",
+    "SOUL.md",
+    "LICENSE",
+})
+
+# Security & sanitization audit rules (fail-fast).
+SECRET_PATTERNS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("OpenRouter API key", re.compile(r"(?<![A-Za-z0-9_-])sk-or-v1-[A-Za-z0-9_-]{12,}")),
+    ("Anthropic API key", re.compile(r"(?<![A-Za-z0-9_-])sk-ant-[A-Za-z0-9_-]{12,}")),
+    ("Slack bot token", re.compile(r"(?<![A-Za-z0-9_-])xoxb-[0-9]{8,}-[A-Za-z0-9_-]{12,}")),
+    ("Slack app token", re.compile(r"(?<![A-Za-z0-9_-])xapp-[0-9]+-[A-Za-z0-9_-]{16,}")),
+    ("treg.to token", re.compile(r"(?<![A-Za-z0-9_-])treg_(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{16,}")),
+    ("Composio Connect key", re.compile(r"(?<![A-Za-z0-9_-])ck_[A-Za-z0-9_-]{16,}")),
+    ("Context.dev secret", re.compile(r"(?<![A-Za-z0-9_-])ctxt_secret_[A-Za-z0-9_-]{12,}")),
+    ("Telegram bot token", re.compile(r"(?<![0-9A-Za-z_-])[0-9]{8,10}:[A-Za-z0-9_-]{30,}(?![A-Za-z0-9_-])")),
+    ("Private key block", re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH |)PRIVATE KEY-----")),
+)
+
+# SHA-256 digests of blocked personal IDs and private internal project identifiers
+# (stored hashed so zero plaintext personal IDs or private names live in this repo).
+BLOCKED_TOKEN_SHA256: dict[str, str] = {
+    "f010b61e9c8f48cd5cfcfff72966344eeab89487ff399583056eb94d1665e2fe": "personal Telegram user ID",
+    "ced7b29fb49bb20e06875009bad4f88d23df76cafc67799c880b54045149e413": "personal Telegram user ID",
+    "ff6810b88e8c3f762da0fd1074c82e0fb2acfe7d0ccb749b15abaa312e40ed88": "personal Slack member ID",
+    "cdb4e6ee3b130899b61d898a94463911ffa38fbcbd660a56825286624adc0020": "private project identifier",
+    "dbb70e21584061e9b561cbc37494e15478550b8d0f53192e501b818f519e4511": "private internal identifier",
+    "08b94d588b7f9a2db4200de962b607e0967e575b78ff22227e77ece0346e196e": "private internal identifier",
+}
+
+CANDIDATE_ID_RE = re.compile(r"\b(?:[0-9]{8,12}|U[A-Z0-9]{8,12}|[A-Za-z][A-Za-z0-9_-]{4,40})\b")
+PRIVATE_SINGLE_REPO_CLONE_RE = re.compile(
+    r"git\s+clone\s+https://github\.com/Tuik-AI/(?!tuik-free-agents-catalog(?:\.git)?(?:\s|$)|tuikbrain(?:\.git)?(?:\s|$))[A-Za-z0-9._-]+(?:\.git)?[^\n]*"
+)
+
+# Check for '/' + 'root/' without storing the raw literal anywhere in this file.
+FORBIDDEN_ROOT_LITERAL = "/" + "root/"
+
+
+def load_catalog() -> dict[str, Any]:
+    return json.loads(CATALOG_JSON.read_text(encoding="utf-8"))
+
+
+def is_text_file(path: Path) -> bool:
+    if path.name in TEXT_FILENAMES:
+        return True
+    return path.suffix.lower() in TEXT_EXTENSIONS
+
+
+def should_exclude_file(rel_path: Path) -> bool:
+    parts = rel_path.parts
+    for part in parts[:-1]:
+        if part in EXCLUDED_DIR_NAMES:
+            return True
+    name = rel_path.name
+    if name in EXCLUDED_FILE_NAMES:
+        return True
+    if name.startswith(".env.") and name != ".env.example":
+        return True
+    if rel_path.suffix.lower() in EXCLUDED_FILE_SUFFIXES:
+        return True
+    for rx in EXCLUDED_FILE_PATTERNS:
+        if rx.match(name):
+            return True
+    # Only allow cron/jobs.example.json inside cron/
+    if parts[0] == "cron" and name != "jobs.example.json":
+        return True
+    return False
+
+
+def get_allowed_skills(source_profile: Path) -> set[str] | None:
+    """Read skills.allowed_skills from config.example.yaml if present."""
+    cfg_path = source_profile / "config.example.yaml"
+    if not cfg_path.is_file():
+        return None
+    text = cfg_path.read_text(encoding="utf-8", errors="ignore")
+    # Minimal indented-list parser to avoid hard dependency on PyYAML
+    lines = text.splitlines()
+    in_skills = False
+    in_allowed = False
+    allowed_indent = -1
+    skills: set[str] = set()
+    for line in lines:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent == 0:
+            in_skills = stripped.startswith("skills:")
+            in_allowed = False
+            continue
+        if in_skills and stripped.startswith("allowed_skills:"):
+            in_allowed = True
+            allowed_indent = indent
+            continue
+        if in_allowed:
+            if indent <= allowed_indent and not stripped.startswith("-"):
+                in_allowed = False
+                continue
+            if stripped.startswith("- "):
+                val = stripped[2:].strip().strip('"').strip("'")
+                if val:
+                    skills.add(val)
+    return skills or None
+
+
+def _strip_blocked_regex_alts(segment: str) -> str:
+    """Remove any '|token' regex branch whose normalized identifier matches BLOCKED_TOKEN_SHA256."""
+    normalized = re.sub(r"\\s\*|[^a-z0-9]", "", segment.lower())
+    if normalized and hashlib.sha256(normalized.encode("utf-8")).hexdigest() in BLOCKED_TOKEN_SHA256:
+        return ""
+    return segment
+
+
+def sanitize_text_content(text: str, *, slug: str, rel_path: str) -> str:
+    """Rewrite machine-specific paths and sanitize template content."""
+    root_prefix = "/" + "root"
+
+    # 1. Profile-specific hardcoded paths -> __HERMES_PROFILE_DIR__ (skip README.md so humans see ~/.hermes/profiles/<slug>)
+    if rel_path != "README.md":
+        text = text.replace(f"{root_prefix}/.hermes/profiles/{slug}", "__HERMES_PROFILE_DIR__")
+        text = text.replace(f"~/.hermes/profiles/{slug}", "__HERMES_PROFILE_DIR__")
+        # Also handle any legacy unprefixed profile slug in config.example.yaml
+        short_legacy = slug.removeprefix("tuik-")
+        if short_legacy != slug:
+            text = text.replace(f"{root_prefix}/.hermes/profiles/{short_legacy}", "__HERMES_PROFILE_DIR__")
+            text = text.replace(f"~/.hermes/profiles/{short_legacy}", "__HERMES_PROFILE_DIR__")
+
+    # 2. TuikBrain vault & binary paths
+    if rel_path == "config.example.yaml":
+        text = text.replace(f"{root_prefix}/.local/bin/tuikbrain", "tuikbrain")
+        text = text.replace(f"cwd: {root_prefix}/brain", "cwd: __TUIKBRAIN_VAULT__")
+    elif rel_path.startswith("scripts/tuikbrain_") and rel_path.endswith(".sh"):
+        text = text.replace(
+            f'export PATH="{root_prefix}/.local/bin:/usr/local/bin:/usr/bin:/bin"',
+            'export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"',
+        )
+        text = text.replace(
+            f'TUIKBRAIN_BIN="${{TUIKBRAIN_BIN:-{root_prefix}/.local/bin/tuikbrain}}"',
+            'TUIKBRAIN_BIN="${TUIKBRAIN_BIN:-$(command -v tuikbrain || echo "$HOME/.local/bin/tuikbrain")}"',
+        )
+        text = text.replace(
+            f"exec {root_prefix}/.local/bin/tuikbrain",
+            'exec "${TUIKBRAIN_BIN:-$(command -v tuikbrain || echo "$HOME/.local/bin/tuikbrain")}"',
+        )
+        text = text.replace(
+            f"$({root_prefix}/.local/bin/tuikbrain",
+            '$("${TUIKBRAIN_BIN:-$(command -v tuikbrain || echo "$HOME/.local/bin/tuikbrain")}"',
+        )
+    elif rel_path == "plugins/tuikbrain-telegram/commands.py":
+        text = text.replace(
+            f'"{root_prefix}/.local/bin/tuikbrain"',
+            'str(Path.home() / ".local" / "bin" / "tuikbrain")',
+        )
+    elif rel_path == "plugins/tuikbrain-telegram/media_utils.py":
+        text = text.replace(
+            f'os.environ.get("TUIKBRAIN_VAULT", "{root_prefix}/brain")',
+            'os.environ.get("TUIKBRAIN_VAULT", str(Path.home() / "brain"))',
+        )
+    elif rel_path == "agent-hooks/guard-tuikbrain.py":
+        text = text.replace(
+            f'Path(os.environ.get("TUIKBRAIN_VAULT", "{root_prefix}/brain"))',
+            'Path(os.environ.get("TUIKBRAIN_VAULT", str(Path.home() / "brain")))',
+        )
+        text = text.replace(
+            f'Path("{root_prefix}/.hermes/cache/images")',
+            'Path.home() / ".hermes" / "cache" / "images"',
+        )
+        text = text.replace(
+            f'Path("{root_prefix}/.hermes/cache/generated/images")',
+            'Path.home() / ".hermes" / "cache" / "generated" / "images"',
+        )
+        text = text.replace(
+            f'Path("{root_prefix}/.hermes/image_cache")',
+            'Path.home() / ".hermes" / "image_cache"',
+        )
+        text = text.replace(
+            f'Path("{root_prefix}/.hermes/cache/audio")',
+            'Path.home() / ".hermes" / "cache" / "audio"',
+        )
+        text = text.replace(
+            f'Path("{root_prefix}/.hermes/audio_cache")',
+            'Path.home() / ".hermes" / "audio_cache"',
+        )
+
+    # 3. Strip any private project directory paths from guard regexes / constants (generic, no hardcoded names)
+    text = re.sub(rf"\|?{re.escape(root_prefix)}/projects/[^/|'\"\s]+/?", "", text)
+    text = re.sub(r"\|(?:[A-Za-z0-9_\\s*]+)?", lambda m: _strip_blocked_regex_alts(m.group(0)), text) if rel_path.endswith("_constants.py") else text
+
+    # 4. Rewrite denylist regex literals containing '/'+'root/' into equivalent
+    #    regexes matching both root and /home/<user> without storing the raw literal.
+    text = text.replace(
+        f'File "{root_prefix}/[^\\"]+", line \\d+',
+        r'File "/(?:root|home/[^"]+)/[^"]+", line \d+',
+    )
+    text = text.replace(
+        f'File \\"{root_prefix}/[^\\"]+\\", line \\d+',
+        r'File \"/(?:root|home/[^"]+)/[^"]+\", line \d+',
+    )
+    text = text.replace(
+        f"{root_prefix}/\\.(?:hermes|tuikbrain)/",
+        r"/(?:root|home/[^/\s]+)/\.(?:hermes|tuikbrain)/",
+    )
+    text = text.replace(
+        f"{root_prefix}/\\.hermes/|/home/[^/\\s]+/\\.hermes/",
+        r"/(?:root|home/[^/\s]+)/\.hermes/",
+    )
+    text = text.replace(
+        f"{root_prefix}/\\.hermes|{root_prefix}/\\.ssh",
+        r"/(?:root|home/[^/\s]+)/\.(?:hermes|ssh)",
+    )
+    text = text.replace(
+        f"{root_prefix}/\\.hermes/",
+        r"/(?:root|home/[^/\s]+)/\.hermes/",
+    )
+    text = text.replace(
+        f"{root_prefix}/\\.hermes",
+        r"/(?:root|home/[^/\s]+)/\.hermes",
+    )
+    text = text.replace(
+        f"{root_prefix}/\\.ssh",
+        r"/(?:root|home/[^/\s]+)/\.ssh",
+    )
+    text = text.replace(
+        f"raw {root_prefix}/.hermes substring check",
+        "raw profile-home substring check",
+    )
+
+    # 5. Clean up prose examples in SOUL.md and README.md mentioning raw server root path
+    if rel_path == "SOUL.md":
+        text = text.replace(f"`{root_prefix}/...`", "server home paths")
+        text = text.replace(f"{root_prefix}/...", "server home paths")
+    if rel_path == "README.md":
+        text = text.replace(
+            f" If your server user is not `root`, replace `{root_prefix}/.hermes/profiles/{slug}` in `config.yaml` with your own home path, then start the bot:",
+            " Then start the bot:",
+        )
+        text = text.replace(f"{root_prefix}/.hermes/profiles/{slug}", f"~/.hermes/profiles/{slug}")
+        text = text.replace(f"{root_prefix}/.hermes/", "~/.hermes/")
+        # Normalize affiliate URLs & zero-semicolon HTML entities in exported READMEs
+        text = text.replace("https://www.context.dev", "https://link.context.dev/marco-rodrigues")
+        text = text.replace("https://zernio.com", "https://zernio.link/marco-rodrigues")
+        text = text.replace("&amp;", "and")
+        # Normalize banned dashes and known AI-slop phrasing in README prose
+        text = text.replace("\u2014", ",")
+        text = text.replace("\u2013", "-")
+        text = text.replace("- Highlights what worked first", "- Points out what worked first")
+        # Rewrite private single-agent git clone blocks to point to this catalog repo + install.sh
+        text = re.sub(
+            r"```bash\n(?:mkdir -p ~/\.hermes/profiles\n)?git clone https://github\.com/Tuik-AI/(?!tuik-free-agents-catalog(?:\.git)?(?:\s|$)|tuikbrain(?:\.git)?(?:\s|$))[^\n]+\n(?:(?:cd |cp |chmod |bash )[^\n]*\n)*```",
+            (
+                "```bash\n"
+                "git clone https://github.com/Tuik-AI/tuik-free-agents-catalog.git\n"
+                "cd tuik-free-agents-catalog\n"
+                f"bash install.sh --agent {slug}\n"
+                "```"
+            ),
+            text,
+        )
+        # Add 1-command catalog installer right under Quick Setup if not already present
+        one_cmd = f"curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash -s -- {slug}"
+        if one_cmd not in text and "## 🚀 Quick Setup" in text:
+            inject = (
+                "## 🚀 Quick Setup\n\n"
+                "### One-command install (easiest)\n\n"
+                "```bash\n"
+                f"{one_cmd}\n"
+                "```\n\n"
+                "Using **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**? "
+                "See [INSTALL_WITH_AI.md](../../INSTALL_WITH_AI.md) for a one-paste prompt.\n\n"
+            )
+            text = text.replace("## 🚀 Quick Setup\n\n", inject, 1)
+
+    # 6. Sanitize .env.example: remove placeholder token prefixes, stale hosted-relay vars, and banned dashes
+    if rel_path == ".env.example":
+        cleaned_lines: list[str] = []
+        for line in text.splitlines():
+            line = line.replace("\u2014", "-").replace("\u2013", "-")
+            line = line.replace(" (auto-populated if using Tuik QR Managed-Bot onboarding)", " (create a free bot via @BotFather)")
+            if any(
+                marker in line
+                for marker in (
+                    "TUIK_RELAY_URL",
+                    "TUIK_PROVISION_TOKEN",
+                    "Central Managed-Bot",
+                    "tuik.ai/brain-relay",
+                )
+            ):
+                continue
+            stripped = line.strip()
+            # Blank out fake token values on active assignments
+            if stripped and not stripped.startswith("#") and "=" in stripped:
+                key, val = stripped.split("=", 1)
+                if any(
+                    val.strip().startswith(pref)
+                    for pref in ("sk-or-v1-", "sk-ant-", "xoxb-", "xapp-", "treg_", "ck_", "ctxt_secret_")
+                ):
+                    line = f"{key.strip()}="
+            elif stripped.startswith("#") and "=" in stripped:
+                # Replace commented fake token hints cleanly
+                line = re.sub(
+                    r"(=\s*)(?:sk-or-v1-|sk-ant-|xoxb-|xapp-|treg_|ck_|ctxt_secret_|sk_|1234567890:)[^\s]*",
+                    r"\1",
+                    line,
+                )
+            cleaned_lines.append(line)
+        text = "\n".join(cleaned_lines).rstrip("\n") + "\n"
+
+    # 7. Ensure clean bot_name in parenting config.example.yaml (no em dash)
+    if rel_path == "config.example.yaml":
+        text = text.replace("Nina \u2014 Parenting Agent", "Nina · Parenting Agent")
+        # Ensure tuikbrain-agent has security.allow_private_urls and gateway.strict
+        if slug == "tuikbrain-agent":
+            if "allow_private_urls:" not in text and "security:" in text:
+                text = text.replace("security:\n", "security:\n  allow_private_urls: false\n", 1)
+            elif "allow_private_urls:" not in text:
+                text += "\nsecurity:\n  allow_private_urls: false\n  redact_secrets: true\n  allow_lazy_installs: false\n"
+            if "strict:" not in text and "gateway:" in text:
+                text = text.replace("gateway:\n", "gateway:\n  strict: true\n", 1)
+
+    # 8. Quote plugin.yaml description values containing colons so strict YAML parsers succeed
+    if rel_path.endswith("plugin.yaml"):
+        fixed_yaml_lines: list[str] = []
+        for line in text.splitlines():
+            m = re.match(r"^(\s*description:\s+)([^\s\"'|>-].*:\s.*)$", line)
+            if m:
+                prefix, val = m.group(1), m.group(2).replace('"', '\\"')
+                fixed_yaml_lines.append(f'{prefix}"{val}"')
+            else:
+                fixed_yaml_lines.append(line)
+        text = "\n".join(fixed_yaml_lines) + "\n"
+
+    # 9. Normalize generic shell bootstrap scripts in exported profiles
+    if rel_path.startswith("scripts/") and rel_path.endswith(".sh"):
+        text = text.replace(f"{root_prefix}/.local/bin", "$HOME/.local/bin")
+        text = text.replace(f"{root_prefix}/.hermes", "$HOME/.hermes")
+        text = text.replace(f"{root_prefix}/.tuikbrain", "$HOME/.tuikbrain")
+
+    return text
+
+
+def post_process_agent_export(dest_dir: Path, agent: dict[str, Any]) -> None:
+    """Apply catalog-level completeness guarantees after copying an agent."""
+    slug = agent["slug"]
+
+    # Ensure every Slack-capable agent bundles its clean Socket Mode manifest
+    slack_manifest_rel = agent.get("slack_manifest")
+    if slack_manifest_rel:
+        src_manifest = REPO_ROOT / slack_manifest_rel
+        if src_manifest.is_file():
+            shutil.copy2(src_manifest, dest_dir / "slack-app-manifest.yaml")
+
+    # Ensure cron/jobs.example.json exists if agent supports cronjob
+    cron_example = dest_dir / "cron" / "jobs.example.json"
+    if not cron_example.exists():
+        cron_example.parent.mkdir(parents=True, exist_ok=True)
+        cron_example.write_text('{"jobs": []}\n', encoding="utf-8")
+
+    # Ensure tuik-lead-sourcing-agent .env.example lists Telegram + Zernio optional keys too
+    if slug == "tuik-lead-sourcing-agent":
+        env_ex = dest_dir / ".env.example"
+        if env_ex.is_file():
+            cur = env_ex.read_text(encoding="utf-8")
+            additions: list[str] = []
+            if "TELEGRAM_BOT_TOKEN" not in cur:
+                additions.extend([
+                    "",
+                    "# Optional: Telegram delivery (use Telegram, Slack, or both)",
+                    "TELEGRAM_BOT_TOKEN=",
+                    "TELEGRAM_ALLOWED_USERS=",
+                ])
+            if "ZERNIO_API_KEY" not in cur:
+                additions.extend([
+                    "",
+                    "# Optional: Zernio API key for approved LinkedIn outreach",
+                    "ZERNIO_API_KEY=",
+                ])
+            if additions:
+                env_ex.write_text(cur.rstrip("\n") + "\n" + "\n".join(additions) + "\n", encoding="utf-8")
+
+
+def sync_agent(agent: dict[str, Any], profiles_root: Path) -> tuple[bool, int]:
+    slug = agent["slug"]
+    src_dir = profiles_root / slug
+    dest_dir = REPO_ROOT / agent["path"]
+
+    if not src_dir.is_dir():
+        return False, 0
+
+    allowed_skills = get_allowed_skills(src_dir)
+
+    if dest_dir.exists():
+        shutil.rmtree(dest_dir)
+    dest_dir.mkdir(parents=True, exist_ok=True)
+
+    copied = 0
+    for root_str, dirnames, filenames in os.walk(src_dir):
+        root_path = Path(root_str)
+        rel_root = root_path.relative_to(src_dir)
+
+        # Prune top-level and excluded directories
+        if rel_root == Path("."):
+            dirnames[:] = [
+                d for d in sorted(dirnames)
+                if d in ALLOWED_TOP_LEVEL_DIRS and d not in EXCLUDED_DIR_NAMES
+            ]
+        else:
+            # Inside skills/, prune to allowed_skills when defined
+            if rel_root == Path("skills") and allowed_skills is not None:
+                dirnames[:] = [
+                    d for d in sorted(dirnames)
+                    if d in allowed_skills and d not in EXCLUDED_DIR_NAMES
+                ]
+            else:
+                dirnames[:] = [d for d in sorted(dirnames) if d not in EXCLUDED_DIR_NAMES]
+
+        for filename in sorted(filenames):
+            if rel_root == Path(".") and filename not in ALLOWED_TOP_LEVEL_FILES:
+                continue
+            rel_file = rel_root / filename if rel_root != Path(".") else Path(filename)
+            if should_exclude_file(rel_file):
+                continue
+
+            src_file = root_path / filename
+            if src_file.is_symlink():
+                # Skip dangling or host-escaping symlinks
+                continue
+            dest_file = dest_dir / rel_file
+            dest_file.parent.mkdir(parents=True, exist_ok=True)
+
+            if is_text_file(src_file):
+                raw = src_file.read_text(encoding="utf-8", errors="replace")
+                sanitized = sanitize_text_content(
+                    raw,
+                    slug=slug,
+                    rel_path=rel_file.as_posix(),
+                )
+                dest_file.write_text(sanitized, encoding="utf-8")
+            else:
+                shutil.copy2(src_file, dest_file)
+
+            # Preserve executable bit on scripts and agent-hooks
+            src_mode = src_file.stat().st_mode
+            if src_mode & stat.S_IXUSR or rel_file.parts[0] in ("agent-hooks", "scripts"):
+                if rel_file.suffix in (".py", ".sh"):
+                    os.chmod(dest_file, 0o755)
+
+            copied += 1
+
+    post_process_agent_export(dest_dir, agent)
+    return True, copied
+
+
+def sync_shared_plugins(shared_root: Path) -> int:
+    dest_root = REPO_ROOT / "shared-plugins"
+    if not shared_root.is_dir():
+        return 0
+    if dest_root.exists():
+        shutil.rmtree(dest_root)
+    dest_root.mkdir(parents=True, exist_ok=True)
+
+    copied = 0
+    for rel_plugin in SHARED_PLUGIN_DIRS:
+        src_dir = shared_root / rel_plugin
+        if not src_dir.is_dir():
+            continue
+        dest_dir = dest_root / rel_plugin
+        for root_str, dirnames, filenames in os.walk(src_dir):
+            root_path = Path(root_str)
+            rel_sub = root_path.relative_to(src_dir)
+            dirnames[:] = [
+                d for d in sorted(dirnames)
+                if d not in {".git", "__pycache__", ".pytest_cache", "tests", "test"}
+            ]
+            for fname in sorted(filenames):
+                if fname in {".gitignore", "pytest.ini"} or fname.endswith((".pyc", ".pyo", ".so")):
+                    continue
+                if fname.startswith("test_") or fname.endswith("_test.py"):
+                    continue
+                src_file = root_path / fname
+                if src_file.is_symlink():
+                    continue
+                target = dest_dir / rel_sub / fname
+                target.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(src_file, target)
+                copied += 1
+    return copied
+
+
+def audit_repository(catalog: dict[str, Any], *, require_all_agents: bool = True) -> list[str]:
+    """Fail-fast security, secret, hardcoded-path, and completeness audit."""
+    errors: list[str] = []
+
+    if require_all_agents:
+        for agent in catalog["agents"]:
+            agent_dir = REPO_ROOT / agent["path"]
+            if not agent_dir.is_dir():
+                errors.append(f"MISSING agent directory: {agent['path']}")
+                continue
+            for required_file in ("SOUL.md", "config.example.yaml", ".env.example", "profile.yaml", "README.md"):
+                if not (agent_dir / required_file).is_file():
+                    errors.append(f"MISSING required file: {agent['path']}/{required_file}")
+            # Verify guard hook exists
+            guard_rel = agent.get("guard_hook")
+            if guard_rel and not (agent_dir / guard_rel).is_file():
+                # Fallback check for any agent-hooks/guard-*.py
+                guards = list((agent_dir / "agent-hooks").glob("guard-*.py")) if (agent_dir / "agent-hooks").is_dir() else []
+                if not guards:
+                    errors.append(f"MISSING fail-closed guard hook in {agent['path']}/agent-hooks/")
+            # Verify model stack in config.example.yaml
+            cfg = agent_dir / "config.example.yaml"
+            if cfg.is_file():
+                cfg_text = cfg.read_text(encoding="utf-8", errors="ignore")
+                if "deepseek/deepseek-v4.1-flash-1214" not in cfg_text:
+                    errors.append(f"MODEL mismatch in {agent['path']}/config.example.yaml (missing deepseek/deepseek-v4.1-flash-1214)")
+                if "anthropic/claude-haiku-5.5" not in cfg_text:
+                    errors.append(f"FALLBACK mismatch in {agent['path']}/config.example.yaml (missing anthropic/claude-haiku-5.5)")
+
+    # Scan every file in repo (excluding .git)
+    for root_str, dirnames, filenames in os.walk(REPO_ROOT):
+        root_path = Path(root_str)
+        dirnames[:] = [d for d in sorted(dirnames) if d != ".git"]
+        rel_root = root_path.relative_to(REPO_ROOT)
+
+        for d in list(dirnames):
+            if d in {"sessions", "memories", "logs", "audio_cache", "image_cache", "backups", "vendor"}:
+                errors.append(f"FORBIDDEN directory present: {(rel_root / d).as_posix()}")
+
+        for fname in sorted(filenames):
+            fpath = root_path / fname
+            rel_posix = (rel_root / fname).as_posix() if rel_root != Path(".") else fname
+
+            # Forbidden file checks
+            if fname in {".env", "auth.json", "config.yaml"}:
+                errors.append(f"FORBIDDEN runtime file present: {rel_posix}")
+                continue
+            if fpath.suffix.lower() in {".db", ".sqlite", ".sqlite3", ".so", ".dylib", ".dll", ".pem", ".key"}:
+                errors.append(f"FORBIDDEN binary/db/key file present: {rel_posix}")
+                continue
+
+            if not is_text_file(fpath):
+                continue
+
+            content = fpath.read_text(encoding="utf-8", errors="ignore")
+            for lineno, line in enumerate(content.splitlines(), start=1):
+                if FORBIDDEN_ROOT_LITERAL in line:
+                    errors.append(f"HARDCODED root path at {rel_posix}:{lineno}")
+                for label, rx in SECRET_PATTERNS:
+                    if rx.search(line):
+                        errors.append(f"SECRET ({label}) detected at {rel_posix}:{lineno}")
+                for tok in CANDIDATE_ID_RE.findall(line):
+                    digest = hashlib.sha256(tok.lower().encode("utf-8")).hexdigest()
+                    if digest in BLOCKED_TOKEN_SHA256:
+                        errors.append(f"BLOCKED {BLOCKED_TOKEN_SHA256[digest]} detected at {rel_posix}:{lineno}")
+                if fname == "README.md" and PRIVATE_SINGLE_REPO_CLONE_RE.search(line):
+                    errors.append(f"PRIVATE single-agent clone URL at {rel_posix}:{lineno}")
+
+    return errors
+
+
+def main() -> int:
+    parser = argparse.ArgumentParser(description="Sanitize and sync Tuik Free Agents Catalog.")
+    parser.add_argument("--profiles-root", type=Path, default=DEFAULT_PROFILES_ROOT, help="Source Hermes profiles directory")
+    parser.add_argument("--shared-plugins-root", type=Path, default=DEFAULT_SHARED_PLUGINS_ROOT, help="Source shared-plugins directory")
+    parser.add_argument("--only", action="append", default=[], help="Sync only specific agent slug(s)")
+    parser.add_argument("--allow-missing", action="store_true", help="Skip agents whose source profile does not exist yet")
+    parser.add_argument("--audit-only", action="store_true", help="Run security & completeness audit without syncing")
+    args = parser.parse_args()
+
+    catalog = load_catalog()
+
+    if not args.audit_only:
+        only_set = set(args.only)
+        shared_count = sync_shared_plugins(args.shared_plugins_root)
+        print(f"Synced shared-plugins: {shared_count} files")
+
+        missing: list[str] = []
+        for agent in catalog["agents"]:
+            slug = agent["slug"]
+            if only_set and slug not in only_set:
+                continue
+            ok, count = sync_agent(agent, args.profiles_root)
+            if not ok:
+                missing.append(slug)
+                print(f"SKIP {slug}: source profile not found at {args.profiles_root / slug}")
+            else:
+                print(f"SYNC {agent['path']}: {count} clean files")
+
+        if missing and not args.allow_missing:
+            print(f"ERROR: Missing source profiles: {', '.join(missing)}", file=sys.stderr)
+            return 1
+
+    errors = audit_repository(catalog, require_all_agents=not args.allow_missing and not args.only)
+    if errors:
+        print(f"\nAUDIT FAILED ({len(errors)} issue(s)):", file=sys.stderr)
+        for err in errors[:80]:
+            print(f"  - {err}", file=sys.stderr)
+        return 2
+
+    print("\nAUDIT PASSED: 0 secrets, 0 personal IDs, 0 hardcoded root paths, 0 forbidden runtime files.")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

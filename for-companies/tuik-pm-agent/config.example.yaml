@@ -1,0 +1,349 @@
+model:
+  default: deepseek/deepseek-v4.1-flash-1214
+  provider: openrouter-everything
+providers:
+  openrouter:
+    api_key: ${OPENROUTER_API_KEY}
+fallback_providers:
+  - provider: openrouter-everything
+    model: anthropic/claude-haiku-5.5
+openrouter_everything:
+  text: deepseek/deepseek-v4.1-flash-1214
+  web_search: deepseek/deepseek-v4.1-flash-1214
+  web_search_engine: auto
+  stt: openai/whisper-large-v3-turbo
+  decision: ~google/gemini-decision-latest
+  extraction: cloudflare/clairic
+  rerank: cohere/rerank-v3.5
+  embeddings: google/gemini-embedding-2
+web:
+  backend: openrouter-everything
+toolsets:
+  - skills
+  - vision
+  - stt
+  - web
+  - cronjob
+  - delegation
+  - openrouter_everything
+  - mcp-notion
+delegation:
+  backend: model_map
+  reasoning_effort: high
+  backends:
+    model_map:
+      options:
+        - name: prd_writer
+          provider: openrouter-everything
+          model: google/gemini-4-hydrogen
+          reasoning_effort: high
+          description: High-craft product writer for full PRDs, specs, and executive briefs.
+        - name: fast
+          provider: openrouter-everything
+          model: deepseek/deepseek-v4.1-flash-1214
+          reasoning_effort: high
+          description: Fast worker for quick summaries and structured extraction.
+agent:
+  max_turns: 90
+  gateway_timeout: 1800
+  restart_drain_timeout: 180
+  api_max_retries: 3
+  tool_use_enforcement: auto
+  task_completion_guidance: true
+  environment_probe: false
+  verify_on_stop: false
+  image_input_mode: auto
+  reasoning_effort: medium
+  verbose: false
+  disabled_toolsets:
+    - browser
+    - catalog
+    - clarify
+    - code_execution
+    - computer_use
+    - connections
+    - debugging
+    - desktop_ui
+    - file
+    - image_gen
+    - kanban
+    - memory
+    - onboarding
+    - project
+    - search
+    - session_search
+    - terminal
+    - todo
+    - tts
+    - video
+    - video_gen
+    - x_search
+tool_loop_guardrails:
+  warn_after:
+    exact_failure: 2
+    same_tool_failure: 3
+    idempotent_no_progress: 2
+  hard_stop_after:
+    exact_failure: 5
+    same_tool_failure: 8
+    idempotent_no_progress: 5
+hooks:
+  pre_tool_call:
+    - command: __HERMES_PROFILE_DIR__/agent-hooks/guard-pm.py
+      fail_closed: true
+      timeout: 10
+hooks_auto_accept: true
+command_allowlist: []
+checkpoints:
+  enabled: false
+lsp:
+  enabled: false
+auxiliary:
+  vision:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    max_tokens: 4096
+  background_review:
+    enabled: false
+  compression:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    timeout: 30
+compression:
+  enabled: true
+  threshold_tokens: 140000
+  progress_notices: false
+  abort_on_summary_failure: false
+context:
+  engine: compressor
+prompt_caching:
+  cache_ttl: 5m
+openrouter:
+  response_cache: true
+  response_cache_ttl: 300
+display:
+  memory_notifications: 'off'
+  show_reasoning: false
+  suppress_warning_notifications: true
+  credits_notices: false
+  streaming: true
+  timestamps: false
+  turn_completion_explainer: false
+  show_cost: false
+  interim_assistant_messages: false
+  tool_progress_command: false
+  tool_preview_length: 0
+  tool_progress: 'off'
+  background_process_notifications: 'off'
+  long_running_notifications: 'off'
+  busy_ack_enabled: false
+  busy_steer_ack_enabled: false
+  busy_input_mode: steer
+  runtime_footer:
+    enabled: false
+  sections:
+    thinking: hidden
+  platforms:
+    slack:
+      live_status: verb
+stt:
+  enabled: true
+  provider: openrouter-everything
+  openrouter-everything:
+    model: openai/whisper-large-v3-turbo
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+skills:
+  external_dirs: []
+  template_vars: false
+  inline_shell: false
+  guard_agent_created: false
+  allowed_skills:
+    - notion
+    - pm-agent-bug-triage
+    - prd-writing
+  default_includes:
+    - notion
+  creation_nudge_interval: 0
+  write_approval: true
+curator:
+  enabled: false
+approvals:
+  mode: 'off'
+  timeout: 60
+  cron_mode: deny
+  mcp_reload_confirm: true
+  destructive_slash_confirm: false
+security:
+  allow_private_urls: false
+  redact_secrets: true
+  protected_instruction_extra_patterns:
+    - SKILL.md
+  allow_lazy_installs: false
+cron:
+  wrap_response: false
+kanban:
+  dispatch_in_gateway: false
+tools:
+  tool_search:
+    enabled: false
+logging:
+  level: INFO
+  max_size_mb: 5
+  backup_count: 3
+model_catalog:
+  enabled: false
+gateway:
+  strict: false
+  media_delivery_allow_dirs: []
+  trust_recent_files: true
+  trust_recent_files_seconds: 600
+  thread_sessions_per_user: true
+streaming:
+  enabled: true
+  transport: auto
+  edit_interval: 0.8
+  buffer_threshold: 24
+  cursor: ' ▉'
+  fresh_final_after_seconds: 60.0
+sessions:
+  auto_prune: false
+  retention_days: 90
+  vacuum_after_prune: true
+  write_json_snapshots: false
+group_sessions_per_user: true
+env:
+  CURRENT_USER_ID: ${CURRENT_USER_ID}
+slack:
+  require_mention: true
+  thread_require_mention: true
+  single_participant_free_response: true
+  free_response_channels: ''
+  allowed_channels: ''
+mcp_servers:
+  notion:
+    url: https://mcp.notion.com/mcp
+    auth: oauth
+    oauth:
+      client_name: PM Agent
+      redirect_uri: https://tuik.ai/brain-relay/oauth/callback
+    tools:
+      include:
+        - notion-search
+        - notion-fetch
+        - notion-query-data-sources
+        - notion-create-pages
+        - notion-update-page
+        - notion-create-comment
+        - notion-get-comments
+        - notion-get-users
+platform_toolsets:
+  cli:
+    - skills
+    - vision
+    - stt
+    - web
+    - cronjob
+    - delegation
+    - openrouter_everything
+    - mcp-notion
+  slack:
+    - skills
+    - vision
+    - stt
+    - web
+    - cronjob
+    - delegation
+    - openrouter_everything
+    - mcp-notion
+platforms:
+  slack:
+    gateway_restart_notification: false
+    home_channel:
+      platform: slack
+      chat_id: ''
+      name: tuik-pm-agent
+    extra:
+      # Slash-command gating only activates when an admin list exists. The placeholder below
+      # matches no real Slack user, so nobody is admin and everyone is limited to the lists.
+      # Replace with a real Slack member ID (U...) to let that person run all commands.
+      allow_admin_from:
+        - REPLACE_WITH_SLACK_ADMIN_USER_ID
+      group_allow_admin_from:
+        - REPLACE_WITH_SLACK_ADMIN_USER_ID
+      user_allowed_commands:
+        - new
+        - reset
+        - stop
+        - help
+        - pm
+        - tasks
+        - prd
+        - bug
+        - find
+        - reminders
+      group_user_allowed_commands:
+        - new
+        - reset
+        - stop
+        - help
+        - pm
+        - tasks
+        - prd
+        - bug
+        - find
+        - reminders
+      # Strangers get no reply at all (no pairing codes, nothing that reveals the bot).
+      unauthorized_dm_behavior: ignore
+      rich_blocks: true
+      native_task_cards: true
+      assistant_thread_titles: true
+      feedback_buttons: true
+      unfurl_links: false
+      unfurl_media: false
+      suggested_prompts:
+        - title: "📋 My Notion backlog"
+          message: "Show my open tasks in Notion as bullet points with links, priority, and due date, ordered by priority (top 20 max)."
+        - title: "📝 Draft a PRD"
+          message: "Help me write a PRD and publish it to Notion."
+        - title: "🐛 Report a bug"
+          message: "File a new bug report in Notion."
+        - title: "🔍 Find in Notion"
+          message: "Search my Notion workspace for recent pages."
+plugins:
+  enabled:
+    - tuik-ops-commands
+    - openrouter-everything
+    - pm-agent-guard
+    - advanced-delegation
+  entries:
+    pm-agent-guard:
+      enabled: true
+      allow_tool_override: true
+      allow_gateway_injection: true
+      granted_capabilities:
+        - tools.override
+  disabled: []
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+    offer_version: 2
+
+platform_hints:
+  slack:
+    replace: >-
+      You are in a Slack workspace communicating with your user. Standard markdown is auto-converted to Slack
+      formatting (bold, headers, links, code). For task lists (open tasks, backlog, sprint tasks, /tasks), always
+      render concise bullet points with clickable Notion links, priority, and due date
+      (- [Task Title](url) — **Priority:** High · **Due:** Dec 12), ordered highest priority first and capped at
+      20 items max in chat. For non-task items (PRDs, pages, projects), show concise cards: a bold linked name, then
+      one detail per line, with a line containing only --- between cards. Only when the user asks for a table, write
+      a Markdown pipe table directly in the reply (it renders as a real Slack table), never inside a code block.
+      Never comment on formatting, on Slack's display limits, or on how earlier replies were shown; just give the
+      data. Always reply in text (no voice/audio replies). You can send media files natively when appropriate:
+      include MEDIA:/absolute/path/to/file for images (.png, .jpg, .webp).
+_config_version: 58
+voice:
+  voice_chat_mode: chained

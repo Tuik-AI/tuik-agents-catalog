@@ -1,0 +1,8 @@
+display_name: Competitor Analysis Agent
+description: White-labeled, sandboxed competitor intelligence partner on 
+  Telegram. Tracks up to 3 of your brands with explicit active brand focus, 
+  discovers competitors via treg.to & Context.dev, analyzes value propositions, 
+  pricing, technographics, reviews, LinkedIn/X posts, marketing channels, and 
+  generates SWOT battlecards & 2x2 positioning maps.
+previous_names:
+  - competitor-analysis-agent

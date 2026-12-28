@@ -1,0 +1,13 @@
+{
+  "_comment": "Copy to pm-agent-bug-routing.json and fill in your client's Notion target for PM Agent bug reports.",
+  "agent_keywords": [
+    "pm agent",
+    "the bot",
+    "the agent",
+    "slack agent"
+  ],
+  "bugs_database_id": "REPLACE_WITH_NOTION_DATABASE_ID",
+  "bugs_parent_page_id": "",
+  "title_prop": "Name",
+  "default_status": "To Do"
+}

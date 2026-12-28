@@ -1,0 +1,6 @@
+name: astro-tools
+version: 1.0.0
+description: "Sandboxed astrology toolkit for Celeste: Swiss Ephemeris calculations (natal charts, transits, Solar Return, Annual Profections, synastry, lunar calendar, electional windows), multi-person profile directory, fast parallel cached scraper of 16 verified astrology sources, and pure-white-background storybook chart wheel renderer."
+author: Marco Rodrigues
+provides_toolsets:
+  - astro_tools

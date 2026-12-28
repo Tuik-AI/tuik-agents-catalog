@@ -1,0 +1,280 @@
+model:
+  default: deepseek/deepseek-v4.1-flash-1214
+  provider: openrouter-everything
+_config_version: 57
+plugins:
+  enabled:
+    - openrouter-everything
+    - tuik-ops-commands
+    - tuikbrain-telegram
+  disabled: []
+  isolation: in_process
+  entries:
+    tuikbrain-telegram:
+      allow_gateway_injection: true
+openrouter_everything:
+  text: deepseek/deepseek-v4.1-flash-1214
+  web_search: deepseek/deepseek-v4.1-flash-1214
+  web_search_engine: auto
+  web_fetch: deepseek/deepseek-v4.1-flash-1214
+  web_fetch_engine: openrouter
+  image_gen: black-forest-labs/flux-3-1-image
+  video_gen: alibaba/wan-3.0-prime
+  tts: fish-audio/drama-3
+  tts_voice: ''
+  stt: openai/whisper-large-v3-turbo
+  decision: ~google/gemini-decision-latest
+  extraction: cloudflare/clairic
+  rerank: cohere/rerank-v3.5
+  embeddings: google/gemini-embedding-2
+image_gen:
+  model: black-forest-labs/flux-3-1-image
+  provider: openrouter-everything
+video_gen:
+  model: alibaba/wan-3.0-prime
+  provider: openrouter-everything
+stt:
+  openrouter-everything:
+    model: openai/whisper-large-v3-turbo
+  provider: openrouter-everything
+web:
+  backend: openrouter-everything
+tts:
+  provider: openrouter-everything
+  model: fish-audio/drama-3
+  openrouter-everything:
+    model: fish-audio/drama-3
+mcp_servers:
+  tuikbrain:
+    command: tuikbrain
+    args:
+      - mcp
+    enabled: true
+fallback_providers:
+  - provider: openrouter-everything
+    model: anthropic/claude-haiku-5.5
+auxiliary:
+  vision:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    max_tokens: 4096
+  background_review:
+    enabled: false
+  compression:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    timeout: 30
+terminal:
+  cwd: __TUIKBRAIN_VAULT__
+security:
+  allow_private_urls: false
+  redact_secrets: true
+  protected_instruction_extra_patterns:
+    - SKILL.md
+skills:
+  creation_nudge_interval: 0
+  write_approval: true
+  allowed_skills:
+    - tuikbrain
+  disabled:
+    - hermes-agent
+agent:
+  environment_hint: Dedicated exclusively to the user's Tuik Brain notes, contacts, follow-ups, and media.
+  disabled_toolsets:
+    - browser
+    - delegation
+    - file
+    - terminal
+    - code_execution
+    - computer_use
+    - connections
+    - kanban
+    - memory
+    - todo
+    - desktop_ui
+    - tts
+  reasoning_effort: medium
+delegation:
+  reasoning_effort: high
+name: tuikbrain-agent
+hooks:
+  pre_tool_call:
+    - matcher: .*
+      command: __HERMES_PROFILE_DIR__/agent-hooks/guard-tuikbrain.py
+      timeout: 10
+      fail_closed: true
+hooks_auto_accept: true
+curator:
+  enabled: false
+tool_loop_guardrails:
+  warnings_enabled: true
+  hard_stop_enabled: true
+  warn_after:
+    exact_failure: 2
+    same_tool_failure: 3
+    idempotent_no_progress: 2
+  hard_stop_after:
+    exact_failure: 5
+    same_tool_failure: 8
+    idempotent_no_progress: 5
+platform_toolsets:
+  cli:
+    - clarify
+    - context_engine
+    - cronjob
+    - image_gen
+    - openrouter_everything
+    - session_search
+    - skills
+    - stt
+    - tts
+    - vision
+    - web
+  telegram:
+    - clarify
+    - context_engine
+    - cronjob
+    - image_gen
+    - openrouter_everything
+    - session_search
+    - skills
+    - stt
+    - tts
+    - vision
+    - web
+known_plugin_toolsets:
+  cli:
+    - a2a
+    - openrouter_everything
+known_builtin_toolsets:
+  cli:
+    - browser
+    - clarify
+    - code_execution
+    - computer_use
+    - connections
+    - context_engine
+    - cronjob
+    - delegation
+    - discord
+    - discord_admin
+    - file
+    - image_gen
+    - kanban
+    - memory
+    - session_search
+    - skills
+    - stt
+    - terminal
+    - todo
+    - tts
+    - video
+    - video_gen
+    - vision
+    - web
+    - x_search
+    - yuanbao
+display:
+  personality: concise
+  suppress_warning_notifications: true
+  tool_progress: 'off'
+  show_reasoning: false
+  memory_notifications: 'off'
+  credits_notices: false
+  turn_completion_explainer: false
+  background_process_notifications: 'off'
+  long_running_notifications: 'off'
+  busy_ack_enabled: false
+  busy_input_mode: steer
+  busy_steer_ack_enabled: false
+platforms:
+  telegram:
+    extra:
+      drop_pending_on_cold_boot: false
+      allow_admin_from: []
+      user_allowed_commands:
+        - new
+        - reset
+        - stop
+        - start
+        - help
+        - summary
+        - search
+        - loops
+        - sync
+        - customize
+        - connect
+        - labels
+        - reminders
+        - revert
+        - undo
+        - credits
+        - billing
+      group_allow_admin_from: []
+      group_user_allowed_commands:
+        - new
+        - reset
+        - stop
+        - start
+        - help
+        - summary
+        - search
+        - loops
+        - sync
+        - customize
+        - connect
+        - labels
+        - reminders
+        - revert
+        - undo
+        - credits
+        - billing
+      command_menu:
+        priority_mode: replace
+        max_commands: 11
+        priority:
+          - new
+          - summary
+          - search
+          - loops
+          - reminders
+          - revert
+          - sync
+          - customize
+          - connect
+          - labels
+          - credits
+      disable_link_previews: true
+    bot_name: Tuik Brain
+    gateway_restart_notification: false
+approvals:
+  destructive_slash_confirm: false
+onboarding:
+  seen:
+    profile_build_offered: true
+cron:
+  wrap_response: false
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+compression:
+  enabled: true
+  progress_notices: false
+  threshold_tokens: 140000
+prompt_caching:
+  cache_ttl: 5m
+openrouter:
+  response_cache: true
+  response_cache_ttl: 300
+tools:
+  tool_search:
+    defer:
+      - session_search
+      - image_generate
+      - text_to_speech
+      - openrouter_everything_config
+_default_plugins_installed:
+  - google
+  - hermes-mobile-app-connector
+  - qqbot
+  - weixin

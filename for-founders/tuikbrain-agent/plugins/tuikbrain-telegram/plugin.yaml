@@ -1,0 +1,10 @@
+name: tuikbrain-telegram
+version: "0.3.0"
+description: Second-brain Telegram commands, Haiku 5.5 UI/connect router, and white-label session reset for Tuik Brain
+author: Tuik
+requires_env: []
+provides_hooks:
+  - pre_gateway_dispatch
+  - post_tool_call
+  - post_llm_call
+  - transform_llm_output

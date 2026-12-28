@@ -1,0 +1,54 @@
+# Secrets and local environment files
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+auth.json
+
+# Runtime state, databases, caches, logs, and sessions
+*.db
+*.db-shm
+*.db-wal
+*.sqlite
+*.sqlite3
+*.log
+*.lock
+logs/
+cache/
+audio_cache/
+image_cache/
+sessions/
+memories/
+pairing/
+backups/
+state-snapshots/
+pending/
+pending_messages/
+plugin-data/
+plugin-update-checks/
+runtime/
+workspace/
+bot_relay/
+bot-desktop/
+platforms/
+models_dev_cache.json
+models_dev_cache.etag
+.skills_prompt_snapshot.json
+.clean_shutdown
+log_hash_salt
+shell-hooks-allowlist.json
+
+# Compiled Python and native binaries
+__pycache__/
+*.py[cod]
+*.so
+*.dylib
+*.dll
+.pytest_cache/
+.venv/
+venv/
+
+# OS files
+.DS_Store
+Thumbs.db

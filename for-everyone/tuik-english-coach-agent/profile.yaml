@@ -1,0 +1,8 @@
+display_name: English Coach Agent
+description: White-labeled, sandboxed English language coach on Telegram.
+  Teaches British or American English (the learner's choice) at every CEFR level
+  from A1 Beginner to C2 Proficiency, by text and voice notes. Always replies in
+  English only, including corrections. Never generates images.
+description_auto: false
+previous_names:
+  - english-coach-agent
