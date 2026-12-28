@@ -57,6 +57,9 @@ We built the **Recruiter Agent** at [tuik.ai](https://tuik.ai) so solo recruiter
 - **In-chat browsing:** Clean candidate cards for smaller lists (up to 20) and easy page-by-page navigation for bigger shortlists (21 to 100).
 - **One-click exports:** Automatically builds a CSV for lists over 100 candidates, syncs to Google Sheets or Google Docs, and generates polished **Word (`.docx`)** and **PDF Hiring Manager Briefs** delivered straight in chat.
 
+### 🌍 Works in 4 languages
+- Chat or send voice notes in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, or **Portuguese (`pt-PT`)**. The agent switches automatically to match your message, and you can set a default language anytime via `TUIK_AGENT_LANG` in `.env`.
+
 ---
 
 ## 💬 Handy Commands
@@ -125,7 +128,7 @@ cd tuik-free-agents-catalog
 bash install.sh --agent tuik-recruiter-agent
 ```
 
-Open `.env` and fill in your `OPENROUTER_API_KEY`, optional `TREG_TOKEN` and `COMPOSIO_API_KEY`, and your Telegram or Slack tokens. Then start the agent:
+Open `.env` and fill in your `OPENROUTER_API_KEY`, optional `TREG_TOKEN` and `COMPOSIO_API_KEY`, your Telegram or Slack tokens, and optional `TUIK_AGENT_LANG` if you want to default to `es-ES`, `fr-FR`, or `pt-PT`. Then start the agent:
 
 ```bash
 hermes --profile tuik-recruiter-agent gateway install

@@ -10,6 +10,7 @@ import li_config  # noqa: F401  (ensures the tools directory is on sys.path)
 import button_selector
 from li_copy import HELP_TEXT, WELCOME_TEXT
 from li_crons import is_active_cron, list_user_reminders
+import li_i18n
 from li_links import extract_links_as_buttons, has_oauth_connect_button
 from li_text import extract_quote_body, is_new_session_text
 import store
@@ -18,12 +19,12 @@ import store
 def visual_review_rows() -> list[list[dict[str, str]]]:
     return [
         [
-            {"text": "🚀 Publish Now", "callback_data": "li:publish"},
-            {"text": "🗓 Schedule Best Slot", "callback_data": "li:schedule"},
+            {"text": li_i18n.t("btn_publish"), "callback_data": "li:publish"},
+            {"text": li_i18n.t("btn_schedule"), "callback_data": "li:schedule"},
         ],
         [
-            {"text": "🔄 Try Different Visual", "callback_data": "li:retry_visual"},
-            {"text": "✏️ Tweak Post", "callback_data": "li:rewrite"},
+            {"text": li_i18n.t("btn_retry_visual"), "callback_data": "li:retry_visual"},
+            {"text": li_i18n.t("btn_tweak_post"), "callback_data": "li:rewrite"},
         ],
     ]
 
@@ -31,30 +32,30 @@ def visual_review_rows() -> list[list[dict[str, str]]]:
 def visual_offer_rows() -> list[list[dict[str, str]]]:
     return [
         [
-            {"text": "🖼 Add Image", "callback_data": "li:add_image"},
-            {"text": "📊 Add Infographic", "callback_data": "li:infographic"},
+            {"text": li_i18n.t("btn_add_image"), "callback_data": "li:add_image"},
+            {"text": li_i18n.t("btn_add_infographic"), "callback_data": "li:infographic"},
         ],
         [
-            {"text": "✏️ Tweak Story", "callback_data": "li:rewrite"},
-            {"text": "🧹 Humanize More", "callback_data": "li:humanize"},
+            {"text": li_i18n.t("btn_tweak_story"), "callback_data": "li:rewrite"},
+            {"text": li_i18n.t("btn_humanize"), "callback_data": "li:humanize"},
         ],
-        [{"text": "✅ Keep Text Only", "callback_data": "li:keep_text"}],
+        [{"text": li_i18n.t("btn_keep_text"), "callback_data": "li:keep_text"}],
     ]
 
 
 def approval_card_rows() -> list[list[dict[str, str]]]:
     return [
         [
-            {"text": "🚀 Publish Now", "callback_data": "li:publish"},
-            {"text": "🗓 Schedule Best Slot", "callback_data": "li:schedule"},
+            {"text": li_i18n.t("btn_publish"), "callback_data": "li:publish"},
+            {"text": li_i18n.t("btn_schedule"), "callback_data": "li:schedule"},
         ],
         [
-            {"text": "✏️ Rewrite Hook", "callback_data": "li:rewrite"},
-            {"text": "🧹 Humanize More", "callback_data": "li:humanize"},
+            {"text": li_i18n.t("btn_rewrite_hook"), "callback_data": "li:rewrite"},
+            {"text": li_i18n.t("btn_humanize"), "callback_data": "li:humanize"},
         ],
         [
-            {"text": "🖼 Add Image", "callback_data": "li:add_image"},
-            {"text": "📊 Add Infographic", "callback_data": "li:infographic"},
+            {"text": li_i18n.t("btn_add_image"), "callback_data": "li:add_image"},
+            {"text": li_i18n.t("btn_add_infographic"), "callback_data": "li:infographic"},
         ],
     ]
 
@@ -62,12 +63,12 @@ def approval_card_rows() -> list[list[dict[str, str]]]:
 def onboarding_rows() -> list[list[dict[str, str]]]:
     return [
         [
-            {"text": "📝 Paste My Posts", "callback_data": "li:paste_examples"},
-            {"text": "🔍 Import From My URL", "callback_data": "li:import_url"},
+            {"text": li_i18n.t("btn_paste_posts"), "callback_data": "li:paste_examples"},
+            {"text": li_i18n.t("btn_import_url"), "callback_data": "li:import_url"},
         ],
         [
-            {"text": "🎙 Style Interview", "callback_data": "li:interview"},
-            {"text": "🚫 Add Anti-Example", "callback_data": "li:add_anti_example"},
+            {"text": li_i18n.t("btn_interview"), "callback_data": "li:interview"},
+            {"text": li_i18n.t("btn_add_anti"), "callback_data": "li:add_anti_example"},
         ],
     ]
 
@@ -79,11 +80,11 @@ def reminder_control_rows() -> list[list[dict[str, str]]]:
         if not job_id:
             continue
         toggle = (
-            {"text": f"⏸ Pause #{idx}", "callback_data": f"li:cr:p:{job_id}"}
+            {"text": li_i18n.t("btn_pause_num", idx=idx), "callback_data": f"li:cr:p:{job_id}"}
             if is_active_cron(reminder)
-            else {"text": f"▶️ Resume #{idx}", "callback_data": f"li:cr:r:{job_id}"}
+            else {"text": li_i18n.t("btn_resume_num", idx=idx), "callback_data": f"li:cr:r:{job_id}"}
         )
-        rows.append([toggle, {"text": f"🗑 Remove #{idx}", "callback_data": f"li:cr:d:{job_id}"}])
+        rows.append([toggle, {"text": li_i18n.t("btn_remove_num", idx=idx), "callback_data": f"li:cr:d:{job_id}"}])
     return rows
 
 
@@ -95,8 +96,26 @@ def _is_welcome_copy(text: str) -> bool:
             "✍️ *Hey, welcome to your LinkedIn Agent",
             "✍️ **Welcome to your Linkedin Agent",
             "✍️ *Welcome to your Linkedin Agent",
+            *li_i18n.all_prefixes("welcome"),
         )
     )
+
+
+def _is_style_copy(text: str) -> bool:
+    return (text or "").startswith(("🎨 **Your Writing Style", "🎨 *Your Writing Style", *li_i18n.all_prefixes("style_header_prefix")))
+
+
+def _is_reminders_copy(text: str) -> bool:
+    return (text or "").startswith(("⏰ **Your LinkedIn Reminders (", "⏰ *Your LinkedIn Reminders (", *li_i18n.all_prefixes("reminders_header_prefix")))
+
+
+def _is_help_copy(text: str) -> bool:
+    stripped = (text or "").strip()
+    return stripped == HELP_TEXT.strip() or stripped.startswith(li_i18n.all_prefixes("help"))
+
+
+def _is_credits_copy(text: str) -> bool:
+    return (text or "").startswith(("⚠️ **Your AI model credits ran out**", "⚠️ *Your AI model credits ran out*", *li_i18n.all_prefixes("credits_exhausted")))
 
 
 def _stage_fallback_rows(stage: str, turn_state: dict[str, Any] | None, text: str) -> list[list[dict[str, str]]]:
@@ -106,7 +125,7 @@ def _stage_fallback_rows(stage: str, turn_state: dict[str, Any] | None, text: st
         return visual_offer_rows()
     if stage == "approval":
         return visual_review_rows() if (turn_state or {}).get("has_image") else approval_card_rows()
-    if stage == "onboarding" or text.startswith(("🎨 **Your Writing Style", "🎨 *Your Writing Style")) or _is_welcome_copy(text):
+    if stage == "onboarding" or _is_style_copy(text) or _is_welcome_copy(text):
         return onboarding_rows()
     return []
 
@@ -115,7 +134,7 @@ def build_inline_keyboard_rows(text: str, *, turn_state: dict[str, Any] | None =
     if not text:
         return []
     _, rows = extract_links_as_buttons(text)
-    if text.startswith(("⏰ **Your LinkedIn Reminders (", "⏰ *Your LinkedIn Reminders (")):
+    if _is_reminders_copy(text):
         return rows + reminder_control_rows()
     if has_oauth_connect_button(rows):
         return rows
@@ -129,13 +148,13 @@ def deterministic_outbound_buttons(
 ) -> list[list[dict[str, str]]] | None:
     if is_new_session_text(text):
         return []
-    if text.startswith(("⏰ **Your LinkedIn Reminders (", "⏰ *Your LinkedIn Reminders (", "🎨 **Your Writing Style", "🎨 *Your Writing Style")) or _is_welcome_copy(text):
+    if _is_reminders_copy(text) or _is_style_copy(text) or _is_welcome_copy(text):
         return build_inline_keyboard_rows(text, turn_state=turn_state)
-    if text.strip() == HELP_TEXT.strip():
+    if _is_help_copy(text):
         return extracted_url_rows
     if has_oauth_connect_button(extracted_url_rows):
         return extracted_url_rows
-    if text.startswith(("⚠️ **Your AI model credits ran out**", "⚠️ *Your AI model credits ran out*")):
+    if _is_credits_copy(text):
         return extracted_url_rows
     return None
 

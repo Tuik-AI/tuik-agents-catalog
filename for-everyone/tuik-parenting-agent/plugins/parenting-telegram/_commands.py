@@ -142,20 +142,17 @@ async def _rewrite_to_prompt(_source: Any, event: Any) -> dict[str, str]:
     return {"action": "rewrite", "text": prompt}
 
 
-def _start_failure_text() -> str:
-    return (
-        "⚠️ **I couldn't start a new conversation just now.**\n\n"
-        "Your family notes, milk stash, and logs are completely safe 🤍 Try `/new` again in a moment."
-    )
+def _start_failure_text(lang: str = "") -> str:
+    return i18n.t("new_failure", lang)
 
 
-def _start_success_text(title: str) -> str:
-    lines = ["✨ **Started a fresh conversation!** 💛"]
+def _start_success_text(title: str, lang: str = "") -> str:
+    lines = [i18n.t("new_success_head", lang)]
     if title:
-        lines.append(f"📝 **Topic:** {title}")
+        lines.append(i18n.t("new_topic", lang).format(title=title))
     lines.extend([
         "",
-        "Everything you've shared about your family, milk stash, and logs is still safe right here. How's home feeling today?",
+        i18n.t("new_success_body", lang),
     ])
     return "\n".join(lines)
 
@@ -172,12 +169,13 @@ async def cmd_new(
     if not callable(reset_fn):
         return None
     title = command_args(event)
+    lang = _lang_for(source, event)
     failure = False
     try:
         await reset_fn(event)
     except Exception:
         failure = True
-    text = _start_failure_text() if failure else _start_success_text(title)
+    text = _start_failure_text(lang) if failure else _start_success_text(title, lang)
     mark_plain_send(source, text)
     sent = await send_card(source, text, [], adapter=adapter, metadata=metadata)
     return _skip("new_session") if sent else None
@@ -197,9 +195,10 @@ async def cmd_stop(
             res = stop_fn(event)
             if inspect.isawaitable(res):
                 await res
+    lang = _lang_for(source, event)
     sent = await send_card(
         source,
-        "All paused here 🤍 Take your time and message me whenever you're ready.",
+        i18n.t("stop_reply", lang),
         [],
         adapter=adapter,
         metadata=metadata,

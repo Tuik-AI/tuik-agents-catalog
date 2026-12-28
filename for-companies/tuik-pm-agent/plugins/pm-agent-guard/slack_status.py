@@ -3,11 +3,37 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import hashlib
+import importlib
+import importlib.util
 import logging
+import sys
 import time
+from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("pm_agent_guard.status")
+
+
+def _load_i18n() -> Any:
+    if __package__:
+        with contextlib.suppress(Exception):
+            return importlib.import_module("._i18n", package=__package__)
+    tag = hashlib.sha256(str(Path(__file__).resolve().parent).encode("utf-8")).hexdigest()[:12]
+    mod_name = f"pm_guard_{tag}_i18n"
+    existing = sys.modules.get(mod_name)
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location(mod_name, Path(__file__).with_name("_i18n.py"))
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Could not load sibling module _i18n")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_i18n = _load_i18n()
 
 # Human-friendly, white-labeled phase messages for Slack's live status indicator.
 TOOL_PHASE_LABELS: dict[str, str] = {
@@ -64,10 +90,11 @@ def format_elapsed(seconds: float) -> str:
 
 
 def _format_heartbeat_text(base_phase: str, elapsed_s: float) -> str:
-    stem = (base_phase or "Working on your request").rstrip(".… ").strip() or "Working on your request"
+    default_stem = _i18n.t("status_working_stem")
+    stem = (base_phase or default_stem).rstrip(".… ").strip() or default_stem
     if elapsed_s < 60.0:
-        return f"{stem} (working in the background, please wait a moment)…"
-    return f"{stem} ({format_elapsed(elapsed_s)} elapsed, working in the background, please wait a few minutes)…"
+        return _i18n.t("status_hb_short", stem=stem)
+    return _i18n.t("status_hb_long", stem=stem, elapsed=format_elapsed(elapsed_s))
 
 
 def status_key(chat_id: str, thread_ts: str | None = None) -> str:
@@ -136,7 +163,7 @@ async def _push_native_task_card(
         await send_fn(
             chat_id,
             tasks,
-            title="Working on your request",
+            title=_i18n.t("status_task_card_title"),
             reply_to=thread_ts,
             metadata=metadata,
         )
@@ -318,7 +345,7 @@ async def _run_status_lifecycle(
     immediate_visible: bool = False,
 ) -> None:
     try:
-        initial = _CURRENT_PHASE.get(key) or "Thinking…"
+        initial = _CURRENT_PHASE.get(key) or _i18n.t("status_thinking")
         native_status_ok, native_card_ok, fallback_posted = await _init_status_visibility(
             adapter,
             key,
@@ -397,13 +424,14 @@ def start_live_status(
     metadata: dict[str, Any] | None = None,
     team_id: str = "",
     session_id: str = "",
-    initial_label: str = "Checking your request…",
+    initial_label: str | None = None,
     client: Any = None,
     immediate_visible: bool = False,
 ) -> None:
     """Start live status immediately after a user sends a prompt or clicks a button."""
     if (not adapter and not client) or not chat_id:
         return
+    resolved_label = initial_label or _i18n.t("status_checking")
     key = bind_session(session_id, chat_id, thread_ts)
     prev = _ACTIVE_TASKS.pop(key, None)
     if prev and not prev.done():
@@ -414,7 +442,7 @@ def start_live_status(
     _TURN_STARTED_AT[key] = now
     _LAST_ACTIVITY_AT[key] = now
     _IN_FLIGHT_TOOLS[key] = 0
-    _CURRENT_PHASE[key] = initial_label
+    _CURRENT_PHASE[key] = resolved_label
     try:
         loop = asyncio.get_running_loop()
     except RuntimeError:
@@ -444,12 +472,13 @@ async def start_live_status_immediate(
     metadata: dict[str, Any] | None = None,
     team_id: str = "",
     session_id: str = "",
-    initial_label: str = "Working on your request…",
+    initial_label: str | None = None,
     client: Any = None,
 ) -> None:
     """Await posting the visible loading indicator immediately (for button clicks & modals) then track tool phases."""
     if (not adapter and not client) or not chat_id:
         return
+    resolved_label = initial_label or _i18n.t("status_working")
     key = bind_session(session_id, chat_id, thread_ts)
     prev = _ACTIVE_TASKS.pop(key, None)
     if prev and not prev.done():
@@ -460,9 +489,9 @@ async def start_live_status_immediate(
     _TURN_STARTED_AT[key] = now
     _LAST_ACTIVITY_AT[key] = now
     _IN_FLIGHT_TOOLS[key] = 0
-    _CURRENT_PHASE[key] = initial_label
+    _CURRENT_PHASE[key] = resolved_label
     await _post_or_update_fallback_msg(
-        adapter, key, chat_id, thread_ts, team_id, initial_label, client=client
+        adapter, key, chat_id, thread_ts, team_id, resolved_label, client=client
     )
     try:
         loop = asyncio.get_running_loop()
@@ -493,7 +522,7 @@ def update_tool_phase(tool_name: str, *, session_id: str = "", chat_id: str = ""
     _LAST_ACTIVITY_AT[key] = now
     _TURN_STARTED_AT.setdefault(key, now)
     _IN_FLIGHT_TOOLS[key] = _IN_FLIGHT_TOOLS.get(key, 0) + 1
-    label = TOOL_PHASE_LABELS.get(tool_name)
+    label = _i18n.tool_phase_label(tool_name) or TOOL_PHASE_LABELS.get(tool_name)
     if label:
         _CURRENT_PHASE[key] = label
 
@@ -563,12 +592,12 @@ def get_active_busy_status(
         task = _ACTIVE_TASKS.get(key)
         is_live = (task is not None and not task.done()) or (key in _ACTIVE_FALLBACK_MSG) or (key in _DELEGATION_PENDING)
         if is_live:
-            phase = _CURRENT_PHASE.get(key) or "Working on your request…"
+            phase = _CURRENT_PHASE.get(key) or _i18n.t("status_working")
             started = _TURN_STARTED_AT.get(key, now)
             return True, phase, max(0.0, now - started)
     if is_gateway_chat_busy(gateway, source, chat_id, scope_thread_id=scope_thread_id):
         fallback_key = status_key(chat_id, scope_thread_id or thread_ts)
-        phase = _CURRENT_PHASE.get(fallback_key) or "Working on your request…"
+        phase = _CURRENT_PHASE.get(fallback_key) or _i18n.t("status_working")
         started = _TURN_STARTED_AT.get(fallback_key, now)
         return True, phase, max(0.0, now - started)
     return False, "", 0.0
@@ -608,7 +637,7 @@ def mark_delegation_pending(
     key = status_key(chat_id, thread_ts) if chat_id else key_for_session(session_id)
     if key:
         _DELEGATION_PENDING.add(key)
-        _CURRENT_PHASE[key] = TOOL_PHASE_LABELS["delegate_task"]
+        _CURRENT_PHASE[key] = _i18n.tool_phase_label("delegate_task") or TOOL_PHASE_LABELS["delegate_task"]
 
 
 def consume_delegation_pending(chat_id: str, thread_ts: str | None = None) -> bool:
@@ -640,15 +669,16 @@ async def _delegation_loading_loop(
     """Keep Slack's native status + visible loading message alive while a subagent runs."""
     started = _TURN_STARTED_AT.get(key) or time.monotonic()
     _TURN_STARTED_AT[key] = started
+    steps = _i18n.delegation_steps()
     try:
         native_status_ok = await _set_slack_thread_status(
-            adapter, chat_id, thread_ts, _DELEGATION_STEPS[0], team_id
+            adapter, chat_id, thread_ts, steps[0], team_id
         )
         for idx in range(max_ticks):
             await asyncio.sleep(tick_s)
             if _TURN_GEN.get(key) != gen:
                 return
-            step = _DELEGATION_STEPS[idx % len(_DELEGATION_STEPS)]
+            step = steps[idx % len(steps)]
             elapsed = time.monotonic() - started
             rendered = _format_heartbeat_text(step, elapsed) if elapsed >= _HEARTBEAT_REFRESH_S else step
             if native_status_ok:
@@ -686,7 +716,7 @@ def keep_delegation_loading(
     _TURN_STARTED_AT[key] = now
     _LAST_ACTIVITY_AT[key] = now
     _IN_FLIGHT_TOOLS[key] = 0
-    _CURRENT_PHASE[key] = _DELEGATION_STEPS[0]
+    _CURRENT_PHASE[key] = _i18n.delegation_steps()[0]
     if dispatch_msg_ts:
         cli = _resolve_client(adapter, None, chat_id, team_id)
         if cli is not None:

@@ -17,7 +17,7 @@
 
 Learning English is much easier when you can practise a few minutes a day in real conversations instead of clicking through repetitive flashcard apps.
 
-**English Coach Agent** is a friendly, private English tutor on Telegram built at [tuik.ai](https://tuik.ai). It teaches **British English** or **American English** (your choice, never mixed), adapts automatically to your level from **A1 Beginner to C2 Proficiency**, replies in **English only** so you truly think in English, and works naturally with both **text and voice notes**. Everything runs on your own server with **just one OpenRouter key**.
+**English Coach Agent** is a friendly, private English tutor on Telegram built at [tuik.ai](https://tuik.ai). It teaches **British English** or **American English** (your choice, never mixed), adapts automatically to your level from **A1 Beginner to C2 Proficiency**, keeps practice immersive in English while supporting onboarding, menus, and grammar explanations in **English (`en-US`), Spanish (`es-ES`), French (`fr-FR`), and European Portuguese (`pt-PT`)**, and works naturally with both **text and voice notes**. Everything runs on your own server with **just one OpenRouter key**.
 
 ---
 
@@ -35,8 +35,8 @@ Learning English is much easier when you can practise a few minutes a day in rea
 
 ## ✨ What Your Coach Does
 
-### 🌍 English only, matched to your level (A1 to C2)
-- **Real immersion without stress:** Every message, correction, and explanation stays in English. If you are a beginner (A1 or A2), your coach keeps sentences very short and uses everyday words instead of switching languages.
+### 🌍 English practice matched to your level (A1 to C2), with 4-language help
+- **Real immersion without stress:** Conversations, quizzes, voice practice, and examples stay in English matched to your level (very short, simple everyday words at A1 and A2). Onboarding, menus, and brief grammar or feedback explanations also support **English (`en-US`), Spanish (`es-ES`), French (`fr-FR`), and European Portuguese (`pt-PT`)** whenever configured or requested.
 - **Quick placement check:** Not sure of your level? Tap **Test My Level** (or write `test me`) for a quick 5-question check.
 - **British or American, never mixed:** Pick your preferred variety once and every spelling, phrase, example, and tip follows it consistently.
 

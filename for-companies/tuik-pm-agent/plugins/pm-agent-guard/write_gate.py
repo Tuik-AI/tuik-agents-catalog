@@ -3,11 +3,15 @@ from __future__ import annotations
 
 import contextlib
 import fcntl
+import hashlib
+import importlib
+import importlib.util
 import json
 import logging
 import os
 import re
 import sqlite3
+import sys
 import tempfile
 import time
 from collections.abc import Iterator
@@ -15,6 +19,27 @@ from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+
+def _load_i18n() -> Any:
+    if __package__:
+        with contextlib.suppress(Exception):
+            return importlib.import_module("._i18n", package=__package__)
+    tag = hashlib.sha256(str(Path(__file__).resolve().parent).encode("utf-8")).hexdigest()[:12]
+    mod_name = f"pm_guard_{tag}_i18n"
+    existing = sys.modules.get(mod_name)
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location(mod_name, Path(__file__).with_name("_i18n.py"))
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Could not load sibling module _i18n")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_i18n = _load_i18n()
 
 _WRITE_CONFIRM_MSG = (
     "Before writing to Notion, show the full preview card to the user first and wait for them "
@@ -459,9 +484,19 @@ def _classify_approval(user_text: str, preview_summary: str = "") -> str:
     except Exception as exc:
         logger.debug("LLM approval classification unavailable, using fallback: %s", exc)
     low = (user_text or "").strip().lower().strip(" .!?")
-    if low in {"yes", "yep", "yeah", "ok", "okay", "sure", "confirm", "approved", "go ahead", "create", "proceed"}:
+    if low in {
+        "yes", "yep", "yeah", "ok", "okay", "sure", "confirm", "approved", "go ahead", "create", "proceed",
+        "sí", "si", "vale", "claro", "adelante", "confirmar", "crear", "confirmo",
+        "oui", "d'accord", "confirmer", "créer", "vas-y", "allez-y",
+        "sim", "avança", "avançar", "criar", "pode ser", "tudo certo",
+    }:
         return "approve"
-    if low in {"no", "nope", "cancel", "stop", "skip", "abort"}:
+    if low in {
+        "no", "nope", "cancel", "stop", "skip", "abort",
+        "cancelar", "parar", "saltar", "omitir",
+        "non", "annuler", "ignorer", "arrêter",
+        "não", "nao",
+    }:
         return "reject"
     return "other"
 
@@ -651,16 +686,16 @@ def extract_create_title(args: dict[str, Any]) -> str:
 
 def _load_gate_for_check(path: Path) -> tuple[dict[str, Any] | None, str | None]:
     if not path.exists():
-        return None, _WRITE_CONFIRM_MSG
+        return None, _i18n.t("gate_confirm_msg")
     try:
         with _file_lock(path, exclusive=False):
             root, err = _read_root_unlocked(path)
     except OSError:
-        return None, "Write confirmation state is unreadable; present the preview card and ask the user to confirm."
+        return None, _i18n.t("gate_unreadable_msg")
     if err == "missing":
-        return None, _WRITE_CONFIRM_MSG
+        return None, _i18n.t("gate_confirm_msg")
     if err == "corrupt" or root is None:
-        return None, "Write confirmation state is unreadable; present the preview card and ask the user to confirm."
+        return None, _i18n.t("gate_unreadable_msg")
     return root, None
 
 
@@ -725,7 +760,7 @@ def check_write_allowed(
     )
     state = (root.get("scopes") or {}).get(scope) if scope else None
     if not isinstance(state, dict) or not _is_scope_approved(state):
-        return _WRITE_CONFIRM_MSG
+        return _i18n.t("gate_confirm_msg")
 
     if (
         tool_name == "mcp__notion__notion_create_pages"
@@ -733,8 +768,5 @@ def check_write_allowed(
         and scope
         and _is_duplicate_recent_create(state, args, scope)
     ):
-        return (
-            "That item was already created moments ago in this conversation. "
-            "Show the existing item card instead of creating a duplicate copy."
-        )
+        return _i18n.t("gate_duplicate_msg")
     return None

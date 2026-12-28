@@ -33,6 +33,51 @@ from typing import Any
 HERMES_INSTALL_CMD = "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"
 UV_INSTALL_CMD = "curl -LsSf https://astral.sh/uv/install.sh | sh"
 
+SUPPORTED_LANGUAGES: tuple[tuple[str, str], ...] = (
+    ("en-US", "English (United States)"),
+    ("es-ES", "Spanish (Spain)"),
+    ("fr-FR", "French (France)"),
+    ("pt-PT", "Portuguese (Portugal)"),
+)
+
+_LANG_ALIASES: dict[str, str] = {
+    "en": "en-US",
+    "en-us": "en-US",
+    "en_us": "en-US",
+    "english": "en-US",
+    "es": "es-ES",
+    "es-es": "es-ES",
+    "es_es": "es-ES",
+    "spanish": "es-ES",
+    "espanol": "es-ES",
+    "fr": "fr-FR",
+    "fr-fr": "fr-FR",
+    "fr_fr": "fr-FR",
+    "french": "fr-FR",
+    "francais": "fr-FR",
+    "pt": "pt-PT",
+    "pt-pt": "pt-PT",
+    "pt_pt": "pt-PT",
+    "portuguese": "pt-PT",
+    "portugues": "pt-PT",
+}
+
+
+def normalize_language(raw: str | None) -> str | None:
+    if raw is None:
+        return None
+    cleaned = raw.strip().lower()
+    if not cleaned:
+        return None
+    return _LANG_ALIASES.get(cleaned)
+
+
+def language_label(code: str) -> str:
+    for c, label in SUPPORTED_LANGUAGES:
+        if c == code:
+            return label
+    return code
+
 # ANSI helpers (disabled automatically when not a TTY or NO_COLOR is set)
 USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
 
@@ -478,6 +523,7 @@ def stage_isolated_profile(
     catalog_dir: Path,
     agent: dict[str, Any],
     home_dir: Path,
+    lang: str,
     dry_run: bool,
     write_files: bool,
 ) -> Path:
@@ -561,14 +607,18 @@ def stage_isolated_profile(
                 if item.is_file() and item.suffix in (".py", ".sh"):
                     os.chmod(item, 0o755)
 
-    # Ensure .env exists with strict 0600 permissions
+    # Ensure .env exists with strict 0600 permissions and chosen TUIK_AGENT_LANG
     env_file = profile_dir / ".env"
-    write_env_atomic(env_file, {}, template_path=profile_dir / ".env.example")
+    write_env_atomic(
+        env_file,
+        {"TUIK_AGENT_LANG": lang},
+        template_path=profile_dir / ".env.example",
+    )
 
     if dry_run:
-        print(green(f"  [sandbox dry-run] Staged isolated profile at {profile_dir} (default untouched)"))
+        print(green(f"  [sandbox dry-run] Staged isolated profile at {profile_dir} (default untouched, TUIK_AGENT_LANG={lang})"))
     else:
-        print(green(f"  Created isolated profile at {profile_dir}"))
+        print(green(f"  Created isolated profile at {profile_dir} (TUIK_AGENT_LANG={lang})"))
     return profile_dir
 
 
@@ -650,6 +700,39 @@ def step_1_pick_agent(catalog: dict[str, Any], io: PromptIO, requested: str | No
             print(f"  {green('->')} Selected {bold(found['title'])} ({found['slug']})")
             return found
         print(yellow("  Please enter a valid number or slug."))
+
+
+def step_1b_pick_language(io: PromptIO, requested_lang: str | None, *, dry_run: bool) -> str:
+    if requested_lang is not None:
+        resolved = normalize_language(requested_lang)
+        if resolved is None:
+            valid = ", ".join(code for code, _ in SUPPORTED_LANGUAGES)
+            print(red(f"\nUnsupported language: '{requested_lang}'. Supported values: {valid}"), file=sys.stderr)
+            raise SystemExit(2)
+        print(f"  {green('->')} Default language: {bold(resolved)} ({language_label(resolved)})")
+        return resolved
+
+    if io.non_interactive or dry_run:
+        print(f"  {green('->')} Default language: {bold('en-US')} (English (United States))")
+        return "en-US"
+
+    print(bold("\n  Pick your agent's default language:"))
+    for idx, (code, label) in enumerate(SUPPORTED_LANGUAGES, start=1):
+        default_tag = " [default]" if code == "en-US" else ""
+        print(f"    {bold(str(idx))}. {bold(code)} - {label}{default_tag}")
+    while True:
+        raw = io.ask("  Choose 1-4 or locale code", default="1")
+        if raw.isdigit():
+            num = int(raw)
+            if 1 <= num <= len(SUPPORTED_LANGUAGES):
+                code, label = SUPPORTED_LANGUAGES[num - 1]
+                print(f"  {green('->')} Default language: {bold(code)} ({label})")
+                return code
+        resolved = normalize_language(raw)
+        if resolved is not None:
+            print(f"  {green('->')} Default language: {bold(resolved)} ({language_label(resolved)})")
+            return resolved
+        print(yellow("  Please enter 1-4 or one of: en-US, es-ES, fr-FR, pt-PT."))
 
 
 def step_2_engine_check(
@@ -934,6 +1017,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("positional_agent", nargs="?", default=None, help="Agent slug or alias (e.g. tuik-linkedin-agent, linkedin)")
     parser.add_argument("--agent", "-a", dest="agent_flag", default=None, help="Agent slug or alias")
+    parser.add_argument("--lang", "-l", dest="lang", default=None, help="Default agent language: en-US (default), es-ES, fr-FR, or pt-PT")
     parser.add_argument("--channel", default=None, help="Channel for dual-channel agents: telegram, slack, or telegram,slack")
     parser.add_argument("--home", type=Path, default=None, help="Override $HOME for isolated sandbox installs/tests")
     parser.add_argument("--catalog-dir", type=Path, default=Path(__file__).resolve().parent.parent, help="Path to local catalog directory")
@@ -968,6 +1052,7 @@ def main(argv: list[str] | None = None) -> int:
             return 0
 
         agent = step_1_pick_agent(catalog, io, requested_agent)
+        chosen_lang = step_1b_pick_language(io, args.lang, dry_run=args.dry_run)
         hermes_bin = step_2_engine_check(agent, io, home_dir=home_dir, dry_run=args.dry_run)
 
         print(bold(f"\nStep 3 of 5: Setting up isolated profile '{agent['slug']}'"))
@@ -975,6 +1060,7 @@ def main(argv: list[str] | None = None) -> int:
             catalog_dir=catalog_dir,
             agent=agent,
             home_dir=home_dir,
+            lang=chosen_lang,
             dry_run=args.dry_run,
             write_files=write_files,
         )

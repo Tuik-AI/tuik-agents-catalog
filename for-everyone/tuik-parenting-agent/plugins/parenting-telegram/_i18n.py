@@ -10,6 +10,12 @@ BLW_WEB_URL = "https://blw.kareninatech.com/"
 MILKDROP_WEB_URL = "https://drop.kareninatech.com/"
 
 _SUPPORTED = {"en", "es", "pt-PT", "pt", "fr", "de", "it", "nl"}
+_CORE_LOCALE_MAP = {
+    "en": "en-US",
+    "es": "es-ES",
+    "fr": "fr-FR",
+    "pt-PT": "pt-PT",
+}
 
 
 def normalize_lang(raw: str | None) -> str:
@@ -25,12 +31,33 @@ def normalize_lang(raw: str | None) -> str:
     return prefix if prefix in _SUPPORTED else ""
 
 
+def default_env_lang() -> str:
+    """Read TUIK_AGENT_LANG (en-US, es-ES, fr-FR, pt-PT), returning internal key or ''."""
+    raw = store.get_env_var("TUIK_AGENT_LANG")
+    if not raw:
+        return ""
+    low = raw.strip().replace("_", "-").lower()
+    if low in {"pt", "pt-pt"}:
+        return "pt-PT"
+    return normalize_lang(raw)
+
+
 def resolve_lang(hint: str = "") -> str:
     saved = normalize_lang((store.load_family_state().get("parent") or {}).get("language"))
     if saved:
         return saved
+    env_lang = default_env_lang()
+    if env_lang and env_lang != "en":
+        return env_lang
     guessed = normalize_lang(hint)
-    return guessed or "en"
+    if guessed:
+        return guessed
+    return env_lang or "en"
+
+
+def locale_tag(lang: str = "") -> str:
+    resolved = normalize_lang(lang) or resolve_lang()
+    return _CORE_LOCALE_MAP.get(resolved, "en-US")
 
 
 def extract_telegram_lang(event: Any) -> str:
@@ -87,6 +114,35 @@ STRINGS: dict[str, dict[str, str]] = {
         "solids_title": "🥑 **BLW & First Foods Tracker**",
         "milk_title": "🍼 **MilkDrop Living Stash**",
         "rem_title": "⏰ **Your Parenting Reminders",
+        "deflection": (
+            "I'm Nina 💛 I'm just a mom here to talk with you about your kids and your day at home. "
+            "What's going on on your side right now?"
+        ),
+        "snag": (
+            "I'm having a slow moment right now 🤍 Can you send that one more time? "
+            "Everything you've shared about your family is still safe."
+        ),
+        "credits_out": (
+            "⚠️ **Your AI credits ran out**\n\n"
+            "Your OpenRouter balance needs a quick top-up before I can keep replying.\n"
+            "→ [Top up AI credits on OpenRouter](https://openrouter.ai/settings/credits)\n\n"
+            "Everything you've shared about your family, milk stash, and daily logs is completely safe here 💛 Text me again as soon as you're topped up."
+        ),
+        "reset_banner": (
+            "✨ **Started a fresh conversation!** 💛\n\n"
+            "Everything you've told me about your family and your logs is still safe right here. "
+            "How's home feeling today?"
+        ),
+        "stop_reply": "All paused here 🤍 Take your time and message me whenever you're ready.",
+        "new_failure": (
+            "⚠️ **I couldn't start a new conversation just now.**\n\n"
+            "Your family notes, milk stash, and logs are completely safe 🤍 Try `/new` again in a moment."
+        ),
+        "new_success_head": "✨ **Started a fresh conversation!** 💛",
+        "new_topic": "📝 **Topic:** {title}",
+        "new_success_body": "Everything you've shared about your family, milk stash, and logs is still safe right here. How's home feeling today?",
+        "heartbeat_short": "working in the background, please wait a moment",
+        "heartbeat_long": "elapsed, working in the background, please wait a few minutes",
     },
     "es": {
         "welcome": (
@@ -128,6 +184,35 @@ STRINGS: dict[str, dict[str, str]] = {
         "solids_title": "🥑 **Seguimiento BLW y Primeros Alimentos**",
         "milk_title": "🍼 **Tu Banco de Leche**",
         "rem_title": "⏰ **Tus Recordatorios",
+        "deflection": (
+            "Soy Nina 💛 Solo soy una madre aquí para charlar contigo sobre tus peques y vuestro día en casa. "
+            "¿Qué tal va todo por ahí ahora mismo?"
+        ),
+        "snag": (
+            "He tenido un pequeño tropiezo ahora mismo 🤍 ¿Me lo puedes enviar otra vez? "
+            "Todo lo que has compartido sobre tu familia sigue a salvo."
+        ),
+        "credits_out": (
+            "⚠️ **Se han acabado tus créditos de IA**\n\n"
+            "Tu saldo de OpenRouter necesita una recarga rápida para que pueda seguir respondiendo.\n"
+            "→ [Recargar créditos en OpenRouter](https://openrouter.ai/settings/credits)\n\n"
+            "Todo lo que has guardado sobre tu familia, tu banco de leche y tu diario sigue completamente a salvo 💛 Escríbeme en cuanto recargues."
+        ),
+        "reset_banner": (
+            "✨ **¡Empezamos una conversación nueva!** 💛\n\n"
+            "Todo lo que me has contado sobre tu familia y tus registros sigue a salvo aquí mismo. "
+            "¿Cómo va el día en casa hoy?"
+        ),
+        "stop_reply": "Todo pausado por aquí 🤍 Tómate tu tiempo y escríbeme cuando te venga bien.",
+        "new_failure": (
+            "⚠️ **No pude empezar una conversación nueva ahora mismo.**\n\n"
+            "Tus notas familiares, tu banco de leche y tu diario están totalmente a salvo 🤍 Prueba `/new` otra vez en un momento."
+        ),
+        "new_success_head": "✨ **¡Empezamos una conversación nueva!** 💛",
+        "new_topic": "📝 **Tema:** {title}",
+        "new_success_body": "Todo lo que has compartido sobre tu familia, tu banco de leche y tus registros sigue a salvo aquí mismo. ¿Cómo va el día en casa hoy?",
+        "heartbeat_short": "trabajando en ello, espera un momento",
+        "heartbeat_long": "en curso, dame un par de minutos más",
     },
     "pt-PT": {
         "welcome": (
@@ -169,6 +254,35 @@ STRINGS: dict[str, dict[str, str]] = {
         "solids_title": "🥑 **Acompanhamento BLW e Primeiros Alimentos**",
         "milk_title": "🍼 **Stock de Leite Extraído**",
         "rem_title": "⏰ **Os Teus Lembretes",
+        "deflection": (
+            "Sou a Nina 💛 Sou apenas uma mãe aqui para conversar contigo sobre os teus miúdos e o teu dia em casa. "
+            "Como é que estão as coisas por aí agora?"
+        ),
+        "snag": (
+            "Estou a ter um momento mais lento agora 🤍 Podes enviar essa mensagem outra vez? "
+            "Tudo o que partilhaste sobre a tua família continua guardado em segurança."
+        ),
+        "credits_out": (
+            "⚠️ **Os teus créditos de IA acabaram**\n\n"
+            "O teu saldo no OpenRouter precisa de um carregamento rápido para eu poder continuar a responder.\n"
+            "→ [Carregar créditos no OpenRouter](https://openrouter.ai/settings/credits)\n\n"
+            "Tudo o que guardaste sobre a tua família, o stock de leite e os registos continua completamente seguro 💛 Manda mensagem assim que recarregares."
+        ),
+        "reset_banner": (
+            "✨ **Começámos uma conversa nova!** 💛\n\n"
+            "Tudo o que me contaste sobre a tua família e os teus registos continua seguro aqui. "
+            "Como é que está o dia aí em casa?"
+        ),
+        "stop_reply": "Tudo em pausa por aqui 🤍 Leva o teu tempo e manda-me mensagem quando estiveres pronta.",
+        "new_failure": (
+            "⚠️ **Não consegui começar uma conversa nova agora mesmo.**\n\n"
+            "As notas da tua família, o stock de leite e os registos estão completamente seguros 🤍 Tenta `/new` outra vez num instante."
+        ),
+        "new_success_head": "✨ **Começámos uma conversa nova!** 💛",
+        "new_topic": "📝 **Tema:** {title}",
+        "new_success_body": "Tudo o que partilhaste sobre a tua família, o stock de leite e os registos continua seguro aqui. Como é que está o dia aí em casa?",
+        "heartbeat_short": "a preparar tudo em segundo plano, só mais um instante",
+        "heartbeat_long": "a decorrer, só mais um par de minutos",
     },
     "pt": {
         "welcome": (
@@ -251,6 +365,35 @@ STRINGS: dict[str, dict[str, str]] = {
         "solids_title": "🥑 **Suivi DME & Premiers Aliments**",
         "milk_title": "🍼 **Ton Stock de Lait**",
         "rem_title": "⏰ **Tes Rappels",
+        "deflection": (
+            "Je suis Nina 💛 Je suis juste une maman ici pour parler avec toi de tes enfants et de ta journée à la maison. "
+            "Comment ça se passe de ton côté en ce moment ?"
+        ),
+        "snag": (
+            "J'ai eu un petit ralentissement à l'instant 🤍 Tu peux me renvoyer ton message ? "
+            "Tout ce que tu as partagé sur ta famille reste bien à l'abri."
+        ),
+        "credits_out": (
+            "⚠️ **Tes crédits IA sont épuisés**\n\n"
+            "Ton solde OpenRouter a besoin d'une petite recharge pour que je puisse continuer à répondre.\n"
+            "→ [Recharger tes crédits sur OpenRouter](https://openrouter.ai/settings/credits)\n\n"
+            "Tout ce que tu as enregistré sur ta famille, ton stock de lait et ton journal reste en sécurité 💛 Écris-moi dès que c'est rechargé."
+        ),
+        "reset_banner": (
+            "✨ **Nouvelle conversation lancée !** 💛\n\n"
+            "Tout ce que tu m'as confié sur ta famille et tes notes reste intact ici. "
+            "Comment se passe la journée à la maison ?"
+        ),
+        "stop_reply": "C'est en pause ici 🤍 Prends ton temps et écris-moi quand tu veux.",
+        "new_failure": (
+            "⚠️ **Je n'ai pas pu lancer une nouvelle conversation à l'instant.**\n\n"
+            "Tes notes familiales, ton stock de lait et ton journal sont en sécurité 🤍 Réessaie `/new` dans un moment."
+        ),
+        "new_success_head": "✨ **Nouvelle conversation lancée !** 💛",
+        "new_topic": "📝 **Sujet :** {title}",
+        "new_success_body": "Tout ce que tu as partagé sur ta famille, ton stock de lait et ton journal reste bien en place ici. Comment se passe la journée à la maison ?",
+        "heartbeat_short": "en cours en arrière-plan, un petit instant",
+        "heartbeat_long": "écoulé, toujours en cours, encore un petit moment",
     },
     "de": {
         "welcome": (
@@ -354,8 +497,91 @@ STRINGS: dict[str, dict[str, str]] = {
 }
 
 
-def t(key: str, lang: str = "en") -> str:
-    bucket = STRINGS.get(lang) or STRINGS["en"]
+STATUS_STEPS_BY_LANG: dict[str, tuple[str, ...]] = {
+    "en": (
+        "💛 Reading carefully…",
+        "📝 Pulling together a practical plan…",
+        "✍️ Writing back to you…",
+    ),
+    "es": (
+        "💛 Leyendo con calma…",
+        "📝 Preparando ideas prácticas…",
+        "✍️ Escribiéndote la respuesta…",
+    ),
+    "fr": (
+        "💛 Je lis attentivement…",
+        "📝 Je prépare un plan simple et concret…",
+        "✍️ Je t'écris la réponse…",
+    ),
+    "pt-PT": (
+        "💛 A ler com atenção…",
+        "📝 A preparar um plano prático…",
+        "✍️ A escrever-te a resposta…",
+    ),
+}
+
+TOOL_LABELS_BY_LANG: dict[str, dict[str, str]] = {
+    "en": {
+        "parenting_family_profile": "💛 Checking your family notes…",
+        "parenting_daily_log": "📝 Checking your recent log…",
+        "parenting_milk_planner": "🍼 Checking milk storage windows…",
+        "parenting_blw_planner": "🥑 Checking solids readiness and safe prep…",
+        "web_search": "🔎 Looking up reliable parenting resources…",
+        "web_extract": "📄 Reading reference details…",
+        "vision_analyze": "👁 Looking closely at the photo…",
+        "cronjob_manage": "⏰ Updating your reminder…",
+        "cronjob": "⏰ Updating your reminder…",
+    },
+    "es": {
+        "parenting_family_profile": "💛 Revisando tus notas familiares…",
+        "parenting_daily_log": "📝 Revisando tu registro reciente…",
+        "parenting_milk_planner": "🍼 Revisando los plazos de tu leche…",
+        "parenting_blw_planner": "🥑 Revisando señales de BLW y cortes seguros…",
+        "web_search": "🔎 Buscando referencias fiables de crianza…",
+        "web_extract": "📄 Leyendo detalles de referencia…",
+        "vision_analyze": "👁 Mirando la foto con detalle…",
+        "cronjob_manage": "⏰ Actualizando tu recordatorio…",
+        "cronjob": "⏰ Actualizando tu recordatorio…",
+    },
+    "fr": {
+        "parenting_family_profile": "💛 Je vérifie les notes de ta famille…",
+        "parenting_daily_log": "📝 Je regarde ton journal récent…",
+        "parenting_milk_planner": "🍼 Je vérifie les délais de conservation du lait…",
+        "parenting_blw_planner": "🥑 Je vérifie la DME et les découpes sûres…",
+        "web_search": "🔎 Je cherche des repères fiables…",
+        "web_extract": "📄 Je consulte les détails…",
+        "vision_analyze": "👁 Je regarde la photo de près…",
+        "cronjob_manage": "⏰ Je mets à jour ton rappel…",
+        "cronjob": "⏰ Je mets à jour ton rappel…",
+    },
+    "pt-PT": {
+        "parenting_family_profile": "💛 A ver as notas da tua família…",
+        "parenting_daily_log": "📝 A ver o teu registo recente…",
+        "parenting_milk_planner": "🍼 A verificar os prazos do leite extraído…",
+        "parenting_blw_planner": "🥑 A verificar cortes seguros e introdução alimentar…",
+        "web_search": "🔎 A procurar referências de confiança…",
+        "web_extract": "📄 A ler os detalhes de referência…",
+        "vision_analyze": "👁 A olhar com atenção para a foto…",
+        "cronjob_manage": "⏰ A atualizar o teu lembrete…",
+        "cronjob": "⏰ A atualizar o teu lembrete…",
+    },
+}
+
+
+def status_steps(lang: str = "") -> tuple[str, ...]:
+    loc = normalize_lang(lang) or resolve_lang()
+    return STATUS_STEPS_BY_LANG.get(loc) or STATUS_STEPS_BY_LANG["en"]
+
+
+def tool_phase_label(tool_name: str, lang: str = "") -> str:
+    loc = normalize_lang(lang) or resolve_lang()
+    bucket = TOOL_LABELS_BY_LANG.get(loc) or TOOL_LABELS_BY_LANG["en"]
+    return bucket.get(tool_name) or TOOL_LABELS_BY_LANG["en"].get(tool_name, "")
+
+
+def t(key: str, lang: str = "") -> str:
+    loc = normalize_lang(lang) or resolve_lang()
+    bucket = STRINGS.get(loc) or STRINGS["en"]
     return bucket.get(key) or STRINGS["en"].get(key, "")
 
 

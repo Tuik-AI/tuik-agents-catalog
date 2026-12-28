@@ -13,6 +13,7 @@ logger = logging.getLogger(__name__)
 from li_buttons import build_inline_keyboard_rows, to_ptb_markup
 from li_config import LINKEDIN_PROFILE
 from li_crons import format_reminders_message, mutate_user_reminder
+import li_i18n
 from li_send import send_plain
 from li_sessions import is_allowed_telegram_user, session_has_live_entry, session_key_for
 from li_status import clear_slow_status, start_slow_status
@@ -116,7 +117,7 @@ async def _refresh_reminder_message(adapter: Any, query: Any, chat_id: str) -> N
 async def _handle_reminder_callback(adapter: Any, query: Any, chat_id: str, data: str) -> None:
     parts = data.split(":", 3)
     if len(parts) != 4:
-        await query.answer("That reminder button is no longer valid.", show_alert=True)
+        await query.answer(li_i18n.t("cb_reminder_invalid"), show_alert=True)
         return
     operation = {"p": "pause", "r": "resume", "d": "remove"}.get(parts[2], "")
     ok, note = mutate_user_reminder(operation, parts[3])
@@ -220,9 +221,9 @@ async def _dispatch_prompt(
 
     async def _ack() -> None:
         if delivered:
-            await query.answer("Got it, working on it…")
+            await query.answer(li_i18n.t("cb_working"))
         else:
-            await query.answer("Couldn't send that. Please tap again or type your choice.")
+            await query.answer(li_i18n.t("cb_send_failed"))
 
     async def _clear_markup() -> None:
         if not delivered:
@@ -240,7 +241,7 @@ async def _dispatch_prompt(
         await send_plain(
             adapter,
             chat_id,
-            "I couldn't start that action. Send a quick message first so this chat is active, then tap the button again.",
+            li_i18n.t("cb_start_failed"),
         )
 
 
@@ -260,7 +261,7 @@ async def handle_li_callback(
         return
     adapter = adapter or rt.LATEST_ADAPTER
     if adapter is None:
-        await query.answer("This action is unavailable right now.", show_alert=True)
+        await query.answer(li_i18n.t("cb_unavailable"), show_alert=True)
         return
 
     message = getattr(query, "message", None)
@@ -268,7 +269,7 @@ async def handle_li_callback(
     user_id = str(getattr(getattr(query, "from_user", None), "id", "") or "")
 
     if not await _is_authorized(adapter, query, user_id, chat_id):
-        await query.answer("Not authorized.", show_alert=False)
+        await query.answer(li_i18n.t("cb_not_authorized"), show_alert=False)
         return
 
     if data == "li:tts":
@@ -280,4 +281,4 @@ async def handle_li_callback(
     if data in PROMPT_MAP:
         await _dispatch_prompt(adapter, query, data, chat_id, message, gateway, ctx or rt.CTX, user_id)
         return
-    await query.answer("That button is out of date.", show_alert=False)
+    await query.answer(li_i18n.t("cb_out_of_date"), show_alert=False)

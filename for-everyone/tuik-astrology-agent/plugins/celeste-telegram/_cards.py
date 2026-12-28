@@ -1,4 +1,4 @@
-"""Curated Telegram cards, 12-sign keyboard, briefings manager, and Decision API contextual buttons."""
+"""Curated 4-language Telegram cards, 12-sign keyboard, briefings manager, and Decision API buttons."""
 
 from __future__ import annotations
 
@@ -6,11 +6,11 @@ import json
 from typing import Any
 
 from . import _constants  # noqa: F401
+from . import _i18n as i18n
 from . import _leak_audit
 from . import decision_api
 from ._constants import (
     PROFILE_DIR,
-    SIGN_CALLBACK_NAMES,
     SUPPRESSED_MODE_FOR_PROMPT,
 )
 
@@ -28,108 +28,75 @@ def _load_owner_and_profiles() -> tuple[dict[str, Any] | None, list[dict[str, An
         return None, []
 
 
-def format_welcome_card() -> tuple[str, list[list[dict[str, str]]]]:
+def format_welcome_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]]]:
+    loc = i18n.resolve_lang(lang)
     owner, profs = _load_owner_and_profiles()
     if owner:
         name = owner.get("name") or "friend"
         sign_txt = f" ({owner['sun_sign_hint']})" if owner.get("sun_sign_hint") else ""
         city_txt = f" · 📍 {owner['current_city']}" if owner.get("current_city") else ""
-        extra = f"\n\n👥 You have **{len(profs)} profiles** saved in your directory." if len(profs) > 1 else ""
-        text = (
-            f"✨ **Hi {name}{sign_txt}!** 🌙{city_txt}\n\n"
-            "So good to see you here! 😊\n\n"
-            "I'm **Celeste**, your personal astrology guide on Telegram.\n\n"
-            "I can read your birth chart, check today's sky, build your yearly forecast, or explore any of the 12 zodiac signs and charts for people you care about. Write to me in any language you like."
-            f"{extra}\n\n"
-            "What would you like to explore right now? ✨"
-        )
+        extra = i18n.t("welcome_extra_profiles", loc).format(count=len(profs)) if len(profs) > 1 else ""
+        text = i18n.t("welcome_return_head", loc).format(name=name, sign_txt=sign_txt, city_txt=city_txt, extra=extra)
         rows = [
-            [{"text": "🗺️ My chart", "callback_data": "cel:chart"}, {"text": "☀️ Today's sky", "callback_data": "cel:today"}],
-            [{"text": "📅 Yearly forecast", "callback_data": "cel:year"}, {"text": "♈ All 12 signs", "callback_data": "cel:signs"}],
-            [{"text": "🌙 Moon cycles", "callback_data": "cel:moon"}, {"text": "👥 Profiles", "callback_data": "cel:profiles"}],
+            [{"text": i18n.t("btn_chart", loc), "callback_data": "cel:chart"}, {"text": i18n.t("btn_today", loc), "callback_data": "cel:today"}],
+            [{"text": i18n.t("btn_year", loc), "callback_data": "cel:year"}, {"text": i18n.t("btn_signs", loc), "callback_data": "cel:signs"}],
+            [{"text": i18n.t("btn_moon", loc), "callback_data": "cel:moon"}, {"text": i18n.t("btn_profiles", loc), "callback_data": "cel:profiles"}],
         ]
         return text, rows
 
-    text = (
-        "✨ **Hi! I'm Celeste.** 🌙\n\n"
-        "I'm your personal astrology guide and 12-sign companion on Telegram. Just write in whichever language feels most natural to you. 💛\n\n"
-        "Here is what we can explore together:\n\n"
-        "♈ Fresh readings for any of the **12 zodiac signs**\n"
-        "🗺️ Exact **birth charts** with watercolor chart wheels (for you or anyone else)\n"
-        "📅 **Yearly forecasts** with your Solar Return, eclipses, and Mercury retrogrades\n"
-        "💫 **Synastry** compatibility and **Moon phases**\n"
-        "🔔 **Scheduled sky briefings** delivered automatically in Telegram\n"
-        "🎨 Custom **storybook astrological illustrations** on a pure white background\n\n"
-        "Would you like to set up your profile in 1 minute or dive straight into today's sky? ✨"
-    )
+    text = i18n.t("welcome_fresh", loc)
     rows = [
-        [{"text": "✨ Set up my profile", "callback_data": "cel:onboard"}, {"text": "♈ All 12 signs", "callback_data": "cel:signs"}],
-        [{"text": "☀️ Today's sky", "callback_data": "cel:today"}, {"text": "📰 Astrology news", "callback_data": "cel:news"}],
+        [{"text": i18n.t("btn_onboard", loc), "callback_data": "cel:onboard"}, {"text": i18n.t("btn_signs", loc), "callback_data": "cel:signs"}],
+        [{"text": i18n.t("btn_today", loc), "callback_data": "cel:today"}, {"text": i18n.t("btn_news", loc), "callback_data": "cel:news"}],
     ]
     return text, rows
 
 
-def format_help_card() -> tuple[str, list[list[dict[str, str]]]]:
-    text = (
-        "✨ **How I can help** 🌙\n\n"
-        "♈ **All 12 signs**\n"
-        "Use `/signs` or ask about any sign (daily, weekly, monthly, or yearly).\n\n"
-        "🗺️ **Charts and profiles**\n"
-        "Use `/chart` for a full birth chart with an illustrated wheel and `/profiles` to manage multiple people.\n\n"
-        "☀️ **Today's sky and yearly forecast**\n"
-        "Use `/today` for live transits and `/year` for your Solar Return and year-ahead forecast.\n\n"
-        "💫 **Moon and compatibility**\n"
-        "Use `/moon` for Moon phases and eclipses, and `/synastry` to compare two charts.\n\n"
-        "🎨 **News, art, and briefings**\n"
-        "Use `/news` for fresh astrology updates, `/art` for white-background illustrations, `/reminders` for scheduled briefings, and `/credits` or `/keys` for account settings."
-    )
+def format_help_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]]]:
+    loc = i18n.resolve_lang(lang)
+    text = i18n.t("help", loc)
     rows = [
-        [{"text": "♈ All 12 signs", "callback_data": "cel:signs"}, {"text": "🗺️ Birth chart", "callback_data": "cel:chart"}],
-        [{"text": "🔔 Scheduled briefings", "callback_data": "cel:reminders"}, {"text": "🎨 Illustration", "callback_data": "cel:art"}],
+        [{"text": i18n.t("btn_signs", loc), "callback_data": "cel:signs"}, {"text": i18n.t("btn_chart", loc), "callback_data": "cel:chart"}],
+        [{"text": i18n.t("btn_reminders", loc), "callback_data": "cel:reminders"}, {"text": i18n.t("btn_art", loc), "callback_data": "cel:art"}],
     ]
     return text, rows
 
 
-def format_signs_picker_card() -> tuple[str, list[list[dict[str, str]]]]:
-    text = (
-        "♈ **Pick any of the 12 signs** ✨\n\n"
-        "Tap a sign below for today's fresh forecast.\n\n"
-        '💡 You can also write something like *"monthly forecast for Scorpio"* or *"how is this week looking for Gemini"* in any language.'
-    )
+def format_signs_picker_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]]]:
+    loc = i18n.resolve_lang(lang)
+    text = i18n.t("signs_picker", loc)
+    signs = i18n.sign_labels(loc)
     rows: list[list[dict[str, str]]] = []
-    for i in range(0, len(SIGN_CALLBACK_NAMES), 2):
+    for i in range(0, len(signs), 2):
         row = []
-        for slug, glyph, en_name in SIGN_CALLBACK_NAMES[i : i + 2]:
-            row.append({"text": f"{glyph} {en_name}", "callback_data": f"cel:sign:{slug}"})
+        for slug, glyph, sign_name in signs[i : i + 2]:
+            row.append({"text": f"{glyph} {sign_name}", "callback_data": f"cel:sign:{slug}"})
         rows.append(row)
     return text, rows
 
 
-def format_profiles_card() -> tuple[str, list[list[dict[str, str]]]]:
+def format_profiles_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]]]:
+    loc = i18n.resolve_lang(lang)
     _owner, profs = _load_owner_and_profiles()
     if not profs:
-        text = (
-            "👥 **Saved profiles directory** ✨\n\n"
-            "You do not have any saved profiles yet.\n\n"
-            "You can set up your main profile or save charts for family, friends, a partner, or clients. 💛"
-        )
+        text = i18n.t("profiles_empty", loc)
         rows = [
-            [{"text": "✨ Set up my profile", "callback_data": "cel:onboard"}, {"text": "➕ Add a person", "callback_data": "cel:add_person"}],
+            [{"text": i18n.t("btn_onboard", loc), "callback_data": "cel:onboard"}, {"text": i18n.t("btn_add_person", loc), "callback_data": "cel:add_person"}],
         ]
         return text, rows
 
-    lines = ["👥 **Saved profiles directory** ✨\n"]
+    lines = [i18n.t("profiles_title", loc)]
     for p in profs[:15]:
-        badge = "⭐ Primary" if p.get("is_owner") else f"🌿 {str(p.get('relation') or 'other').capitalize()}"
-        sign_bit = p.get("sun_sign_hint") or "sign pending"
-        bdate = p.get("birth_date") or "no birth date"
+        badge = i18n.t("primary_badge", loc) if p.get("is_owner") else f"🌿 {str(p.get('relation') or 'other').capitalize()}"
+        sign_bit = p.get("sun_sign_hint") or "-"
+        bdate = p.get("birth_date") or "-"
         city = p.get("current_city") or p.get("birth_city") or ""
         city_part = f" · 📍 {city}" if city else ""
         lines.append(f"• **{p['name']}** ({badge})\n  {sign_bit} · {bdate}{city_part}\n")
-    lines.append("Ask for a chart, transits, yearly forecast, or synastry for anyone on this list. 💫")
+    lines.append(i18n.t("profiles_footer", loc))
     rows = [
-        [{"text": "➕ Add a person", "callback_data": "cel:add_person"}, {"text": "💫 Run synastry", "callback_data": "cel:synastry"}],
-        [{"text": "🗺️ My chart", "callback_data": "cel:chart"}, {"text": "📅 Yearly forecast", "callback_data": "cel:year"}],
+        [{"text": i18n.t("btn_add_person", loc), "callback_data": "cel:add_person"}, {"text": i18n.t("btn_synastry", loc), "callback_data": "cel:synastry"}],
+        [{"text": i18n.t("btn_chart", loc), "callback_data": "cel:chart"}, {"text": i18n.t("btn_year", loc), "callback_data": "cel:year"}],
     ]
     return "\n".join(lines), rows
 
@@ -145,14 +112,15 @@ def _read_jobs() -> list[dict[str, Any]]:
         return []
 
 
-def mutate_user_reminder(op: str, job_id: str) -> tuple[bool, str]:
+def mutate_user_reminder(op: str, job_id: str, lang: str = "") -> tuple[bool, str]:
+    loc = i18n.resolve_lang(lang)
     if not CRON_JOBS_FILE.is_file():
-        return False, "No scheduled briefings found."
+        return False, i18n.t("rem_none_found", loc)
     try:
         data = json.loads(CRON_JOBS_FILE.read_text(encoding="utf-8"))
         jobs = data.get("jobs", []) if isinstance(data, dict) else []
     except Exception:
-        return False, "Could not read your scheduled briefings."
+        return False, i18n.t("rem_read_err", loc)
 
     changed = False
     new_jobs: list[dict[str, Any]] = []
@@ -170,62 +138,55 @@ def mutate_user_reminder(op: str, job_id: str) -> tuple[bool, str]:
         new_jobs.append(job)
 
     if not changed:
-        return False, "Briefing not found."
+        return False, i18n.t("rem_not_found", loc)
     try:
         data["jobs"] = new_jobs
         CRON_JOBS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
     except OSError:
-        return False, "Could not save changes right now."
-    labels = {"pause": "Briefing paused.", "resume": "Briefing resumed.", "remove": "Briefing deleted."}
-    return True, labels.get(op, "Updated.")
+        return False, i18n.t("rem_save_err", loc)
+    key_map = {"pause": "rem_paused", "resume": "rem_resumed", "remove": "rem_deleted"}
+    return True, i18n.t(key_map.get(op, "cb_done"), loc)
 
 
-def format_reminders_card() -> tuple[str, list[list[dict[str, str]]]]:
+def format_reminders_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]]]:
+    loc = i18n.resolve_lang(lang)
     jobs = _read_jobs()
     if not jobs:
-        text = (
-            "🔔 **Your scheduled briefings** ✨\n\n"
-            "You do not have any scheduled briefings set up yet.\n\n"
-            "You can turn on:\n\n"
-            "🌍 **General Sky Briefing**\n"
-            "All 12 signs, Moon phases, and fresh astrology news.\n\n"
-            "☀️ **Personal Briefing**\n"
-            "Tailored to your sign and transits, in your local timezone.\n\n"
-            "✨ **Both**\n"
-            "Full view of the collective sky plus your personal chart."
-        )
+        text = i18n.t("reminders_empty", loc)
         rows = [
-            [{"text": "✨ Turn on both", "callback_data": "cel:rem_both"}],
-            [{"text": "🌍 General sky only", "callback_data": "cel:rem_general"}, {"text": "☀️ Personal only", "callback_data": "cel:rem_personal"}],
+            [{"text": i18n.t("btn_rem_both", loc), "callback_data": "cel:rem_both"}],
+            [{"text": i18n.t("btn_rem_general", loc), "callback_data": "cel:rem_general"}, {"text": i18n.t("btn_rem_personal", loc), "callback_data": "cel:rem_personal"}],
         ]
         return text, rows
 
-    lines = ["🔔 **Your scheduled briefings**\n"]
+    lines = [i18n.t("reminders_title", loc)]
     rows: list[list[dict[str, str]]] = []
     for j in jobs[:8]:
         jid = str(j.get("id") or "")
         name = str(j.get("name") or "Sky briefing")
         sched = str(j.get("schedule_display") or j.get("schedule") or "")
         active = j.get("enabled", True) is not False
-        state_icon = "✅ Active" if active else "⏸️ Paused"
+        state_icon = i18n.t("active_badge", loc) if active else i18n.t("paused_badge", loc)
         lines.append(f"- **{name}** ({state_icon}){' · ' + sched if sched else ''}")
         if jid:
             toggle_btn = (
-                {"text": f"⏸️ Pause {name[:14]}", "callback_data": f"rem_pause:{jid}"}
+                {"text": f"{i18n.t('btn_pause', loc)} {name[:12]}", "callback_data": f"rem_pause:{jid}"}
                 if active
-                else {"text": f"▶️ Resume {name[:14]}", "callback_data": f"rem_resume:{jid}"}
+                else {"text": f"{i18n.t('btn_resume', loc)} {name[:12]}", "callback_data": f"rem_resume:{jid}"}
             )
-            rows.append([toggle_btn, {"text": "🗑️ Delete", "callback_data": f"rem_del:{jid}"}])
-    rows.append([{"text": "➕ New general briefing", "callback_data": "cel:rem_general"}, {"text": "➕ New personal briefing", "callback_data": "cel:rem_personal"}])
+            rows.append([toggle_btn, {"text": i18n.t("btn_delete", loc), "callback_data": f"rem_del:{jid}"}])
+    rows.append([{"text": i18n.t("btn_new_general", loc), "callback_data": "cel:rem_general"}, {"text": i18n.t("btn_new_personal", loc), "callback_data": "cel:rem_personal"}])
     return "\n".join(lines), rows
 
 
-def curated_rows_for(reply_text: str, user_message: str = "") -> list[list[dict[str, str]]] | None:
+def curated_rows_for(reply_text: str, user_message: str = "", lang: str = "") -> list[list[dict[str, str]]] | None:
     """Select clean contextual inline buttons via OpenRouter Decision API (~130ms, concurrent)."""
+    loc = i18n.resolve_lang(lang)
     text = (reply_text or "").strip()
     if not text or len(text) < 25:
         return None
-    if any(m in text.lower() for m in ("ai credits", "small snag", "started a fresh conversation")):
+    low = text.lower()
+    if any(m in low for m in ("openrouter.ai/settings/credits", "started a fresh conversation", "nova conversa", "conversación nueva", "nouvelle conversation")):
         return None
 
     api_key = _leak_audit.resolve_openrouter_key()
@@ -263,28 +224,28 @@ def curated_rows_for(reply_text: str, user_message: str = "") -> list[list[dict[
 
     presets: dict[str, list[list[dict[str, str]]]] = {
         "birth_time_offer": [
-            [{"text": "🤷 I do not know my birth time", "callback_data": "cel:no_birth_time"}],
+            [{"text": i18n.t("btn_no_birth_time", loc), "callback_data": "cel:no_birth_time"}],
         ],
         "residence_offer": [
-            [{"text": "📍 Same city", "callback_data": "cel:same_city"}],
+            [{"text": i18n.t("btn_same_city", loc), "callback_data": "cel:same_city"}],
         ],
         "style_offer": [
-            [{"text": "⚡ Practical and direct", "callback_data": "cel:style_practical"}, {"text": "🌙 Deep and reflective", "callback_data": "cel:style_deep"}],
+            [{"text": i18n.t("btn_style_practical", loc), "callback_data": "cel:style_practical"}, {"text": i18n.t("btn_style_deep", loc), "callback_data": "cel:style_deep"}],
         ],
         "reminders_offer": [
-            [{"text": "✨ Both (General + Personal)", "callback_data": "cel:rem_both"}],
-            [{"text": "🌍 General only", "callback_data": "cel:rem_general"}, {"text": "☀️ Personal only", "callback_data": "cel:rem_personal"}],
-            [{"text": "Not right now", "callback_data": "cel:rem_none"}],
+            [{"text": i18n.t("btn_rem_both", loc), "callback_data": "cel:rem_both"}],
+            [{"text": i18n.t("btn_rem_general", loc), "callback_data": "cel:rem_general"}, {"text": i18n.t("btn_rem_personal", loc), "callback_data": "cel:rem_personal"}],
+            [{"text": i18n.t("btn_rem_none", loc), "callback_data": "cel:rem_none"}],
         ],
         "after_natal": [
-            [{"text": "☀️ Today's transits", "callback_data": "cel:today"}, {"text": "📅 Yearly forecast", "callback_data": "cel:year"}],
-            [{"text": "🎨 Chart portrait", "callback_data": "cel:art"}, {"text": "💫 Synastry", "callback_data": "cel:synastry"}],
+            [{"text": i18n.t("btn_today_transits", loc), "callback_data": "cel:today"}, {"text": i18n.t("btn_year", loc), "callback_data": "cel:year"}],
+            [{"text": i18n.t("btn_chart_portrait", loc), "callback_data": "cel:art"}, {"text": i18n.t("btn_synastry", loc), "callback_data": "cel:synastry"}],
         ],
         "after_year": [
-            [{"text": "🎨 Yearly cover art", "callback_data": "cel:art_year"}, {"text": "🌙 Moon cycles", "callback_data": "cel:moon"}],
+            [{"text": i18n.t("btn_year_cover", loc), "callback_data": "cel:art_year"}, {"text": i18n.t("btn_moon", loc), "callback_data": "cel:moon"}],
         ],
         "after_sign": [
-            [{"text": "♈ Pick another sign", "callback_data": "cel:signs"}, {"text": "🗺️ My chart", "callback_data": "cel:chart"}],
+            [{"text": i18n.t("btn_other_sign", loc), "callback_data": "cel:signs"}, {"text": i18n.t("btn_chart", loc), "callback_data": "cel:chart"}],
         ],
     }
     return presets.get(mode)

@@ -16,10 +16,13 @@ from __future__ import annotations
 
 import contextlib
 import html
+import importlib
+import importlib.util
 import json
 import logging
 import os
 import re
+import sys
 import tempfile
 import time
 import urllib.error
@@ -30,6 +33,27 @@ from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger(__name__)
+
+
+def _load_i18n() -> Any:
+    if __package__:
+        with contextlib.suppress(Exception):
+            return importlib.import_module("._i18n", package=__package__)
+    profile_tag = re.sub(r"[^a-z0-9_-]", "", Path(__file__).resolve().parents[2].name.lower())[:24] or "agent"
+    mod_name = f"tuik_ops_{profile_tag}_i18n"
+    existing = sys.modules.get(mod_name)
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location(mod_name, Path(__file__).with_name("_i18n.py"))
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Could not load _i18n")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_i18n = _load_i18n()
 
 PENDING_KEY_TTL_S = 300.0
 MIN_KEY_LEN = 12
@@ -100,15 +124,20 @@ PROVIDER_BY_ALIAS: dict[str, KeyProviderSpec] = {
     alias: p for p in KEY_PROVIDERS for alias in (p.key, p.env_var.lower(), *p.aliases)
 }
 
-REMOVE_REFUSAL_TEXT = (
-    "You can add or update API keys here anytime, but removing keys isn't supported from chat. "
-    "To switch accounts, just paste a new key to replace the current one."
-)
+REMOVE_REFUSAL_TEXT = _i18n.t("keys_remove_refusal", lang="en-US")
+
+
+def remove_refusal_text(lang: str | None = None) -> str:
+    return _i18n.t("keys_remove_refusal", lang=lang)
+
 
 _REMOVE_WORD_RE = re.compile(
     r"(?i)\b(?:remove|delete|del|rm|clear|unset|erase|wipe|drop|revoke)\b"
 )
-_CANCEL_WORDS = frozenset({"cancel", "nevermind", "never mind", "stop", "skip", "abort", "exit"})
+_CANCEL_WORDS = frozenset({
+    "cancel", "nevermind", "never mind", "stop", "skip", "abort", "exit",
+    "cancelar", "annuler", "parar", "salir", "sair",
+})
 _URL_RE = re.compile(r"https?://[^\s<>)\]]+", re.IGNORECASE)
 
 # Unambiguous provider prefixes that safely identify a pasted key without a slash command.
@@ -362,7 +391,7 @@ def _https_probe(
         return None, type(exc).__name__
 
 
-def validate_provider_key(provider_key: str, raw_value: str) -> tuple[str, str]:
+def validate_provider_key(provider_key: str, raw_value: str, *, lang: str | None = None) -> tuple[str, str]:
     """Validate a candidate key over HTTPS before saving.
 
     Returns ``(status, detail)`` where status is:
@@ -372,7 +401,7 @@ def validate_provider_key(provider_key: str, raw_value: str) -> tuple[str, str]:
     """
     val = normalize_key_value(provider_key, raw_value)
     if not is_valid_key_shape(val):
-        return "invalid", "That doesn't look like a valid API key (keys cannot contain spaces or be shorter than 12 characters)."
+        return "invalid", _i18n.t("val_bad_shape", lang=lang)
 
     if provider_key == "openrouter":
         code, _ = _https_probe(
@@ -382,7 +411,7 @@ def validate_provider_key(provider_key: str, raw_value: str) -> tuple[str, str]:
         if code == 200:
             return "valid", ""
         if code in (401, 403):
-            return "invalid", "OpenRouter rejected that key as invalid or revoked."
+            return "invalid", _i18n.t("val_openrouter_rejected", lang=lang)
         return "unverified", ""
 
     if provider_key == "zernio":
@@ -393,7 +422,7 @@ def validate_provider_key(provider_key: str, raw_value: str) -> tuple[str, str]:
         if code == 200:
             return "valid", ""
         if code in (401, 403):
-            return "invalid", "Zernio rejected that API key as invalid or expired."
+            return "invalid", _i18n.t("val_zernio_rejected", lang=lang)
         return "unverified", ""
 
     if provider_key == "composio":
@@ -421,7 +450,7 @@ def validate_provider_key(provider_key: str, raw_value: str) -> tuple[str, str]:
             if code == 200:
                 return "valid", ""
             if code in (401, 403):
-                return "invalid", "Composio rejected that Connect key as invalid or expired."
+                return "invalid", _i18n.t("val_composio_connect_rejected", lang=lang)
             return "unverified", ""
 
         code_v3, _ = _https_probe(
@@ -445,7 +474,7 @@ def validate_provider_key(provider_key: str, raw_value: str) -> tuple[str, str]:
             if code_mcp == 200:
                 return "valid", ""
             if code_mcp in (401, 403):
-                return "invalid", "Composio rejected that API key as invalid or expired."
+                return "invalid", _i18n.t("val_composio_rejected", lang=lang)
             return "unverified", ""
         return "unverified", ""
 
@@ -459,7 +488,7 @@ def validate_provider_key(provider_key: str, raw_value: str) -> tuple[str, str]:
         if code in (200, 400, 404, 422):
             return "valid", ""
         if code in (401, 403):
-            return "invalid", "treg.to rejected that token as invalid or expired."
+            return "invalid", _i18n.t("val_treg_rejected", lang=lang)
         return "unverified", ""
 
     if provider_key == "context_dev":
@@ -476,10 +505,10 @@ def validate_provider_key(provider_key: str, raw_value: str) -> tuple[str, str]:
         if code in (200, 400, 422):
             return "valid", ""
         if code in (401, 403):
-            return "invalid", "Context.dev rejected that API key as invalid or expired."
+            return "invalid", _i18n.t("val_context_rejected", lang=lang)
         return "unverified", ""
 
-    return "invalid", "Unsupported provider."
+    return "invalid", _i18n.t("val_unsupported", lang=lang)
 
 
 # ── Atomic .env Upsert (Add / Update ONLY — Never Removes) ────────────────────────────────────
@@ -588,25 +617,28 @@ def render_keys_card(
     read_env_fn: Any,
     *,
     fmt: str = "telegram",
+    lang: str | None = None,
 ) -> str:
+    resolved = _i18n.normalize_lang(lang) if lang else _i18n.get_agent_lang(profile_home)
     providers = visible_providers_for_profile(profile_home, read_env_fn)
     lines: list[str] = [
-        _bold(f"🔑 API Keys & Integrations: {agent_name}", fmt),
+        _bold(_i18n.t("keys_card_title", lang=resolved, name=agent_name), fmt),
         "",
     ]
     for spec in providers:
         val = read_env_fn(spec.env_var)
         if val:
-            status = f"🟢 Connected ({_esc(mask_key(val), fmt)})"
+            status = _i18n.t("keys_status_connected", lang=resolved, masked=_esc(mask_key(val), fmt))
         else:
-            status = "⚪ Not set"
-        lines.append(f"{spec.emoji} {_bold(spec.label, fmt)} — {status}")
-        lines.append(f"   {_esc(spec.desc, fmt)}")
+            status = _i18n.t("keys_status_not_set", lang=resolved)
+        desc = _i18n.t(f"desc_{spec.key}", lang=resolved) or spec.desc
+        lines.append(f"{spec.emoji} {_bold(spec.label, fmt)}: {status}")
+        lines.append(f"   {_esc(desc, fmt)}")
 
     lines.extend([
         "",
-        _esc("Tap a button below to add or update any key, or paste a key directly in chat.", fmt),
-        _esc("Keys can be added or replaced anytime (removing keys isn't supported from chat).", fmt),
+        _esc(_i18n.t("keys_card_footer_1", lang=resolved), fmt),
+        _esc(_i18n.t("keys_card_footer_2", lang=resolved), fmt),
     ])
     return "\n".join(lines)
 
@@ -615,16 +647,19 @@ def build_keys_telegram_markup(
     profile_home: Path,
     read_env_fn: Any,
     cb_prefix: str,
+    *,
+    lang: str | None = None,
 ) -> Any:
     try:
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     except Exception:
         return None
+    resolved = _i18n.normalize_lang(lang) if lang else _i18n.get_agent_lang(profile_home)
     providers = visible_providers_for_profile(profile_home, read_env_fn)
     rows: list[list[Any]] = []
     for spec in providers:
         has_key = bool(read_env_fn(spec.env_var))
-        verb = "Update" if has_key else "Add"
+        verb = _i18n.t("keys_verb_update" if has_key else "keys_verb_add", lang=resolved)
         row = [
             InlineKeyboardButton(
                 f"{spec.emoji} {verb} {spec.label}",
@@ -632,31 +667,30 @@ def build_keys_telegram_markup(
             )
         ]
         if not has_key:
-            row.append(InlineKeyboardButton("Get Key ↗", url=spec.url))
+            row.append(InlineKeyboardButton(_i18n.t("keys_btn_get", lang=resolved), url=spec.url))
         rows.append(row)
     return InlineKeyboardMarkup(rows) if rows else None
 
 
-def build_keys_prompt_telegram_markup(provider_key: str, cb_prefix: str) -> Any:
+def build_keys_prompt_telegram_markup(provider_key: str, cb_prefix: str, *, lang: str | None = None) -> Any:
     try:
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     except Exception:
         return None
     spec = PROVIDER_BY_KEY[provider_key]
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton(f"{spec.emoji} Get {spec.label} Key ↗", url=spec.url)],
-        [InlineKeyboardButton("✖️ Cancel", callback_data=f"{cb_prefix}key:cancel")],
+        [InlineKeyboardButton(f"{spec.emoji} {_i18n.t('keys_btn_get_label', lang=lang, label=spec.label)}", url=spec.url)],
+        [InlineKeyboardButton(_i18n.t("keys_btn_cancel", lang=lang), callback_data=f"{cb_prefix}key:cancel")],
     ])
 
 
-def render_prompt_message(provider_key: str, *, has_existing: bool, fmt: str = "telegram") -> str:
+def render_prompt_message(provider_key: str, *, has_existing: bool, fmt: str = "telegram", lang: str | None = None) -> str:
     spec = PROVIDER_BY_KEY[provider_key]
-    verb = "update" if has_existing else "add"
-    return (
-        f"{spec.emoji} {_bold(f'{verb.title()} {spec.label} Key', fmt)}\n\n"
-        f"Paste your {_bold(spec.label, fmt)} API key as your next message.\n"
-        "I'll verify it right away, save it securely, and never share it with the AI model."
-    )
+    title_key = "keys_prompt_title_update" if has_existing else "keys_prompt_title_add"
+    title = _i18n.t(title_key, lang=lang, label=spec.label)
+    body1 = _i18n.t("keys_prompt_body_1", lang=lang, label_bold=_bold(spec.label, fmt))
+    body2 = _i18n.t("keys_prompt_body_2", lang=lang)
+    return f"{spec.emoji} {_bold(title, fmt)}\n\n{body1}\n{body2}"
 
 
 def render_save_confirmation(
@@ -665,19 +699,22 @@ def render_save_confirmation(
     validation_status: str,
     deleted_user_msg: bool,
     fmt: str = "telegram",
+    lang: str | None = None,
 ) -> str:
     label = str(saved["label"])
-    action = str(saved["action"])
-    masked = str(saved["masked"])
+    raw_action = str(saved["action"])
+    action = _i18n.t("keys_action_updated" if raw_action == "updated" else "keys_action_added", lang=lang)
+    masked = _esc(str(saved["masked"]), fmt)
+    label_bold = _bold(label, fmt)
     if validation_status == "valid":
-        head = f"✅ {_bold(label, fmt)} key {action} and verified ({_esc(masked, fmt)})."
-        tail = "It's active right away."
+        head = _i18n.t("keys_saved_valid_head", lang=lang, label_bold=label_bold, action=action, masked=masked)
+        tail = _i18n.t("keys_saved_valid_tail", lang=lang)
     else:
-        head = f"✅ {_bold(label, fmt)} key {action} ({_esc(masked, fmt)})."
-        tail = "The provider was briefly unreachable to verify live, so let me know if you hit an auth error."
+        head = _i18n.t("keys_saved_unverified_head", lang=lang, label_bold=label_bold, action=action, masked=masked)
+        tail = _i18n.t("keys_saved_unverified_tail", lang=lang)
     lines = [head, tail]
     if not deleted_user_msg:
-        lines.append("Tip: delete your previous message above to keep the key out of chat history.")
+        lines.append(_i18n.t("keys_saved_delete_tip", lang=lang))
     return "\n".join(lines)
 
 
@@ -686,7 +723,10 @@ def build_keys_slack_blocks(
     profile_home: Path,
     read_env_fn: Any,
     cb_prefix: str,
+    *,
+    lang: str | None = None,
 ) -> list[dict[str, Any]]:
+    resolved = _i18n.normalize_lang(lang) if lang else _i18n.get_agent_lang(profile_home)
     providers = visible_providers_for_profile(profile_home, read_env_fn)
     blocks: list[dict[str, Any]] = [
         {"type": "section", "text": {"type": "mrkdwn", "text": text[:2900]}},
@@ -694,7 +734,7 @@ def build_keys_slack_blocks(
     action_elems: list[dict[str, Any]] = []
     for spec in providers:
         has_key = bool(read_env_fn(spec.env_var))
-        verb = "Update" if has_key else "Add"
+        verb = _i18n.t("keys_verb_update" if has_key else "keys_verb_add", lang=resolved)
         btn: dict[str, Any] = {
             "type": "button",
             "text": {"type": "plain_text", "text": f"{spec.emoji} {verb} {spec.label}"[:75], "emoji": True},
@@ -710,7 +750,7 @@ def build_keys_slack_blocks(
     missing_urls = [
         {
             "type": "button",
-            "text": {"type": "plain_text", "text": f"Get {spec.label} Key ↗"[:75], "emoji": True},
+            "text": {"type": "plain_text", "text": _i18n.t("keys_btn_get_label", lang=resolved, label=spec.label)[:75], "emoji": True},
             "url": spec.url,
             "action_id": f"{cb_prefix}url_key_{spec.key}",
         }
@@ -729,9 +769,11 @@ def build_slack_key_modal(
     channel_id: str,
     thread_ts: str | None,
     cb_prefix: str,
+    lang: str | None = None,
 ) -> dict[str, Any]:
     spec = PROVIDER_BY_KEY[provider_key]
-    verb = "Update" if has_existing else "Add"
+    title_key = "keys_prompt_title_update" if has_existing else "keys_prompt_title_add"
+    modal_title = _i18n.t(title_key, lang=lang, label=spec.label)[:24]
     meta = json.dumps({
         "provider": spec.key,
         "channel_id": channel_id,
@@ -741,29 +783,25 @@ def build_slack_key_modal(
         "type": "modal",
         "callback_id": f"{cb_prefix}key_modal",
         "private_metadata": meta[:2900],
-        "title": {"type": "plain_text", "text": f"{verb} {spec.label} Key"[:24]},
-        "submit": {"type": "plain_text", "text": "Verify & Save"},
-        "close": {"type": "plain_text", "text": "Cancel"},
+        "title": {"type": "plain_text", "text": modal_title},
+        "submit": {"type": "plain_text", "text": _i18n.t("keys_modal_submit", lang=lang)},
+        "close": {"type": "plain_text", "text": _i18n.t("keys_modal_close", lang=lang)},
         "blocks": [
             {
                 "type": "section",
                 "text": {
                     "type": "mrkdwn",
-                    "text": (
-                        f"Paste your *{spec.label}* API key below. It is verified directly with {spec.label} "
-                        f"and saved privately without appearing in Slack chat history.\n"
-                        f"Need a key? <{spec.url}|Get {spec.label} Key ↗>"
-                    ),
+                    "text": _i18n.t("keys_modal_body", lang=lang, label=spec.label, url=spec.url),
                 },
             },
             {
                 "type": "input",
                 "block_id": "tuik_key_input_blk",
-                "label": {"type": "plain_text", "text": f"{spec.label} API Key"},
+                "label": {"type": "plain_text", "text": _i18n.t("keys_modal_input_label", lang=lang, label=spec.label)},
                 "element": {
                     "type": "plain_text_input",
                     "action_id": "api_key_value",
-                    "placeholder": {"type": "plain_text", "text": "Paste your API key here"},
+                    "placeholder": {"type": "plain_text", "text": _i18n.t("keys_modal_placeholder", lang=lang)},
                 },
             },
         ],

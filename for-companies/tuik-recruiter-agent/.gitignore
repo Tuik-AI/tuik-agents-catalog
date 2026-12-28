@@ -41,3 +41,7 @@
 .pytest_cache/
 .ruff_cache/
 tests/
+!cron/
+!cron/jobs.example.json
+!assets/
+!assets/**

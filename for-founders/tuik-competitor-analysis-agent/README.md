@@ -94,6 +94,12 @@ You also get quick one-tap buttons after replies so you can jump straight to the
 
 ---
 
+## 🌍 Languages
+
+Works in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, and **European Portuguese (`pt-PT`)**. Set your preferred default with `TUIK_AGENT_LANG` in `.env` (defaults to `en-US`), or write and send voice notes in any of these 4 languages and the agent replies in that language.
+
+---
+
 ## 🔑 What You Need
 
 ### Accounts (takes 3 minutes)

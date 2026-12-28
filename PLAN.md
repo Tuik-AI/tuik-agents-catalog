@@ -35,6 +35,7 @@ All 9 agents live in one clean monorepo organized by buyer intent, backed by a s
 Every exported agent follows one strict engineering contract:
 
 - **Model stack:** `deepseek/deepseek-v4.1-flash-1214` default via `openrouter-everything`, with `anthropic/claude-haiku-5.5` automatic fallback.
+- **4 native languages:** Every agent supports `en-US` (English - United States, default), `es-ES` (Spanish - Spain), `fr-FR` (French - France), and `pt-PT` (European Portuguese - Portugal) via `TUIK_AGENT_LANG` and automatic conversation adaptation.
 - **Shared plugins bundled once:** `shared-plugins/openrouter-everything`, `shared-plugins/model-providers/openrouter-everything`, and `shared-plugins/advanced-delegation` live at the repo root and are copied cleanly into each installed profile at install time.
 - **2-layer sandboxing:** Every agent includes a fail-closed `agent-hooks/guard-*.py` pre-tool hook, disabled dangerous toolsets (shell, arbitrary file I/O, browser, code execution), and an outbound leak-defense filter.
 - **Profile isolation:** The installer always creates `~/.hermes/profiles/<agent-slug>` and never reads or writes `~/.hermes/profiles/default`.
@@ -49,7 +50,7 @@ Modeled after Tiny Fish's clean single-command onboarding UX:
 
 1. **Zero external Python dependencies:** `installer/wizard.py` uses Python 3.10+ standard library only so it runs immediately on fresh Ubuntu, Debian, and macOS machines.
 2. **Works piped or local:** `curl -fsSL ... | bash` automatically falls back to `/dev/tty` for interactive prompts, while `... | bash -s -- <slug>` skips the menu and installs a specific agent directly.
-3. **Sandbox testable:** `--dry-run --home /tmp/test-home --agent <slug>` stages the full isolated profile, hydrates placeholders, sets `0600` permissions on `.env`, and prints all links and steps without touching the host's real `$HOME` or hitting external APIs.
+3. **Sandbox testable:** `--dry-run --home /tmp/test-home --agent <slug> --lang pt-PT` stages the full isolated profile, writes `TUIK_AGENT_LANG`, hydrates placeholders, sets `0600` permissions on `.env`, and prints all links and steps without touching the host's real `$HOME` or hitting external APIs.
 4. **Live zero-spend key checks:** When run interactively, the wizard verifies OpenRouter, treg.to, Zernio, Composio, Context.dev, Telegram bot tokens, and Slack bot tokens live before saving them to `.env` (`0600`).
 5. **Dual human + AI track:** Every human CLI flow has a matching AI-agent prompt in `INSTALL_WITH_AI.md` so Claude Code, Cursor, Codex, and Hermes users can delegate setup in one message.
 

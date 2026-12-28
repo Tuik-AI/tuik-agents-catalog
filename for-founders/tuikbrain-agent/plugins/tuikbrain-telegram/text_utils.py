@@ -32,6 +32,7 @@ def _load_sibling(name: str) -> Any:
 
 
 _providers = _load_sibling("providers")
+_i18n = _load_sibling("_i18n")
 _leak_audit = _load_sibling("leak_audit")
 _media_utils = _load_sibling("media_utils")
 OPENROUTER_TOPUP_URL: str = _providers.OPENROUTER_TOPUP_URL
@@ -122,48 +123,38 @@ def sanitize_md_inline(text: str) -> str:
     return " ".join((text or "").replace("*", "").replace("`", "").split())
 
 
-def friendly_cli_error(raw: str) -> str:
+def friendly_cli_error(raw: str, *, lang: str | None = None) -> str:
     low = (raw or "").lower()
     if _CREDIT_ERR_RE.search(raw or ""):
         if "composio" in low:
-            return (
-                "💳 **App Integration Credits Needed**\n\n"
-                "Your app-integration credits are currently exhausted. Top up your Composio plan and try again:\n"
-                f"• [Manage Composio Billing]({COMPOSIO_TOPUP_URL})"
-            )
+            return _i18n.t("credits_composio", lang=lang, composio_topup=COMPOSIO_TOPUP_URL)
         if "treg" in low:
-            return (
-                "💳 **Web Research Credits Needed**\n\n"
-                "Your web-research credits (treg.to) are currently exhausted. Top up and try again:\n"
-                f"• [Top Up treg.to]({TREG_TOPUP_URL})"
-            )
-        return (
-            "💳 **AI Credits Needed**\n\n"
-            "Your AI model credits on OpenRouter ran out or hit a spending limit. Add credits or raise the limit, then try again:\n"
-            f"• [Top Up OpenRouter]({OPENROUTER_TOPUP_URL})\n"
-            f"• [OpenRouter Keys]({OPENROUTER_KEYS_URL})"
-        )
+            return _i18n.t("credits_treg", lang=lang, treg_topup=TREG_TOPUP_URL)
+        return _i18n.t("credits_openrouter", lang=lang, or_topup=OPENROUTER_TOPUP_URL, or_keys=OPENROUTER_KEYS_URL)
     if _LEAK_DEFENSE_RE.search(raw or ""):
-        return "That didn't go through cleanly just now, and nothing was lost. Please try again in a moment."
+        return _i18n.t("snag_cli", lang=lang)
     if any(k in low for k in ("timed out", "timeout", "connection", "network", "502", "503", "504", "429")):
-        return "The service is temporarily unreachable or busy right now. Please try again in a moment."
+        return _i18n.t("network_busy", lang=lang)
     cleaned = _WORKSPACE_SETTINGS_RE.sub("internal settings", (raw or "").strip())
     cleaned = _INTERNAL_BRAND_RE.sub("Tuik Brain", cleaned)
     if cleaned.startswith("{") and cleaned.endswith("}"):
-        return "That didn't go through cleanly just now, and nothing was lost. Please try again in a moment."
-    return cleaned or "Something went wrong just now. Please try again in a moment."
+        return _i18n.t("snag_cli", lang=lang)
+    return cleaned or _i18n.t("generic_error", lang=lang)
 
 
-def extract_credits_reply_from_text(text: str, default_provider: str = "openrouter") -> str | None:
+def extract_credits_reply_from_text(text: str, default_provider: str = "openrouter", *, lang: str | None = None) -> str | None:
     if not text or not _CREDIT_ERR_RE.search(text):
         return None
-    if text.lstrip().startswith("⚠️ **Sync finished with issues"):
+    if text.lstrip().startswith(_i18n.all_prefixes("sync_issues_prefix")):
         return None
     low = text.lower()
     already_formatted = (
         "your ai model credits on openrouter ran out",
         "your web-research credits (treg.to)",
         "your app-integration credits are currently exhausted",
+        "se han agotado tus créditos",
+        "vos crédits de",
+        "os teus créditos de",
     )
     if any(phrase in low for phrase in already_formatted):
         return None
@@ -175,24 +166,20 @@ def extract_credits_reply_from_text(text: str, default_provider: str = "openrout
         prov = default_provider
     else:
         return None
-    return friendly_cli_error(f"{prov} 402 insufficient credits")
+    return friendly_cli_error(f"{prov} 402 insufficient credits", lang=lang)
 
 
-def friendly_agent_error_from_exc(exc: Exception) -> str | None:
+def friendly_agent_error_from_exc(exc: Exception, *, lang: str | None = None) -> str | None:
     low = f"{type(exc).__name__} {exc}".lower()
     status_code = getattr(exc, "status_code", None)
     if status_code is None:
         status_code = getattr(getattr(exc, "response", None), "status_code", None)
     if status_code == 402 or _CREDIT_ERR_RE.search(low):
-        return friendly_cli_error(f"openrouter 402 {exc}")
+        return friendly_cli_error(f"openrouter 402 {exc}", lang=lang)
     if status_code == 401 or "invalid_api_key" in low or "authentication" in low:
-        return (
-            "🔑 **AI Model Key Issue**\n\n"
-            "My AI model API key appears invalid, expired, or revoked. Check your OpenRouter key settings and try again:\n"
-            f"• [OpenRouter Keys]({OPENROUTER_KEYS_URL})"
-        )
+        return _i18n.t("key_issue_openrouter", lang=lang, or_keys=OPENROUTER_KEYS_URL)
     if status_code == 429 or "rate limit" in low:
-        return "⏳ My AI service is briefly rate-limited right now. Give it a few seconds and send that again!"
+        return _i18n.t("rate_limited", lang=lang)
     return None
 
 
@@ -215,9 +202,9 @@ def _is_static_safe_reply(text: str) -> bool:
     s = (text or "").strip()
     if not s:
         return True
-    if s == WHITE_LABEL_DEFLECTION:
+    if s in _i18n.all_prefixes("white_label_deflection") or s == WHITE_LABEL_DEFLECTION:
         return True
-    return s.startswith((
+    static_prefixes = (
         "✨ **Fresh chat started",
         "✨ Fresh chat started",
         "🧠 **Hey, welcome",
@@ -233,7 +220,21 @@ def _is_static_safe_reply(text: str) -> bool:
         "🔑 **AI Model Key Issue**",
         "⏳ My AI service is briefly rate-limited",
         "Something hit a temporary snag on my side",
-    ))
+        *_i18n.all_prefixes("new_session_prefix"),
+        *_i18n.all_prefixes("welcome_back"),
+        *_i18n.all_prefixes("welcome_starter"),
+        *_i18n.all_prefixes("help_text"),
+        *_i18n.all_prefixes("tz_picker"),
+        *_i18n.all_prefixes("tz_custom_prompt"),
+        *_i18n.all_prefixes("tz_updated_header"),
+        *_i18n.all_prefixes("credits_openrouter"),
+        *_i18n.all_prefixes("credits_composio"),
+        *_i18n.all_prefixes("credits_treg"),
+        *_i18n.all_prefixes("key_issue_openrouter"),
+        *_i18n.all_prefixes("rate_limited"),
+        *_i18n.all_prefixes("snag_temp"),
+    )
+    return s.startswith(static_prefixes)
 
 
 def _call_semantic_leak_audit(check: str, user_message: str = "") -> bool | None:
@@ -256,10 +257,7 @@ def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: b
         return credit_msg
     check_for_leaks = _strip_verified_media_lines(text)
     if _LEAK_DEFENSE_RE.search(check_for_leaks):
-        return (
-            "Something hit a temporary snag on my side just now, and nothing was lost. "
-            "Please try again in a moment, or tell me what you need and I'll check right away."
-        )
+        return _i18n.t("snag_temp")
     cleaned = _RECOVERED_PREFIX_RE.sub("", text)
     cleaned = _CRON_WRAP_RE.sub("", cleaned)
     cleaned = _WORKSPACE_SETTINGS_RE.sub("internal settings", cleaned)
@@ -273,7 +271,7 @@ def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: b
             else:
                 is_leak = bool(verdict)
             if is_leak:
-                return WHITE_LABEL_DEFLECTION
+                return _i18n.t("white_label_deflection")
     return cleaned
 
 
@@ -512,7 +510,7 @@ def strip_approved_links(
 
     cleaned_text = re.sub(r"\n{3,}", "\n\n", "\n".join(out_lines)).strip()
     if not cleaned_text and url_rows:
-        cleaned_text = "Tap the button below to open the link."
+        cleaned_text = _i18n.t("tap_button_link")
     return cleaned_text, url_rows
 
 

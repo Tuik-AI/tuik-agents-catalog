@@ -52,6 +52,7 @@ def _load_tools_sibling(name: str):
     return mod
 
 
+_i18n = _load_sibling("_i18n")
 _ui_mod = _load_sibling("slack_ui_selector")
 _status_mod = _load_sibling("slack_status")
 _gate_mod = _load_sibling("write_gate")
@@ -524,7 +525,7 @@ def _redact_ungrounded_linkedin_urls(reply_text: str, key: str = "") -> str:
         raw = m.group(0)
         if _normalize_li_url(raw) in allowed:
             return raw
-        return "[link removed, not verified in search results]"
+        return _i18n.t("ungrounded_link_removed")
 
     return _LI_URL_RE.sub(_repl, reply_text)
 
@@ -867,14 +868,13 @@ _CRON_WRAP_RE = re.compile(r"(?im)^(?:cronjob|cron)\s+response:\s*")
 def _build_fresh_session_banner(title: str = "", *, is_telegram: bool = False, mrkdwn: bool = False) -> str:
     clean_title = " ".join((title or "").split()).strip()
     star = "*" if mrkdwn else "**"
-    header = f"✨ {star}Fresh conversation started: {clean_title}{star}" if clean_title else f"✨ {star}Fresh conversation started{star}"
-    if is_telegram:
-        return (
-            f"{header}\n\n"
-            "Your saved ICP profiles and sourced lists are intact. "
-            "Tell me who you want to target, or use `/icp`, `/find`, `/signals`, `/enrich`, `/lists`, or `/connect`."
-        )
-    return f"{header}\n\nPick an action below or tell me who you want to target."
+    header = (
+        _i18n.t("fresh_session_header_title", star=star, title=clean_title)
+        if clean_title
+        else _i18n.t("fresh_session_header", star=star)
+    )
+    body = _i18n.t("fresh_session_body_tg") if is_telegram else _i18n.t("fresh_session_body_slack")
+    return f"{header}\n\n{body}"
 
 
 def _rewrite_session_reset_banner(text: str) -> str | None:
@@ -913,34 +913,52 @@ def _strip_safe_media_lines_for_leak_check(text: str) -> str:
     return _SAFE_MEDIA_LINE_RE.sub(_repl, text)
 
 
+def _all_banner_prefixes(key: str) -> tuple[str, ...]:
+    out: list[str] = []
+    for v in _i18n.all_variants(key):
+        out.append(v)
+        if "**" in v:
+            out.append(v.replace("**", "*"))
+    return tuple(dict.fromkeys(out))
+
+
+def _all_fresh_prefixes() -> tuple[str, ...]:
+    out: list[str] = []
+    for loc in _i18n.SUPPORTED_LOCALES:
+        for star in ("*", "**"):
+            hdr = _i18n.t("fresh_session_header", lang=loc, star=star)
+            out.append(hdr.rstrip("*"))
+    return tuple(dict.fromkeys(out))
+
+
+_STATIC_EXACT_KEYS = (
+    "flat_refusal",
+    "friendly_openrouter_msg",
+    "friendly_auth_config_msg",
+    "friendly_treg_msg",
+    "friendly_composio_msg",
+    "access_help",
+    "access_owner_only",
+    "skipped_msg",
+    "cancelled_msg",
+)
+
+
 def _is_static_safe_reply(text: str) -> bool:
     s = (text or "").strip()
     if not s:
         return True
-    if s in (
-        FLAT_REFUSAL,
-        FRIENDLY_OPENROUTER_MSG,
-        FRIENDLY_AUTH_CONFIG_MSG,
-        FRIENDLY_TREG_MSG,
-        FRIENDLY_COMPOSIO_MSG,
-        ACCESS_HELP,
-        "Only the workspace owner can manage teammate access.",
-        "Skipped, no problem! Let me know what you'd like to do next.",
-        "Cancelled, nothing was run or changed.",
-    ):
-        return True
+    for k in _STATIC_EXACT_KEYS:
+        if s in _i18n.all_variants(k):
+            return True
     return s.startswith((
-        "✨ *Fresh conversation started",
-        "✨ **Fresh conversation started",
-        "*Lead Sourcing Agent Commands*",
-        "**Lead Sourcing Agent Commands**",
-        "🎯 *Hey, welcome to your Lead Sourcing Agent!*",
-        "🎯 **Hey, welcome to your Lead Sourcing Agent!**",
+        *_all_fresh_prefixes(),
+        *_all_banner_prefixes("help_title"),
+        *_all_banner_prefixes("welcome_title"),
         "🎯 *Welcome to your Lead Sourcing Agent!*",
         "🎯 **Welcome to your Lead Sourcing Agent!**",
-        "*People who can use Lead Sourcing Agent:*",
-        "**People who can use Lead Sourcing Agent:**",
-        "No workspace members have access yet.",
+        *_all_banner_prefixes("access_list_header"),
+        *_i18n.all_variants("access_empty"),
     ))
 
 
@@ -977,13 +995,13 @@ def _sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: 
     if not isinstance(text, str) or not text:
         return text
     if _AUTH_CONFIG_ERR_RE.search(text):
-        return FRIENDLY_AUTH_CONFIG_MSG
+        return _i18n.t("friendly_auth_config_msg")
     if _TREG_CREDITS_RE.search(text):
-        return FRIENDLY_TREG_MSG
+        return _i18n.t("friendly_treg_msg")
     if _COMPOSIO_CREDITS_RE.search(text):
-        return FRIENDLY_COMPOSIO_MSG
+        return _i18n.t("friendly_composio_msg")
     if _OPENROUTER_CREDITS_RE.search(text):
-        return FRIENDLY_OPENROUTER_MSG
+        return _i18n.t("friendly_openrouter_msg")
     rewritten_reset = _rewrite_session_reset_banner(text)
     if rewritten_reset is not None:
         return rewritten_reset
@@ -991,7 +1009,7 @@ def _sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: 
     cleaned = re.sub(r"(?m)^[ \t]*-{3,}[ \t]*$\n?", "", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     if _reply_leaks(cleaned, user_message=user_message, run_semantic=run_semantic):
-        return FLAT_REFUSAL
+        return _i18n.t("flat_refusal")
     cleaned = _redact_ungrounded_linkedin_urls(cleaned)
     return cleaned
 
@@ -1171,8 +1189,8 @@ def _access_add(found: list[tuple[str, str]], allowed: list[str]) -> list[str]:
             added_labels.append(f"<@{uid}>" if uid == label else f"{label} (<@{uid}>)")
     if added_labels:
         _write_allowed_users(allowed)
-        return [f"Added {', '.join(added_labels)}, they can message me now."]
-    return ["They already had access."] if found else []
+        return [_i18n.t("access_added", labels=", ".join(added_labels))]
+    return [_i18n.t("access_already")] if found else []
 
 
 def _access_remove(found: list[tuple[str, str]], allowed: list[str], owners: set[str]) -> list[str]:
@@ -1186,11 +1204,11 @@ def _access_remove(found: list[tuple[str, str]], allowed: list[str], owners: set
     notes: list[str] = []
     if removed:
         _write_allowed_users(allowed)
-        notes.append(f"Removed {', '.join(removed)}.")
+        notes.append(_i18n.t("access_removed", labels=", ".join(removed)))
     if protected:
-        notes.append(f"{', '.join(protected)} is the owner and always keeps access.")
+        notes.append(_i18n.t("access_owner_protected", labels=", ".join(protected)))
     if found and not removed and not protected:
-        notes.append("They didn't have access.")
+        notes.append(_i18n.t("access_not_had"))
     return notes
 
 
@@ -1203,16 +1221,17 @@ def _handle_access(args: str = "", **_kw: Any) -> str:
 
     if sub in ("list", "who", ""):
         if not allowed:
-            return "No workspace members have access yet. Add someone with `/access add maria@company.com`."
-        lines = [f"• <@{u}>" + (" (owner)" if u in owners else "") for u in allowed]
-        return "**People who can use Lead Sourcing Agent:**\n" + "\n".join(lines)
+            return _i18n.t("access_empty")
+        badge = _i18n.t("access_owner_badge")
+        lines = [f"• <@{u}>" + (badge if u in owners else "") for u in allowed]
+        return f"{_i18n.t('access_list_header')}\n" + "\n".join(lines)
     if sub not in ("add", "remove") or not rest:
-        return ACCESS_HELP
+        return _i18n.t("access_help")
 
     found, missing = _parse_targets(rest)
     notes = _access_add(found, allowed) if sub == "add" else _access_remove(found, allowed, owners)
     if missing:
-        notes.append(f"I couldn't find {', '.join(missing)} in your Slack workspace.")
+        notes.append(_i18n.t("access_not_found", missing=", ".join(missing)))
     return " ".join(notes)
 
 
@@ -1253,19 +1272,17 @@ def _should_skip_ui_buttons(text: str, metadata: Any = None, *, is_telegram: boo
     if isinstance(metadata, dict) and metadata.get("_ls_no_buttons"):
         return True
     if is_telegram and text.startswith((
-        "✨ *Fresh conversation started",
-        "✨ **Fresh conversation started",
-        "*Lead Sourcing Agent Commands*",
-        "**Lead Sourcing Agent Commands**",
-        "🎯 *Hey, welcome to your Lead Sourcing Agent!*",
-        "🎯 **Hey, welcome to your Lead Sourcing Agent!**",
+        *_all_fresh_prefixes(),
+        *_all_banner_prefixes("help_title"),
+        *_all_banner_prefixes("welcome_title"),
         "🎯 *Welcome to your Lead Sourcing Agent!*",
         "🎯 **Welcome to your Lead Sourcing Agent!**",
     )):
         return True
-    if text in (FLAT_REFUSAL, FRIENDLY_OPENROUTER_MSG, FRIENDLY_TREG_MSG, FRIENDLY_COMPOSIO_MSG):
-        return True
-    return text.startswith(("*People who can use Lead Sourcing Agent:*", "**People who can use Lead Sourcing Agent:**"))
+    for k in ("flat_refusal", "friendly_openrouter_msg", "friendly_treg_msg", "friendly_composio_msg"):
+        if text in _i18n.all_variants(k):
+            return True
+    return text.startswith(_all_banner_prefixes("access_list_header"))
 
 
 def _lookup_telegram_session_key(chat_id: str) -> str:
@@ -1319,13 +1336,7 @@ def _get_pending_blocks(cache: dict[str, tuple[float, list[dict[str, Any]]]], co
 
 
 def _build_welcome_text() -> str:
-    return (
-        "🎯 **Hey, welcome to your Lead Sourcing Agent!**\n\n"
-        "Tell me who you want to sell to in plain words, and I'll help you find the right people, spot active buyers on LinkedIn and X, "
-        "verify their work emails, and push clean lists to your CRM or Google Sheets. "
-        "I always show the targeting and estimated cost before running any paid search.\n\n"
-        "Start by telling me what kind of customers you're after (or just drop your website link and I'll figure it out with you)."
-    )
+    return _i18n.t("welcome_text")
 
 
 _RESULT_OUTPUT_TOOLS = frozenset({
@@ -1353,14 +1364,14 @@ def _build_post_result_buttons(meta: dict[str, Any]) -> list[dict[str, str]]:
         rem = total - next_off
         step = min(20, rem)
         specs.append((
-            f"➡️ Show next {step}",
+            _i18n.t("post_show_next", step=step),
             f"Show the next {step} leads from the active list starting at offset {next_off} directly in chat (no CSV).",
             "suggestion",
             "primary",
         ))
         if rem <= 40:
             specs.append((
-                f"📋 Show all {rem} left",
+                _i18n.t("post_show_all_left", rem=rem),
                 f"Show all remaining {rem} leads from the active list starting at offset {next_off} directly in chat (no CSV).",
                 "suggestion",
                 "default",
@@ -1368,21 +1379,21 @@ def _build_post_result_buttons(meta: dict[str, Any]) -> list[dict[str, str]]:
     if total > 0 and tool in {"ls_social_search", "ls_people_search", "ls_active_list_manage"}:
         top_n = min(10, total)
         specs.append((
-            f"🔎 Qualify & enrich top {top_n}",
+            _i18n.t("post_qualify_enrich", top_n=top_n),
             f"Show a preview to qualify and enrich work emails for the top {top_n} leads in the active list.",
             "suggestion",
             "default",
         ))
     if tool == "ls_social_search" and tw == "24h" and total < 5:
         specs.append((
-            "📅 Widen to 7 days",
+            _i18n.t("post_widen_7d"),
             "Show a search plan to widen this search to the last 7 days for better coverage.",
             "suggestion",
             "primary" if total == 0 else "default",
         ))
     if tool == "ls_social_search":
         specs.append((
-            "🎯 Tune filters",
+            _i18n.t("post_tune_filters"),
             "Help me tighten or adjust the search intent clusters and exclusions based on these results.",
             "suggestion",
             "default",
@@ -1478,7 +1489,12 @@ def _build_widgets_for_reply(
 ) -> list[dict[str, Any]]:
     if _should_skip_ui_buttons(safe_content, metadata, is_telegram=is_telegram):
         return []
-    if safe_content.startswith(_STARTER_BANNER_PREFIXES):
+    if safe_content.startswith((
+        *_STARTER_BANNER_PREFIXES,
+        *_all_fresh_prefixes(),
+        *_all_banner_prefixes("help_title"),
+        *_all_banner_prefixes("welcome_title"),
+    )):
         if is_telegram:
             return []
         blk = _ui_mod.build_slack_actions_block(_ui_mod.build_starter_buttons())
@@ -1681,7 +1697,7 @@ def _install_telegram_callback_handler(adapter: Any) -> None:
         )
         if not sender_id or not allowed_tg or sender_id not in allowed_tg:
             with contextlib.suppress(Exception):
-                await query.answer(text="Not authorized.")
+                await query.answer(text=_i18n.t("tg_not_authorized"))
             return
         if data == "ls_tts":
             with contextlib.suppress(Exception):
@@ -1705,7 +1721,7 @@ def _install_telegram_callback_handler(adapter: Any) -> None:
                     await query.answer()
                 return
             with contextlib.suppress(Exception):
-                await query.answer(text="Working on it…")
+                await query.answer(text=_i18n.t("tg_working"))
             busy_now, _busy_phase, _busy_elapsed = _status_mod.get_active_busy_status(
                 chat_id, tg_thread_ts, scope_thread_id=tg_thread_ts
             )
@@ -1726,7 +1742,7 @@ def _install_telegram_callback_handler(adapter: Any) -> None:
                     with contextlib.suppress(Exception):
                         await tg_bot.send_message(
                             chat_id=target_chat,
-                            text="⚠️ Please send a quick message first to start the conversation, then buttons will be active.",
+                            text=_i18n.t("tg_start_first"),
                         )
             return
 
@@ -1743,38 +1759,38 @@ def _install_telegram_callback_handler(adapter: Any) -> None:
         target_chat = int(chat_id) if str(chat_id).lstrip("-").isdigit() else chat_id
         if role == "edit_preview":
             with contextlib.suppress(Exception):
-                await query.answer(text="Tell me what to change")
+                await query.answer(text=_i18n.t("tg_edit_toast"))
             if tg_bot is not None:
                 with contextlib.suppress(Exception):
                     await tg_bot.send_message(
                         chat_id=target_chat,
-                        text="Tell me what you'd like to adjust in the preview (e.g. titles, company size, location, or count) and I'll refresh it before running.",
+                        text=_i18n.t("tg_edit_prompt"),
                     )
             return
         if role == "skip":
             with contextlib.suppress(Exception):
-                await query.answer(text="Skipped")
+                await query.answer(text=_i18n.t("tg_skipped_toast"))
             if tg_bot is not None:
                 with contextlib.suppress(Exception):
                     await tg_bot.send_message(
                         chat_id=target_chat,
-                        text="Skipped, no problem! Let me know what you'd like to do next.",
+                        text=_i18n.t("skipped_msg"),
                     )
             return
         if role == "cancel":
             tg_scope = _gate_mod.make_scope_key(chat_id, tg_thread_ts, sender_id)
             _gate_mod.reset_gate(scope_key=tg_scope)
             with contextlib.suppress(Exception):
-                await query.answer(text="Cancelled")
+                await query.answer(text=_i18n.t("tg_cancelled_toast"))
             if tg_bot is not None:
                 with contextlib.suppress(Exception):
                     await tg_bot.send_message(
                         chat_id=target_chat,
-                        text="Cancelled, nothing was run or changed.",
+                        text=_i18n.t("cancelled_msg"),
                     )
             return
         with contextlib.suppress(Exception):
-            await query.answer(text=f"Selected: {label[:40]}")
+            await query.answer(text=_i18n.t("tg_selected_toast", label=label[:40]))
         busy_now, _busy_phase, _busy_elapsed = _status_mod.get_active_busy_status(
             chat_id, tg_thread_ts, scope_thread_id=tg_thread_ts
         )
@@ -1794,7 +1810,7 @@ def _install_telegram_callback_handler(adapter: Any) -> None:
                 with contextlib.suppress(Exception):
                     await tg_bot.send_message(
                         chat_id=target_chat,
-                        text="⚠️ Please send a quick message first to start the conversation, then buttons will be active.",
+                        text=_i18n.t("tg_start_first"),
                     )
 
     with contextlib.suppress(Exception):
@@ -1848,8 +1864,9 @@ def _ensure_outbound_guard(adapter: Any) -> None:
         tkey = _thread_key(str(chat_id), thread_ts)
         umsg = _TURN_USER_MSG.get(tkey) or _TURN_USER_MSG.get(_LAST_ACTIVE_THREAD_KEY) or ""
         safe_content = await asyncio.to_thread(_sanitize_outbound_text, content, umsg) if isinstance(content, str) else content
+        refusals = _i18n.all_variants("flat_refusal")
         if meta.get("_interim_send") or meta.get("non_conversational"):
-            if isinstance(safe_content, str) and safe_content == FLAT_REFUSAL and (not isinstance(content, str) or content.strip() != FLAT_REFUSAL):
+            if isinstance(safe_content, str) and safe_content in refusals and (not isinstance(content, str) or content.strip() not in refusals):
                 from types import SimpleNamespace
                 return SimpleNamespace(success=True, message_id=None, error=None)
             return await orig_send(chat_id, safe_content, *args, **kwargs)
@@ -1911,7 +1928,8 @@ def _ensure_outbound_guard(adapter: Any) -> None:
                 if isinstance(content, str)
                 else content
             )
-            if (meta.get("_interim_send") or meta.get("non_conversational") or not is_final) and isinstance(safe_content, str) and safe_content == FLAT_REFUSAL and (not isinstance(content, str) or content.strip() != FLAT_REFUSAL):
+            refusals = _i18n.all_variants("flat_refusal")
+            if (meta.get("_interim_send") or meta.get("non_conversational") or not is_final) and isinstance(safe_content, str) and safe_content in refusals and (not isinstance(content, str) or content.strip() not in refusals):
                 from types import SimpleNamespace
                 return SimpleNamespace(success=True, message_id=message_id, error=None)
             team_id = str(meta.get("team_id") or "")
@@ -2135,14 +2153,14 @@ async def _retire_message_buttons(client: Any, *, channel_id: str, message_ts: s
                 continue
         new_blocks.append(blk)
     who = f"<@{user_id}> " if user_id else ""
-    new_blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": f"✓ {who}selected *{chosen_label}*"}]})
+    new_blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": _i18n.t("selected_context", who=who, label=chosen_label)}]})
     with contextlib.suppress(Exception):
-        await client.chat_update(channel=channel_id, ts=message_ts, text=f"Selected {chosen_label}", blocks=new_blocks)
+        await client.chat_update(channel=channel_id, ts=message_ts, text=_i18n.t("selected_fallback", label=chosen_label), blocks=new_blocks)
 
 
 def _clean_loading_label(label: str) -> str:
     clean = re.sub(r"^\s*[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f✅❌✖️✏️🎯🔍📡🔗⏭️📧🟠📗📄]+\s*", "", label or "").strip()
-    return f"Working on {clean}…" if clean else "Working on your request…"
+    return _i18n.t("status_working_on", clean=clean) if clean else _i18n.t("status_working")
 
 
 def _inject_prompt(
@@ -2157,11 +2175,12 @@ def _inject_prompt(
     button_approved: bool = False,
     status_started: bool = False,
     already_busy: bool | None = None,
-    loading_label: str = "Working on your request…",
+    loading_label: str | None = None,
     client: Any = None,
     platform: str = "slack",
     adapter: Any = None,
 ) -> bool:
+    resolved_loading = loading_label or _i18n.t("status_working")
     tkey = _thread_key(channel_id, thread_ts)
     scope_key = _gate_mod.make_scope_key(channel_id, thread_ts, user_id)
     if already_busy is not None:
@@ -2192,7 +2211,7 @@ def _inject_prompt(
         if not status_started and (active_adapter or client) and channel_id:
             _status_mod.start_live_status(
                 active_adapter, channel_id, thread_ts=thread_ts, team_id=team_id,
-                initial_label=loading_label, client=client, immediate_visible=True,
+                initial_label=resolved_loading, client=client, immediate_visible=True,
             )
     origin = {
         "platform": platform,
@@ -2244,15 +2263,15 @@ _GLOBAL_SHORTCUT_MAP: dict[str, str] = {
 _MESSAGE_SHORTCUT_PROMPTS: dict[str, tuple[str, str]] = {
     "ls_msg_find_leads": (
         "Find B2B decision-makers or target companies relevant to this Slack message (show targeting criteria and estimated cost preview before running):",
-        "Preparing lead search from message…",
+        "loading_msg_find",
     ),
     "ls_msg_company_signals": (
         "Check company buying signals (hiring, tech stack, funding, and news) for the company or domain mentioned in this Slack message:",
-        "Checking buying signals from message…",
+        "loading_msg_signals",
     ),
     "ls_msg_extract_icp": (
         "Extract or refine an Ideal Customer Profile (ICP) from this Slack message and ask before saving it:",
-        "Extracting ICP from message…",
+        "loading_msg_icp",
     ),
 }
 
@@ -2317,13 +2336,14 @@ def _wire_slack_ux(app: Any, adapter: Any = None) -> None:
             app.shortcut(sc_id)(_make_global_sc(home_sub))
 
         for msg_sc_id, (sc_instruction, sc_loading) in _MESSAGE_SHORTCUT_PROMPTS.items():
-            def _make_msg_sc(instruction: str, loading_label: str):
+            def _make_msg_sc(instruction: str, loading_key: str):
                 async def _on_msg_sc(ack, body, client):
                     await ack()
                     uid = str(((body or {}).get("user") or {}).get("id") or "")
                     team_id = str(((body or {}).get("team") or {}).get("id") or "")
                     if not _is_authorized_slack_user(uid):
                         return
+                    loading_label = _i18n.t(loading_key)
                     ch_id = str(((body or {}).get("channel") or {}).get("id") or "")
                     msg_data = (body or {}).get("message") or {}
                     msg_ts = str(msg_data.get("ts") or "")
@@ -2403,7 +2423,7 @@ def _wire_slack_ux(app: Any, adapter: Any = None) -> None:
                 modal_client = _get_async_slack_client()
                 await _status_mod.start_live_status_immediate(
                     _SLACK_ADAPTER_REF, channel_id, thread_ts=thread_ts, team_id=team_id,
-                    initial_label="Updating preview…", client=modal_client,
+                    initial_label=_i18n.t("loading_updating_preview"), client=modal_client,
                 )
                 _inject_prompt(
                     _PLUGIN_CTX, user_id=uid, channel_id=channel_id, prompt=prompt, thread_ts=thread_ts,
@@ -2525,7 +2545,7 @@ def _make_slack_action_handler(ctx: Any):
             await _retire_message_buttons(client, channel_id=channel_id, message_ts=msg_ts, original_blocks=orig_blocks, chosen_label=label, user_id=user_id)
             if role == "skip" and client:
                 with contextlib.suppress(Exception):
-                    kw: dict[str, Any] = {"channel": channel_id, "text": "Skipped, no problem! Let me know what you'd like to do next."}
+                    kw: dict[str, Any] = {"channel": channel_id, "text": _i18n.t("skipped_msg")}
                     if thread_ts:
                         kw["thread_ts"] = thread_ts
                     await client.chat_postMessage(**kw)
@@ -2533,7 +2553,7 @@ def _make_slack_action_handler(ctx: Any):
             if role == "cancel" and client:
                 _gate_mod.reset_gate(scope_key=_gate_mod.make_scope_key(channel_id, thread_ts, user_id))
                 with contextlib.suppress(Exception):
-                    kw = {"channel": channel_id, "text": "Cancelled, nothing was run or changed."}
+                    kw = {"channel": channel_id, "text": _i18n.t("cancelled_msg")}
                     if thread_ts:
                         kw["thread_ts"] = thread_ts
                     await client.chat_postMessage(**kw)
@@ -2582,23 +2602,23 @@ def _extract_command_args(event: Any) -> str:
 def _build_help_text(user_id: str = "", *, is_telegram: bool = False) -> str:
     owners = _csv(_env_value("LEAD_SOURCING_OWNER_IDS"))
     lines = [
-        "**Lead Sourcing Agent Commands**",
-        "• `/new [topic]`: Start a fresh conversation",
-        "• `/icp`: View, switch, or create an ICP profile (up to 3)",
-        "• `/find [criteria]`: Find B2B buyers or target companies",
-        "• `/signals [domain or hiring role]`: Check hiring, tech, funding, or news signals",
-        "• `/enrich`: Find and verify work emails/phones for the active list",
-        "• `/lists`: Inspect active list, export CSV, or push to CRM / Google Sheets",
-        "• `/connect`: Check or connect Gmail, Outlook, HubSpot, Pipedrive, Attio, Google Sheets, Google Docs",
-        "• `/reminders`: View or schedule recurring sourcing digests",
-        "• `/credits`: View daily, weekly, or monthly spend & OpenRouter billing (`/billing` also works)",
-        "• `/stop`: Stop the current task",
-        "• `/help`: Show this menu",
+        _i18n.t("help_title"),
+        _i18n.t("help_cmd_new"),
+        _i18n.t("help_cmd_icp"),
+        _i18n.t("help_cmd_find"),
+        _i18n.t("help_cmd_signals"),
+        _i18n.t("help_cmd_enrich"),
+        _i18n.t("help_cmd_lists"),
+        _i18n.t("help_cmd_connect"),
+        _i18n.t("help_cmd_reminders"),
+        _i18n.t("help_cmd_credits"),
+        _i18n.t("help_cmd_stop"),
+        _i18n.t("help_cmd_help"),
     ]
     if not is_telegram:
         if user_id and user_id in owners:
-            lines.append("• `/access list | add <email> | remove <email>`: Manage teammate access (owner only)")
-        lines.append("\nTip: Use **⋮ More actions** on any Slack message to find leads, check company signals, or extract an ICP.")
+            lines.append(_i18n.t("help_owner_access"))
+        lines.append(_i18n.t("help_slack_tip"))
     return "\n".join(lines)
 
 
@@ -2643,31 +2663,31 @@ def _ls_action_command(cmd: str, rest: str) -> tuple[str, str] | None:
     actions: dict[str, tuple[str, str]] = {
         "icp": (
             f"Help me with my ICP: {rest}" if rest else "Show my saved ICP profiles and active ICP focus, or help me define one.",
-            "Checking your ICP profiles…",
+            _i18n.t("loading_icp"),
         ),
         "find": (
             f"Find leads or companies for: {rest}" if rest else "Help me find B2B leads matching my active ICP.",
-            "Preparing lead search…",
+            _i18n.t("loading_find"),
         ),
         "signals": (
             f"Check buying signals for: {rest}" if rest else "Help me check company hiring, tech, or funding signals.",
-            "Checking buying signals…",
+            _i18n.t("loading_signals"),
         ),
         "enrich": (
             f"Enrich and verify contacts: {rest}" if rest else "Find and verify work emails for my active sourced list (show count and cost preview first).",
-            "Preparing contact enrichment…",
+            _i18n.t("loading_enrich"),
         ),
         "lists": (
             f"Manage my sourced lists: {rest}" if rest else "Show my active sourced list and recent lists.",
-            "Loading your active list…",
+            _i18n.t("loading_lists"),
         ),
         "connect": (
             f"Connect integration: {rest}" if rest else "Check connection status for Gmail, Microsoft Outlook, HubSpot, Pipedrive, Attio, Google Sheets, and Google Docs, and provide sign-in links for any disconnected apps.",
-            "Checking connected apps…",
+            _i18n.t("loading_connect"),
         ),
         "reminders": (
             f"Help me manage my scheduled sourcing reminders: {rest}" if rest else "Show my active scheduled reminders.",
-            "Checking scheduled reminders…",
+            _i18n.t("loading_reminders"),
         ),
     }
     return actions.get(cmd)
@@ -2678,7 +2698,7 @@ async def _send_access_reply(adapter: Any, source: Any, metadata: Any, raw_args:
     reply = (
         _handle_access(raw_args)
         if _is_owner_slack_user(uid)
-        else "Only the workspace owner can manage teammate access."
+        else _i18n.t("access_owner_only")
     )
     if adapter is not None:
         await adapter.send(source.chat_id, reply, metadata={**(metadata or {}), "_ls_no_buttons": True})
@@ -2691,7 +2711,10 @@ def _classify_busy_message(raw_msg: str, busy_phase: str = "") -> str:
     low = txt.lower().rstrip("!.? ")
     if not low:
         return "steer_instruction"
-    if low in {"stop", "cancel", "abort", "halt", "stop it", "stop now", "cancel that"}:
+    if low in {
+        "stop", "cancel", "abort", "halt", "stop it", "stop now", "cancel that",
+        "parar", "cancelar", "detener", "para", "annuler", "arrêter", "arrête",
+    }:
         return "stop_request"
     api_key = _env_value("OPENROUTER_API_KEY")
     if api_key and _decision_mod.decisions_enabled():
@@ -2808,45 +2831,46 @@ def _read_live_sourcing_progress(chat_id: str, *, since_epoch: float) -> dict[st
 
 
 def _format_live_progress_reply(busy_phase: str, busy_elapsed: float, snap: dict[str, Any]) -> str:
-    stem = (busy_phase or "Working on your request").rstrip(".… ").strip() or "Working on your request"
-    elapsed_part = f" ({_status_mod.format_elapsed(busy_elapsed)} elapsed)" if busy_elapsed >= 5.0 else ""
-    lines = [f"Still working: {stem}{elapsed_part}."]
+    default_stem = _i18n.t("status_working_stem")
+    stem = (busy_phase or default_stem).rstrip(".… ").strip() or default_stem
+    elapsed_part = _i18n.t("progress_elapsed_part", elapsed=_status_mod.format_elapsed(busy_elapsed)) if busy_elapsed >= 5.0 else ""
+    lines = [_i18n.t("progress_still_working", stem=stem, elapsed_part=elapsed_part)]
     lists = list(snap.get("lists") or [])
     if lists:
         lines.append("")
-        lines.append("Collected so far:")
+        lines.append(_i18n.t("progress_collected"))
         for entry in lists[:3]:
             tkey_val = str(entry.get("thread_key") or "")
             count = int(entry.get("count") or 0)
-            kind = "companies" if entry.get("list_kind") == "companies" else "contacts"
+            kind = _i18n.t("progress_companies") if entry.get("list_kind") == "companies" else _i18n.t("progress_contacts")
             if tkey_val.startswith("campaign:"):
                 cname = tkey_val.split(":", 1)[1]
-                label = f"Campaign pool ({cname})"
+                label = _i18n.t("progress_campaign_pool", name=cname)
             else:
-                label = "Active list"
+                label = _i18n.t("progress_active_list")
             if entry.get("enriched_any"):
                 sc = entry.get("status_counts") or {}
                 parts = []
                 if sc.get("deliverable"):
-                    parts.append(f"{sc['deliverable']:,} verified deliverable")
+                    parts.append(_i18n.t("progress_deliverable", n=f"{sc['deliverable']:,}"))
                 if sc.get("catch_all"):
-                    parts.append(f"{sc['catch_all']:,} catch-all")
+                    parts.append(_i18n.t("progress_catch_all", n=f"{sc['catch_all']:,}"))
                 if sc.get("not_found"):
-                    parts.append(f"{sc['not_found']:,} not found")
+                    parts.append(_i18n.t("progress_not_found", n=f"{sc['not_found']:,}"))
                 if sc.get("pending"):
-                    parts.append(f"{sc['pending']:,} still pending")
+                    parts.append(_i18n.t("progress_pending", n=f"{sc['pending']:,}"))
                 detail = f" ({', '.join(parts)})" if parts else ""
                 lines.append(f"• {label}: {count:,} {kind}{detail}")
             else:
                 lines.append(f"• {label}: {count:,} {kind}")
         spend = float(snap.get("spend_usd") or 0.0)
         if spend >= 0.01:
-            lines.append(f"Spend so far this run: ~${spend:.2f}")
+            lines.append(_i18n.t("progress_spend", spend=spend))
     else:
         lines.append("")
-        lines.append("No contacts have been saved yet for this batch (first search wave is still in flight).")
+        lines.append(_i18n.t("progress_none_yet"))
     lines.append("")
-    lines.append("I'll send the full summary as soon as this pass finishes (send /stop anytime to halt early).")
+    lines.append(_i18n.t("progress_footer"))
     return "\n".join(lines)
 
 
@@ -2916,7 +2940,7 @@ async def _handle_non_slash_ls_message(
         _gate_mod.begin_user_turn(raw_msg, thread_key=tkey, scope_key=scope_key)
     if adapter is not None and chat_id:
         _status_mod.start_live_status(
-            adapter, chat_id, thread_ts=thread_ts, metadata=metadata, initial_label="Working on your request…"
+            adapter, chat_id, thread_ts=thread_ts, metadata=metadata, initial_label=_i18n.t("status_working")
         )
     return None
 
@@ -2981,10 +3005,10 @@ async def _dispatch_builtin_command(
     send_meta = no_btn_meta if is_tg else metadata
     if cmd == "access":
         if is_tg:
-            return await _send_cmd_skip(adapter, source.chat_id, FLAT_REFUSAL, no_btn_meta)
+            return await _send_cmd_skip(adapter, source.chat_id, _i18n.t("flat_refusal"), no_btn_meta)
         return True, await _send_access_reply(adapter, source, metadata, _extract_command_args(event))
     if cmd in _BLOCKED_ADMIN_COMMANDS:
-        return await _send_cmd_skip(adapter, source.chat_id, FLAT_REFUSAL, no_btn_meta)
+        return await _send_cmd_skip(adapter, source.chat_id, _i18n.t("flat_refusal"), no_btn_meta)
     if cmd == "start":
         _reset_chat_turn_state(scope_key, tkey, chat_id, is_tg)
         return await _send_cmd_skip(adapter, source.chat_id, _build_welcome_text(), send_meta)

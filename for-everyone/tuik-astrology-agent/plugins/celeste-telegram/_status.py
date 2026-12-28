@@ -7,6 +7,7 @@ import contextlib
 import time
 from typing import Any
 
+from . import _i18n as i18n
 from . import _runtime as runtime
 from ._constants import SLOW_TURN_DELAY_S, STATUS_FALLBACK_STEPS
 
@@ -28,10 +29,11 @@ def _format_elapsed(seconds: float) -> str:
 
 
 def _format_heartbeat(base_phase: str, elapsed_s: float) -> str:
-    stem = (base_phase or "Working on your reading").rstrip(".… ").strip() or "Working on your reading"
+    steps = i18n.status_steps()
+    stem = (base_phase or steps[0]).rstrip(".… ").strip() or steps[0]
     if elapsed_s < 60.0:
-        return f"{stem} (just a moment)..."
-    return f"{stem} ({_format_elapsed(elapsed_s)} elapsed, still working)..."
+        return f"{stem} ({i18n.t('heartbeat_short')})..."
+    return f"{stem} ({_format_elapsed(elapsed_s)} {i18n.t('heartbeat_long')})..."
 
 
 def _chat_id_of(target: Any) -> str:
@@ -147,7 +149,8 @@ async def _status_loop(target: Any, generation: int) -> None:
         if bot is None or not hasattr(bot, "send_message"):
             return
         target_id = _chat_target(chat_id)
-        initial_text = runtime.CURRENT_TOOL_LABEL.get(chat_id) or STATUS_FALLBACK_STEPS[0]
+        steps = i18n.status_steps()
+        initial_text = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[0]
         try:
             message = await bot.send_message(chat_id=target_id, text=initial_text)
         except Exception:
@@ -176,19 +179,20 @@ async def _status_loop(target: Any, generation: int) -> None:
             if callable(send_action):
                 with contextlib.suppress(Exception):
                     await send_action(chat_id=target_id, action="typing")
+            steps = i18n.status_steps()
             if (
                 msg_id
                 and chat_id not in runtime.CURRENT_TOOL_LABEL
-                and fallback_idx < len(STATUS_FALLBACK_STEPS)
+                and fallback_idx < len(steps)
                 and now - last_fallback_edit >= STATUS_EDIT_INTERVAL_S
             ):
-                await _edit_status(bot, target_id, msg_id, STATUS_FALLBACK_STEPS[fallback_idx])
+                await _edit_status(bot, target_id, msg_id, steps[fallback_idx])
                 fallback_idx += 1
                 last_fallback_edit = now
                 last_heartbeat_edit = now
             elif msg_id and elapsed >= STATUS_HEARTBEAT_S and (now - last_heartbeat_edit) >= STATUS_HEARTBEAT_S:
-                base = runtime.CURRENT_TOOL_LABEL.get(chat_id) or STATUS_FALLBACK_STEPS[
-                    min(fallback_idx - 1, len(STATUS_FALLBACK_STEPS) - 1)
+                base = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[
+                    min(fallback_idx - 1, len(steps) - 1)
                 ]
                 await _edit_status(bot, target_id, msg_id, _format_heartbeat(base, elapsed))
                 last_heartbeat_edit = now

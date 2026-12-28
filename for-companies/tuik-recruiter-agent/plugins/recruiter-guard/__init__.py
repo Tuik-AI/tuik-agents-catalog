@@ -52,6 +52,7 @@ def _load_tools_sibling(name: str):
     return mod
 
 
+_i18n = _load_sibling("_i18n")
 _ui_mod = _load_sibling("slack_ui_selector")
 _status_mod = _load_sibling("slack_status")
 _gate_mod = _load_sibling("write_gate")
@@ -385,7 +386,7 @@ def _redact_ungrounded_linkedin_urls(reply_text: str, key: str = "") -> str:
         return reply_text
     allowed = _grounded_linkedin_url_set(key)
     return _LI_URL_RE.sub(
-        lambda m: m.group(0) if _normalize_li_url(m.group(0)) in allowed else "[link removed: not verified in CV or search results]",
+        lambda m: m.group(0) if _normalize_li_url(m.group(0)) in allowed else _i18n.t("ungrounded_link_removed"),
         reply_text,
     )
 
@@ -663,14 +664,13 @@ FRIENDLY_COMPOSIO_MSG = "Your integration credits ran out. Please top up your ba
 def _build_fresh_session_banner(title: str = "", *, is_telegram: bool = False, mrkdwn: bool = False) -> str:
     clean_title = " ".join((title or "").split()).strip()
     star = "*" if mrkdwn else "**"
-    header = f"✨ {star}Fresh conversation started: {clean_title}{star}" if clean_title else f"✨ {star}Fresh conversation started{star}"
-    if is_telegram:
-        return (
-            f"{header}\n\n"
-            "Your saved open roles and Talent Pool are intact. "
-            "Drop a Job Description or CV, or use `/roles`, `/inbox`, `/source`, `/match`, `/pool`, or `/connect`."
-        )
-    return f"{header}\n\nPick an action below or drop a Job Description / CV to get started."
+    header = (
+        _i18n.t("fresh_session_header_title", star=star, title=clean_title)
+        if clean_title
+        else _i18n.t("fresh_session_header", star=star)
+    )
+    body = _i18n.t("fresh_session_body_tg") if is_telegram else _i18n.t("fresh_session_body_slack")
+    return f"{header}\n\n{body}"
 
 
 def _rewrite_session_reset_banner(text: str) -> str | None:
@@ -744,24 +744,52 @@ ACCESS_HELP = (
 )
 
 
+def _all_banner_prefixes(key: str) -> tuple[str, ...]:
+    out: list[str] = []
+    for v in _i18n.all_variants(key):
+        out.append(v)
+        if "**" in v:
+            out.append(v.replace("**", "*"))
+    return tuple(dict.fromkeys(out))
+
+
+def _all_fresh_prefixes() -> tuple[str, ...]:
+    out: list[str] = []
+    for loc in _i18n.SUPPORTED_LOCALES:
+        for star in ("*", "**"):
+            hdr = _i18n.t("fresh_session_header", lang=loc, star=star)
+            out.append(hdr.rstrip("*"))
+    return tuple(dict.fromkeys(out))
+
+
+_STATIC_EXACT_KEYS = (
+    "flat_refusal",
+    "friendly_openrouter_msg",
+    "friendly_auth_config_msg",
+    "friendly_treg_msg",
+    "friendly_composio_msg",
+    "access_help",
+    "access_owner_only",
+    "skipped_msg",
+    "cancelled_msg",
+)
+
+
 def _is_static_safe_reply(text: str) -> bool:
     s = (text or "").strip()
     if not s:
         return True
-    if s in (
-        FLAT_REFUSAL, FRIENDLY_OPENROUTER_MSG, FRIENDLY_AUTH_CONFIG_MSG,
-        FRIENDLY_TREG_MSG, FRIENDLY_COMPOSIO_MSG, ACCESS_HELP,
-        "Only the workspace owner can manage teammate access.",
-        "Skipped, no problem! Let me know what you'd like to do next.",
-        "Cancelled, nothing was run or sent.",
-    ):
-        return True
+    for k in _STATIC_EXACT_KEYS:
+        if s in _i18n.all_variants(k):
+            return True
     return s.startswith((
-        "✨ *Fresh conversation started", "✨ **Fresh conversation started",
-        "*Recruiter Agent Commands*", "**Recruiter Agent Commands**",
-        "🎯 *Hey, welcome to your Recruiter Agent!*", "🎯 **Hey, welcome to your Recruiter Agent!**", "🎯 *Welcome to your Recruiter Agent!*", "🎯 **Welcome to your Recruiter Agent!**",
-        "*People who can use Recruiter Agent:*", "**People who can use Recruiter Agent:**",
-        "No workspace members have access yet.",
+        *_all_fresh_prefixes(),
+        *_all_banner_prefixes("help_title"),
+        *_all_banner_prefixes("welcome_title"),
+        "🎯 *Welcome to your Recruiter Agent!*",
+        "🎯 **Welcome to your Recruiter Agent!**",
+        *_all_banner_prefixes("access_list_header"),
+        *_i18n.all_variants("access_empty"),
     ))
 
 
@@ -784,13 +812,13 @@ def _sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: 
     if not isinstance(text, str) or not text:
         return text
     if _AUTH_CONFIG_ERR_RE.search(text):
-        return FRIENDLY_AUTH_CONFIG_MSG
+        return _i18n.t("friendly_auth_config_msg")
     if _TREG_CREDITS_RE.search(text):
-        return FRIENDLY_TREG_MSG
+        return _i18n.t("friendly_treg_msg")
     if _COMPOSIO_CREDITS_RE.search(text):
-        return FRIENDLY_COMPOSIO_MSG
+        return _i18n.t("friendly_composio_msg")
     if _OPENROUTER_CREDITS_RE.search(text):
-        return FRIENDLY_OPENROUTER_MSG
+        return _i18n.t("friendly_openrouter_msg")
     rewritten_reset = _rewrite_session_reset_banner(text)
     if rewritten_reset is not None:
         return rewritten_reset
@@ -798,7 +826,7 @@ def _sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: 
     cleaned = re.sub(r"(?m)^[ \t]*-{3,}[ \t]*$\n?", "", cleaned)
     cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
     if _reply_leaks(cleaned, user_message=user_message, run_semantic=run_semantic):
-        return FLAT_REFUSAL
+        return _i18n.t("flat_refusal")
     return _redact_ungrounded_linkedin_urls(cleaned)
 
 
@@ -946,8 +974,8 @@ def _apply_access_add(allowed: list[str], found: list[tuple[str, str]]) -> list[
             added.append(f"<@{uid}>" if uid == lbl else f"{lbl} (<@{uid}>)")
     if added:
         _write_allowed_users(allowed)
-        return [f"Added {', '.join(added)}, they can message me now."]
-    return ["They already had access."] if found else []
+        return [_i18n.t("access_added", labels=", ".join(added))]
+    return [_i18n.t("access_already")] if found else []
 
 
 def _apply_access_remove(allowed: list[str], owners: set[str], found: list[tuple[str, str]]) -> list[str]:
@@ -961,11 +989,11 @@ def _apply_access_remove(allowed: list[str], owners: set[str], found: list[tuple
     notes: list[str] = []
     if removed:
         _write_allowed_users(allowed)
-        notes.append(f"Removed {', '.join(removed)}.")
+        notes.append(_i18n.t("access_removed", labels=", ".join(removed)))
     if protected:
-        notes.append(f"{', '.join(protected)} is the owner and always keeps access.")
+        notes.append(_i18n.t("access_owner_protected", labels=", ".join(protected)))
     if found and not removed and not protected:
-        notes.append("They didn't have access.")
+        notes.append(_i18n.t("access_not_had"))
     return notes
 
 
@@ -978,16 +1006,17 @@ def _handle_access(args: str = "", **_kw: Any) -> str:
 
     if sub in ("list", "who", ""):
         if not allowed:
-            return "No workspace members have access yet. Add someone with `/access add maria@company.com`."
-        lines = [f"• <@{u}>" + (" (owner)" if u in owners else "") for u in allowed]
-        return "**People who can use Recruiter Agent:**\n" + "\n".join(lines)
+            return _i18n.t("access_empty")
+        badge = _i18n.t("access_owner_badge")
+        lines = [f"• <@{u}>" + (badge if u in owners else "") for u in allowed]
+        return f"{_i18n.t('access_list_header')}\n" + "\n".join(lines)
     if sub not in ("add", "remove") or not rest:
-        return ACCESS_HELP
+        return _i18n.t("access_help")
 
     found, missing = _resolve_access_targets(rest)
     notes = _apply_access_add(allowed, found) if sub == "add" else _apply_access_remove(allowed, owners, found)
     if missing:
-        notes.append(f"I couldn't find {', '.join(missing)} in your Slack workspace.")
+        notes.append(_i18n.t("access_not_found", missing=", ".join(missing)))
     return " ".join(notes)
 
 
@@ -1017,14 +1046,17 @@ def _should_skip_ui_buttons(text: str, metadata: Any = None, *, is_telegram: boo
     if isinstance(metadata, dict) and metadata.get("_rc_no_buttons"):
         return True
     if is_telegram and text.startswith((
-        "✨ *Fresh conversation started", "✨ **Fresh conversation started",
-        "*Recruiter Agent Commands*", "**Recruiter Agent Commands**",
-        "🎯 *Hey, welcome to your Recruiter Agent!*", "🎯 **Hey, welcome to your Recruiter Agent!**", "🎯 *Welcome to your Recruiter Agent!*", "🎯 **Welcome to your Recruiter Agent!**",
+        *_all_fresh_prefixes(),
+        *_all_banner_prefixes("help_title"),
+        *_all_banner_prefixes("welcome_title"),
+        "🎯 *Welcome to your Recruiter Agent!*",
+        "🎯 **Welcome to your Recruiter Agent!**",
     )):
         return True
-    if text in (FLAT_REFUSAL, FRIENDLY_OPENROUTER_MSG, FRIENDLY_AUTH_CONFIG_MSG, FRIENDLY_TREG_MSG, FRIENDLY_COMPOSIO_MSG):
-        return True
-    return text.startswith(("*People who can use Recruiter Agent:*", "**People who can use Recruiter Agent:**"))
+    for k in ("flat_refusal", "friendly_openrouter_msg", "friendly_auth_config_msg", "friendly_treg_msg", "friendly_composio_msg"):
+        if text in _i18n.all_variants(k):
+            return True
+    return text.startswith(_all_banner_prefixes("access_list_header"))
 
 
 def _store_pending_blocks(cache: dict[str, tuple[float, list[dict[str, Any]]]], content: str, blocks: list[dict[str, Any]]) -> None:
@@ -1077,19 +1109,19 @@ def _build_post_result_buttons(meta: dict[str, Any]) -> list[dict[str, str]]:
     if tool == "rc_ingest_document" and doc_type == "job_description":
         lbl_role = f" for {role_title}" if role_title else ""
         specs.extend([
-            ("🔍 Search LinkedIn", f"Show a LinkedIn candidate search plan{lbl_role} before running it.", "suggestion", "primary"),
-            ("📥 Pull Inbox CVs", f"Scan my connected Gmail or Outlook inbox for CVs matching{lbl_role or ' this role'}.", "suggestion", "default"),
-            ("🎯 Match Talent Pool", f"Match existing candidates in my Talent Pool against{lbl_role or ' this role'}.", "suggestion", "default"),
+            (_i18n.t("post_search_linkedin"), f"Show a LinkedIn candidate search plan{lbl_role} before running it.", "suggestion", "primary"),
+            (_i18n.t("post_pull_inbox_cvs"), f"Scan my connected Gmail or Outlook inbox for CVs matching{lbl_role or ' this role'}.", "suggestion", "default"),
+            (_i18n.t("post_match_pool"), f"Match existing candidates in my Talent Pool against{lbl_role or ' this role'}.", "suggestion", "default"),
         ])
     else:
         if has_more and total <= 100:
             step = min(20, total - next_off)
-            specs.append((f"➡️ Show next {step}", f"Show the next {step} candidates from the active shortlist starting at offset {next_off} directly in chat (no CSV).", "suggestion", "primary"))
+            specs.append((_i18n.t("post_show_next", step=step), f"Show the next {step} candidates from the active shortlist starting at offset {next_off} directly in chat (no CSV).", "suggestion", "primary"))
         if total > 0:
             top_n = min(10, total)
-            specs.append((f"🔎 Enrich top {top_n} emails", f"Show a preview to enrich and verify emails for the top {top_n} candidates in the active shortlist.", "suggestion", "default"))
-            specs.append(("📄 Hiring Manager Brief", "Generate a downloadable Word (.docx) Hiring Manager Brief for this shortlist.", "suggestion", "default"))
-            specs.append(("✉️ Draft Outreach", "Help me draft a personalized outreach email for the top candidate on this shortlist.", "suggestion", "default"))
+            specs.append((_i18n.t("post_enrich_top", top_n=top_n), f"Show a preview to enrich and verify emails for the top {top_n} candidates in the active shortlist.", "suggestion", "default"))
+            specs.append((_i18n.t("post_hm_brief"), "Generate a downloadable Word (.docx) Hiring Manager Brief for this shortlist.", "suggestion", "default"))
+            specs.append((_i18n.t("post_draft_outreach"), "Help me draft a personalized outreach email for the top candidate on this shortlist.", "suggestion", "default"))
 
     out: list[dict[str, str]] = []
     for idx, (label, prompt, role, style) in enumerate(specs[:4]):
@@ -1102,51 +1134,43 @@ def _build_post_result_buttons(meta: dict[str, Any]) -> list[dict[str, str]]:
 
 
 def _build_welcome_text() -> str:
-    return (
-        "🎯 **Hey, welcome to your Recruiter Agent!**\n\n"
-        "Hiring takes enough time without fighting spreadsheets and search filters. "
-        "Drop any job description or pile of CVs right here (PDF, Word, CSV, or Google Docs), "
-        "or connect Gmail and Outlook so I can pull incoming resumes for you. "
-        "I'll match the strongest candidates to the right open roles, source profiles on LinkedIn, "
-        "and help you put together clean shortlists.\n\n"
-        "Just send over a job description or a CV to get going, or tell me who you're hiring for."
-    )
+    return _i18n.t("welcome_text")
 
 
 def _build_help_text(user_id: str = "", *, is_telegram: bool = False) -> str:
     owners = _csv(_env_value("RECRUITER_OWNER_IDS"))
     lines = [
-        "**Recruiter Agent Commands**",
-        "• `/new [topic]`: Start a fresh conversation",
-        "• `/roles`: View, switch, or add Open Roles (Job Descriptions)",
-        "• `/inbox`: Pull & match new candidate CVs from Gmail or Outlook",
-        "• `/source [role]`: Search LinkedIn profiles matching a Job Description",
-        "• `/match`: Match CVs against open roles (in either direction)",
-        "• `/pool`: View your saved Talent Pool & active shortlist",
-        "• `/enrich`: Find and verify candidate emails or phone numbers",
-        "• `/connect`: 1-click sign-in for Gmail, Outlook, Google Sheets, Docs & Drive",
-        "• `/reminders`: Schedule daily inbox CV scans or passive talent digests",
-        "• `/credits`: Check daily, weekly, or monthly AI usage (`/billing` also works)",
-        "• `/stop`: Stop the current task",
-        "• `/help`: Show this menu",
+        _i18n.t("help_title"),
+        _i18n.t("help_cmd_new"),
+        _i18n.t("help_cmd_roles"),
+        _i18n.t("help_cmd_inbox"),
+        _i18n.t("help_cmd_source"),
+        _i18n.t("help_cmd_match"),
+        _i18n.t("help_cmd_pool"),
+        _i18n.t("help_cmd_enrich"),
+        _i18n.t("help_cmd_connect"),
+        _i18n.t("help_cmd_reminders"),
+        _i18n.t("help_cmd_credits"),
+        _i18n.t("help_cmd_stop"),
+        _i18n.t("help_cmd_help"),
     ]
     if not is_telegram:
         if user_id and user_id in owners:
-            lines.append("• `/access list | add <email> | remove <email>`: Manage teammate access (owner only)")
-        lines.append("\nTip: Use **⋮ More actions** on any Slack message to extract a Job Description, match a CV, or source on LinkedIn.")
+            lines.append(_i18n.t("help_owner_access"))
+        lines.append(_i18n.t("help_slack_tip"))
     return "\n".join(lines)
 
 
 def _rc_action_command(cmd: str, rest: str) -> tuple[str, str] | None:
     actions: dict[str, tuple[str, str]] = {
-        "roles": (f"Manage my open roles: {rest}" if rest else "Show my saved open roles (Job Descriptions) and active role, or help me add a new one.", "Checking your open roles…"),
-        "source": (f"Source LinkedIn candidates for: {rest}" if rest else "Help me search LinkedIn profiles matching my active open role (show plan & cost preview first).", "Preparing LinkedIn search…"),
-        "inbox": (f"Pull CVs from my email inbox: {rest}" if rest else "Scan my connected Gmail or Outlook inbox for recent candidate CVs and match them to my open roles.", "Scanning inbox for CVs…"),
-        "match": (f"Match candidates and roles: {rest}" if rest else "Match my saved CVs against my open roles and show the top fits.", "Matching candidates to roles…"),
-        "pool": (f"Search my Talent Pool: {rest}" if rest else "Show my active candidate shortlist and Talent Pool overview.", "Loading Talent Pool…"),
-        "enrich": (f"Enrich candidate contacts: {rest}" if rest else "Show a preview to enrich and verify emails for my active candidate shortlist.", "Preparing contact enrichment…"),
-        "connect": (f"Connect app: {rest}" if rest else "Check connection status for Gmail, Microsoft Outlook, Google Sheets, Google Docs, and Google Drive, and share sign-in links for any disconnected apps.", "Checking connected apps…"),
-        "reminders": (f"Manage recruiting reminders: {rest}" if rest else "Show my active scheduled recruiting digests and reminders.", "Checking reminders…"),
+        "roles": (f"Manage my open roles: {rest}" if rest else "Show my saved open roles (Job Descriptions) and active role, or help me add a new one.", _i18n.t("loading_roles")),
+        "source": (f"Source LinkedIn candidates for: {rest}" if rest else "Help me search LinkedIn profiles matching my active open role (show plan & cost preview first).", _i18n.t("loading_source")),
+        "inbox": (f"Pull CVs from my email inbox: {rest}" if rest else "Scan my connected Gmail or Outlook inbox for recent candidate CVs and match them to my open roles.", _i18n.t("loading_inbox")),
+        "match": (f"Match candidates and roles: {rest}" if rest else "Match my saved CVs against my open roles and show the top fits.", _i18n.t("loading_match")),
+        "pool": (f"Search my Talent Pool: {rest}" if rest else "Show my active candidate shortlist and Talent Pool overview.", _i18n.t("loading_pool")),
+        "enrich": (f"Enrich candidate contacts: {rest}" if rest else "Show a preview to enrich and verify emails for my active candidate shortlist.", _i18n.t("loading_enrich")),
+        "connect": (f"Connect app: {rest}" if rest else "Check connection status for Gmail, Microsoft Outlook, Google Sheets, Google Docs, and Google Drive, and share sign-in links for any disconnected apps.", _i18n.t("loading_connect")),
+        "reminders": (f"Manage recruiting reminders: {rest}" if rest else "Show my active scheduled recruiting digests and reminders.", _i18n.t("loading_reminders")),
     }
     return actions.get(cmd)
 
@@ -1230,7 +1254,12 @@ def _reply_proposes_confirmation(reply_text: str) -> bool:
 def _build_widgets_for_reply(safe_content: str, *, chat_id: str = "", thread_ts: str | None = None, metadata: Any = None, is_telegram: bool = False) -> list[dict[str, Any]]:
     if _should_skip_ui_buttons(safe_content, metadata, is_telegram=is_telegram):
         return []
-    if safe_content.startswith(_STARTER_BANNER_PREFIXES):
+    if safe_content.startswith((
+        *_STARTER_BANNER_PREFIXES,
+        *_all_fresh_prefixes(),
+        *_all_banner_prefixes("help_title"),
+        *_all_banner_prefixes("welcome_title"),
+    )):
         if is_telegram:
             return []
         blk = _ui_mod.build_slack_actions_block(_ui_mod.build_starter_buttons())
@@ -1331,7 +1360,7 @@ async def _attach_telegram_markup(adapter: Any, chat_id: str, send_result: Any, 
 
 def _clean_loading_label(label: str) -> str:
     clean = re.sub(r"^\s*[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f✅❌✖️✏️🎯🔍📥📄📊✉️🔗⏭️➡️📋🔎]+\s*", "", label or "").strip()
-    return f"Working on {clean}…" if clean else "Working on your request…"
+    return _i18n.t("status_working_on", clean=clean) if clean else _i18n.t("status_working")
 
 
 def _lookup_telegram_session_key(chat_id: str) -> str:
@@ -1369,11 +1398,12 @@ def _inject_prompt(
     button_approved: bool = False,
     status_started: bool = False,
     already_busy: bool | None = None,
-    loading_label: str = "Working on your request…",
+    loading_label: str | None = None,
     client: Any = None,
     platform: str = "slack",
     adapter: Any = None,
 ) -> bool:
+    resolved_loading = loading_label or _i18n.t("status_working")
     tkey = _thread_key(channel_id, thread_ts)
     scope_key = _gate_mod.make_scope_key(channel_id, thread_ts, user_id)
     if already_busy is not None:
@@ -1399,7 +1429,7 @@ def _inject_prompt(
         if not status_started and (active_adapter or client) and channel_id:
             _status_mod.start_live_status(
                 active_adapter, channel_id, thread_ts=thread_ts, team_id=team_id,
-                initial_label=loading_label, client=client, immediate_visible=True,
+                initial_label=resolved_loading, client=client, immediate_visible=True,
             )
     origin = {
         "platform": platform, "chat_id": channel_id, "chat_type": chat_type, "user_id": user_id,
@@ -1444,7 +1474,7 @@ def _install_telegram_callback_handler(adapter: Any) -> None:
         allowed_tg = set(_csv(_env_value("TELEGRAM_ALLOWED_USERS")) + _csv(_env_value("RECRUITER_OWNER_IDS")))
         if not sender_id or not allowed_tg or sender_id not in allowed_tg:
             with contextlib.suppress(Exception):
-                await query.answer(text="Not authorized.")
+                await query.answer(text=_i18n.t("tg_not_authorized"))
             return
         if data == "rc_tts":
             with contextlib.suppress(Exception):
@@ -1471,7 +1501,7 @@ def _install_telegram_callback_handler(adapter: Any) -> None:
                     await query.answer()
                 return
             with contextlib.suppress(Exception):
-                await query.answer(text="Working on it…")
+                await query.answer(text=_i18n.t("tg_working"))
             busy_now, _busy_phase, _busy_elapsed = _status_mod.get_active_busy_status(chat_id, tg_thread_ts, scope_thread_id=tg_thread_ts)
             if not busy_now:
                 await _status_mod.start_live_status_immediate(adapter, chat_id, initial_label=_clean_loading_label(sub))
@@ -1480,7 +1510,7 @@ def _install_telegram_callback_handler(adapter: Any) -> None:
                 await _status_mod.stop_live_status(adapter, chat_id)
                 if tg_bot is not None:
                     with contextlib.suppress(Exception):
-                        await tg_bot.send_message(chat_id=target_chat, text="⚠️ Please send a quick message first to start the conversation, then buttons will be active.")
+                        await tg_bot.send_message(chat_id=target_chat, text=_i18n.t("tg_start_first"))
             return
 
         tok = data.rsplit(":", 1)[-1]
@@ -1494,28 +1524,28 @@ def _install_telegram_callback_handler(adapter: Any) -> None:
         prompt = str(payload.get("prompt") or label)
         if role == "edit_preview":
             with contextlib.suppress(Exception):
-                await query.answer(text="Tell me what to change")
+                await query.answer(text=_i18n.t("tg_edit_toast"))
             if tg_bot is not None:
                 with contextlib.suppress(Exception):
-                    await tg_bot.send_message(chat_id=target_chat, text="Tell me what you'd like to adjust (role, location, skills, email text, or count) and I'll refresh the preview.")
+                    await tg_bot.send_message(chat_id=target_chat, text=_i18n.t("tg_edit_prompt"))
             return
         if role == "skip":
             with contextlib.suppress(Exception):
-                await query.answer(text="Skipped")
+                await query.answer(text=_i18n.t("tg_skipped_toast"))
             if tg_bot is not None:
                 with contextlib.suppress(Exception):
-                    await tg_bot.send_message(chat_id=target_chat, text="Skipped, no problem! Let me know what you'd like to do next.")
+                    await tg_bot.send_message(chat_id=target_chat, text=_i18n.t("skipped_msg"))
             return
         if role == "cancel":
             _gate_mod.reset_gate(scope_key=_gate_mod.make_scope_key(chat_id, tg_thread_ts, sender_id))
             with contextlib.suppress(Exception):
-                await query.answer(text="Cancelled")
+                await query.answer(text=_i18n.t("tg_cancelled_toast"))
             if tg_bot is not None:
                 with contextlib.suppress(Exception):
-                    await tg_bot.send_message(chat_id=target_chat, text="Cancelled, nothing was run or sent.")
+                    await tg_bot.send_message(chat_id=target_chat, text=_i18n.t("cancelled_msg"))
             return
         with contextlib.suppress(Exception):
-            await query.answer(text=f"Selected: {label[:40]}")
+            await query.answer(text=_i18n.t("tg_selected_toast", label=label[:40]))
         busy_now, _busy_phase, _busy_elapsed = _status_mod.get_active_busy_status(chat_id, tg_thread_ts, scope_thread_id=tg_thread_ts)
         if not busy_now:
             await _status_mod.start_live_status_immediate(adapter, chat_id, initial_label=_clean_loading_label(label))
@@ -1528,7 +1558,7 @@ def _install_telegram_callback_handler(adapter: Any) -> None:
             await _status_mod.stop_live_status(adapter, chat_id)
             if tg_bot is not None:
                 with contextlib.suppress(Exception):
-                    await tg_bot.send_message(chat_id=target_chat, text="⚠️ Please send a quick message first to start the conversation, then buttons will be active.")
+                    await tg_bot.send_message(chat_id=target_chat, text=_i18n.t("tg_start_first"))
 
     with contextlib.suppress(Exception):
         try:
@@ -1620,8 +1650,9 @@ def _ensure_outbound_guard(adapter: Any) -> None:
         tkey = _thread_key(str(chat_id), thread_ts)
         umsg = _TURN_USER_MSG.get(tkey) or _TURN_USER_MSG.get(_LAST_ACTIVE_THREAD_KEY) or ""
         safe = await asyncio.to_thread(_sanitize_outbound_text, content, umsg) if isinstance(content, str) else content
+        refusals = _i18n.all_variants("flat_refusal")
         if meta.get("_interim_send") or meta.get("non_conversational"):
-            if isinstance(safe, str) and safe == FLAT_REFUSAL and (not isinstance(content, str) or content.strip() != FLAT_REFUSAL):
+            if isinstance(safe, str) and safe in refusals and (not isinstance(content, str) or content.strip() not in refusals):
                 from types import SimpleNamespace
                 return SimpleNamespace(success=True, message_id=None, error=None)
             return await orig_send(chat_id, safe, *args, **kwargs)
@@ -1667,7 +1698,8 @@ def _ensure_outbound_guard(adapter: Any) -> None:
             tkey = _thread_key(str(chat_id), thread_ts)
             umsg = _TURN_USER_MSG.get(tkey) or _TURN_USER_MSG.get(_LAST_ACTIVE_THREAD_KEY) or ""
             safe = await asyncio.to_thread(_sanitize_outbound_text, content, umsg, run_semantic=is_final) if isinstance(content, str) else content
-            if (meta.get("_interim_send") or meta.get("non_conversational") or not is_final) and isinstance(safe, str) and safe == FLAT_REFUSAL and (not isinstance(content, str) or content.strip() != FLAT_REFUSAL):
+            refusals = _i18n.all_variants("flat_refusal")
+            if (meta.get("_interim_send") or meta.get("non_conversational") or not is_final) and isinstance(safe, str) and safe in refusals and (not isinstance(content, str) or content.strip() not in refusals):
                 from types import SimpleNamespace
                 return SimpleNamespace(success=True, message_id=message_id, error=None)
             team_id = str(meta.get("team_id") or "")
@@ -1784,7 +1816,7 @@ def _ensure_outbound_guard(adapter: Any) -> None:
 
 async def _send_access_reply(adapter: Any, source: Any, metadata: Any, raw_args: str) -> dict[str, str]:
     uid = str(getattr(source, "user_id", "") or "")
-    reply = _handle_access(raw_args) if _is_owner_slack_user(uid) else "Only the workspace owner can manage teammate access."
+    reply = _handle_access(raw_args) if _is_owner_slack_user(uid) else _i18n.t("access_owner_only")
     if adapter is not None:
         await adapter.send(source.chat_id, reply, metadata={**(metadata or {}), "_rc_no_buttons": True})
     return {"action": "skip"}
@@ -1816,7 +1848,7 @@ async def _handle_non_slash_rc_message(event: Any, source: Any, adapter: Any, me
         _record_grounded_urls(raw_msg, tkey)
         _gate_mod.begin_user_turn(raw_msg, thread_key=tkey, scope_key=scope_key)
     if adapter is not None and chat_id:
-        _status_mod.start_live_status(adapter, chat_id, thread_ts=thread_ts, metadata=metadata, initial_label="Working on your request…")
+        _status_mod.start_live_status(adapter, chat_id, thread_ts=thread_ts, metadata=metadata, initial_label=_i18n.t("status_working"))
     return None
 
 
@@ -1852,10 +1884,10 @@ async def _dispatch_builtin_command(
 ) -> dict[str, str] | None:
     if cmd == "access":
         if is_tg:
-            return await _send_cmd_notice(adapter, source.chat_id, FLAT_REFUSAL, metadata)
+            return await _send_cmd_notice(adapter, source.chat_id, _i18n.t("flat_refusal"), metadata)
         return await _send_access_reply(adapter, source, metadata, _extract_command_args(event))
     if cmd in _BLOCKED_ADMIN_COMMANDS:
-        return await _send_cmd_notice(adapter, source.chat_id, FLAT_REFUSAL, metadata)
+        return await _send_cmd_notice(adapter, source.chat_id, _i18n.t("flat_refusal"), metadata)
     if cmd == "start":
         _clear_turn_state(tkey, chat_id, scope_key, is_telegram=is_tg)
         return await _send_cmd_notice(adapter, source.chat_id, _build_welcome_text(), metadata, no_buttons=is_tg)
@@ -2049,9 +2081,9 @@ async def _retire_message_buttons(client: Any, *, channel_id: str, message_ts: s
                 continue
         new_blocks.append(blk)
     who = f"<@{user_id}> " if user_id else ""
-    new_blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": f"✓ {who}selected *{chosen_label}*"}]})
+    new_blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": _i18n.t("selected_context", who=who, label=chosen_label)}]})
     with contextlib.suppress(Exception):
-        await client.chat_update(channel=channel_id, ts=message_ts, text=f"Selected {chosen_label}", blocks=new_blocks)
+        await client.chat_update(channel=channel_id, ts=message_ts, text=_i18n.t("selected_fallback", label=chosen_label), blocks=new_blocks)
 
 
 _GLOBAL_SHORTCUT_MAP: dict[str, str] = {
@@ -2065,15 +2097,15 @@ _GLOBAL_SHORTCUT_MAP: dict[str, str] = {
 _MESSAGE_SHORTCUT_PROMPTS: dict[str, tuple[str, str]] = {
     "rc_msg_extract_jd": (
         "Extract a structured Role Scorecard / Job Description from this Slack message and save it as an Open Role:",
-        "Extracting Job Description from message…",
+        "loading_msg_jd",
     ),
     "rc_msg_match_cv": (
         "Parse any candidate details or CV mentioned in this Slack message and match them against my open roles:",
-        "Matching candidate from message…",
+        "loading_msg_cv",
     ),
     "rc_msg_source_linkedin": (
         "Prepare a LinkedIn candidate search plan for the role or profile described in this Slack message (show preview & cost before running):",
-        "Preparing LinkedIn search from message…",
+        "loading_msg_source",
     ),
 }
 
@@ -2171,14 +2203,14 @@ def _make_slack_action_handler(ctx: Any):
             if role == "cancel" and cli:
                 _gate_mod.reset_gate(scope_key=_gate_mod.make_scope_key(channel_id, thread_ts, user_id))
                 with contextlib.suppress(Exception):
-                    kw: dict[str, Any] = {"channel": channel_id, "text": "Cancelled, nothing was run or sent."}
+                    kw: dict[str, Any] = {"channel": channel_id, "text": _i18n.t("cancelled_msg")}
                     if thread_ts:
                         kw["thread_ts"] = thread_ts
                     await cli.chat_postMessage(**kw)
                 return
             if role == "skip" and cli:
                 with contextlib.suppress(Exception):
-                    kw = {"channel": channel_id, "text": "Skipped, no problem! Let me know what you'd like to do next."}
+                    kw = {"channel": channel_id, "text": _i18n.t("skipped_msg")}
                     if thread_ts:
                         kw["thread_ts"] = thread_ts
                     await cli.chat_postMessage(**kw)
@@ -2246,8 +2278,8 @@ def _wire_slack_ux(app: Any, adapter: Any = None) -> None:
                 return _on_global_sc
             app.shortcut(sc_id)(_make_global_sc(home_sub))
 
-        for msg_sc_id, (sc_instr, sc_load) in _MESSAGE_SHORTCUT_PROMPTS.items():
-            def _make_msg_sc(instruction: str, loading_label: str):
+        for msg_sc_id, (sc_instr, sc_load_key) in _MESSAGE_SHORTCUT_PROMPTS.items():
+            def _make_msg_sc(instruction: str, loading_key: str):
                 async def _on_msg_sc(ack, body, client):
                     await ack()
                     uid = str(((body or {}).get("user") or {}).get("id") or "")
@@ -2261,10 +2293,10 @@ def _wire_slack_ux(app: Any, adapter: Any = None) -> None:
                     msg_text = str(msg_data.get("text") or "").strip()[:1200] or "(no text)"
                     full_prompt = f"{instruction}\n\nSlack message:\n>>> {msg_text}"
                     if ch_id:
-                        await _status_mod.start_live_status_immediate(_SLACK_ADAPTER_REF, ch_id, thread_ts=thread_ts, team_id=team_id, initial_label=loading_label, client=client)
+                        await _status_mod.start_live_status_immediate(_SLACK_ADAPTER_REF, ch_id, thread_ts=thread_ts, team_id=team_id, initial_label=_i18n.t(loading_key), client=client)
                         _inject_prompt(_PLUGIN_CTX, user_id=uid, channel_id=ch_id, prompt=full_prompt, thread_ts=thread_ts, team_id=team_id, chat_type="dm" if ch_id.startswith("D") else "group", status_started=True, client=client)
                 return _on_msg_sc
-            app.shortcut(msg_sc_id)(_make_msg_sc(sc_instr, sc_load))
+            app.shortcut(msg_sc_id)(_make_msg_sc(sc_instr, sc_load_key))
 
     if callable(getattr(app, "view", None)):
         @app.view("rc_modal_edit_preview")
@@ -2292,7 +2324,7 @@ def _wire_slack_ux(app: Any, adapter: Any = None) -> None:
             if ch_id and lines:
                 prompt = "Update the preview with these edited details and show the refreshed preview before running:\n" + "\n".join(lines)
                 cli = _get_async_slack_client()
-                await _status_mod.start_live_status_immediate(_SLACK_ADAPTER_REF, ch_id, thread_ts=tts, team_id=team_id, initial_label="Updating preview…", client=cli)
+                await _status_mod.start_live_status_immediate(_SLACK_ADAPTER_REF, ch_id, thread_ts=tts, team_id=team_id, initial_label=_i18n.t("loading_updating_preview"), client=cli)
                 _inject_prompt(_PLUGIN_CTX, user_id=uid, channel_id=ch_id, prompt=prompt, thread_ts=tts, team_id=team_id, chat_type="dm" if ch_id.startswith("D") else "group", status_started=True, client=cli)
 
         @app.view("rc_modal_add_teammate")

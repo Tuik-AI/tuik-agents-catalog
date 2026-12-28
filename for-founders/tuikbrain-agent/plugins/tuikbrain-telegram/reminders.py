@@ -38,6 +38,7 @@ def _load_sibling(name: str) -> Any:
 
 
 _providers = _load_sibling("providers")
+_i18n = _load_sibling("_i18n")
 MAX_USER_CRONS: int = _providers.MAX_USER_CRONS
 PROFILE_DIR: Path = _providers.PROFILE_DIR
 TUIKBRAIN_PROFILE: str = _providers.TUIKBRAIN_PROFILE
@@ -200,23 +201,21 @@ def mutate_user_reminder(action: str, job_id: str) -> tuple[bool, str]:
         return True, verb
 
 
-def render_reminders_view() -> str:
+def render_reminders_view(*, lang: str | None = None) -> str:
     reminders = _get_reminders()
     active_count = sum(1 for r in reminders if is_reminder_active(r))
     if not reminders:
-        return (
-            f"⏰ **Scheduled Reminders** (0/{MAX_USER_CRONS} active)\n\n"
-            "You don't have any personal reminders yet.\n"
-            'Ask naturally, e.g. *"Every Friday at 9am send me a weekly follow-ups recap"*.'
-        )
-    lines = [f"⏰ **Scheduled Reminders** ({active_count}/{MAX_USER_CRONS} active · {len(reminders)} total)\n"]
+        return _i18n.t("reminders_empty", lang=lang, max_crons=MAX_USER_CRONS)
+    lines = [_i18n.t("reminders_header", lang=lang, active=active_count, max_crons=MAX_USER_CRONS, total=len(reminders))]
+    active_lbl = _i18n.t("reminders_status_active", lang=lang)
+    paused_lbl = _i18n.t("reminders_status_paused", lang=lang)
     for idx, job in enumerate(reminders[:10], start=1):
         name = str(job.get("name") or "Reminder").strip()
         sched = format_schedule_display(job.get("schedule_display") or job.get("schedule") or "")
-        status = "Active" if is_reminder_active(job) else "Paused"
+        status = active_lbl if is_reminder_active(job) else paused_lbl
         sched_part = f" · {sched}" if sched else ""
         lines.append(f"{idx}. **{name}**: {status}{sched_part}")
-    lines.append("\nTap a button below to pause, resume, or remove a reminder.")
+    lines.append(_i18n.t("reminders_tap_hint", lang=lang))
     return "\n".join(lines)
 
 
@@ -230,20 +229,23 @@ def truncate_button_label(name: str, limit: int = 24) -> str:
     return cut.rstrip(" ,.:;-") + "…"
 
 
-def build_reminder_button_rows(text: str) -> list[list[dict[str, str]]]:
-    if not text.startswith("⏰ **Scheduled Reminders**"):
+def build_reminder_button_rows(text: str, *, lang: str | None = None) -> list[list[dict[str, str]]]:
+    if not text.startswith(_i18n.all_prefixes("reminders_header_prefix")):
         return []
     rows: list[list[dict[str, str]]] = []
+    pause_p = _i18n.t("btn_pause_prefix", lang=lang)
+    resume_p = _i18n.t("btn_resume_prefix", lang=lang)
+    remove_lbl = _i18n.t("btn_remove", lang=lang)
     for idx, job in enumerate(_get_reminders()[:10], start=1):
         jid = str(job.get("id") or "").strip()
         if not jid:
             continue
         short_name = truncate_button_label(str(job.get("name") or f"#{idx}"), 24)
         if is_reminder_active(job):
-            toggle = {"text": f"⏸️ Pause {short_name}", "callback_data": f"tb:cr:p:{jid}"}
+            toggle = {"text": f"{pause_p}{short_name}", "callback_data": f"tb:cr:p:{jid}"}
         else:
-            toggle = {"text": f"▶️ Resume {short_name}", "callback_data": f"tb:cr:r:{jid}"}
-        rows.append([toggle, {"text": "🗑 Remove", "callback_data": f"tb:cr:d:{jid}"}])
+            toggle = {"text": f"{resume_p}{short_name}", "callback_data": f"tb:cr:r:{jid}"}
+        rows.append([toggle, {"text": remove_lbl, "callback_data": f"tb:cr:d:{jid}"}])
     return rows[:6]
 
 

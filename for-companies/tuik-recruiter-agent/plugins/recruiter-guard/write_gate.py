@@ -3,10 +3,14 @@ email drafts/sends, external Google Sheets/Docs writes, and role deletes."""
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import importlib
+import importlib.util
 import json
 import logging
 import os
 import re
+import sys
 import tempfile
 import time
 from collections.abc import Iterator
@@ -14,6 +18,27 @@ from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("recruiter_guard.write_gate")
+
+
+def _load_i18n() -> Any:
+    if __package__:
+        with contextlib.suppress(Exception):
+            return importlib.import_module("._i18n", package=__package__)
+    tag = hashlib.sha256(str(Path(__file__).resolve().parent).encode("utf-8")).hexdigest()[:12]
+    mod_name = f"rc_guard_{tag}_i18n"
+    existing = sys.modules.get(mod_name)
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location(mod_name, Path(__file__).with_name("_i18n.py"))
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Could not load sibling module _i18n")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_i18n = _load_i18n()
 
 try:
     import fcntl
@@ -199,9 +224,17 @@ def _classify_approval(user_text: str, preview_summary: str = "") -> str:
     if low in {
         "yes", "yep", "yeah", "ok", "okay", "sure", "confirm", "approved",
         "go ahead", "run", "run it", "proceed", "continue", "i want to continue", "go on", "send it", "draft it",
+        "sí", "si", "vale", "claro", "adelante", "confirmar", "enviar", "continuar",
+        "oui", "d'accord", "confirmer", "envoyer", "lancer", "vas-y", "allez-y", "continuer",
+        "sim", "avança", "avançar", "enviar", "continuar", "pode ser", "tudo certo",
     }:
         return "approve"
-    if low in {"no", "nope", "cancel", "stop", "skip", "abort"}:
+    if low in {
+        "no", "nope", "cancel", "stop", "skip", "abort",
+        "cancelar", "parar", "saltar", "omitir",
+        "non", "annuler", "ignorer", "arrêter",
+        "não", "nao",
+    }:
         return "reject"
     return "other"
 
@@ -374,13 +407,12 @@ def requires_confirmation(tool_name: str, args: dict[str, Any] | None = None) ->
 def _block_message_for_tool(tool_name: str, args: dict[str, Any] | None = None) -> str:
     if tool_name == "rc_email_outreach":
         act = str((args or {}).get("action") or "draft").strip().lower()
-        verb = "sending this email" if act == "send" else "creating this email draft"
-        return f"Before {verb}, show the recipient, subject, and message preview first and wait for confirmation."
+        return _i18n.t("gate_email_send_msg") if act == "send" else _i18n.t("gate_email_draft_msg")
     if tool_name == "rc_export_shortlist":
-        return "Before writing to Google Sheets or Google Docs, show the destination and candidate count preview first and wait for confirmation."
+        return _i18n.t("gate_export_msg")
     if tool_name == "rc_role_manage":
-        return "Before deleting an open role, ask the recruiter to confirm first."
-    return "Before running a paid LinkedIn search or contact enrichment, show the role, filters, count, and estimated cost preview first and wait for approval."
+        return _i18n.t("gate_role_delete_msg")
+    return _i18n.t("gate_sourcing_msg")
 
 
 def _is_state_approved(state: dict[str, Any], tool_name: str = "") -> bool:
@@ -425,9 +457,9 @@ def check_action_allowed(tool_name: str, args: dict[str, Any] | None = None, *, 
         with _gate_lock(path, exclusive=False):
             store, ok = _read_store_unlocked(path)
     except OSError:
-        return "Confirmation state is unreadable; present the preview card and wait for approval."
+        return _i18n.t("gate_unreadable_msg")
     if not ok:
-        return "Confirmation state is unreadable; present the preview card and wait for approval."
+        return _i18n.t("gate_unreadable_msg")
 
     skey = make_scope_key(chat_id, thread_ts, user_id, scope_key=scope_key, thread_key=thread_key)
     raw_scope = (store.get("scopes") or {}).get(skey)
@@ -439,5 +471,5 @@ def check_action_allowed(tool_name: str, args: dict[str, Any] | None = None, *, 
     if not _is_state_approved(state, tool_name):
         return _block_message_for_tool(tool_name, args)
     if _is_duplicate_write(state, tool_name, args, skey):
-        return "That exact email or export was just completed moments ago in this conversation."
+        return _i18n.t("gate_duplicate_msg")
     return None

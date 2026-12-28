@@ -7,6 +7,7 @@ import contextlib
 import time
 from typing import Any
 
+from . import _i18n
 from . import _runtime as runtime
 from ._constants import SLOW_TURN_DELAY_S, STATUS_FALLBACK_STEPS
 
@@ -30,11 +31,12 @@ def format_elapsed(seconds: float) -> str:
     return f"{hrs}h {rem // 60}m"
 
 
-def _format_heartbeat_text(base_phase: str, elapsed_s: float) -> str:
-    stem = (base_phase or "Working on your research").rstrip(".… ").strip() or "Working on your research"
+def _format_heartbeat_text(base_phase: str, elapsed_s: float, *, lang: str | None = None) -> str:
+    default_stem = _i18n.t("heartbeat_default_stem", lang=lang)
+    stem = (base_phase or default_stem).rstrip(".… ").strip() or default_stem
     if elapsed_s < 60.0:
-        return f"{stem} (working in the background, please wait a moment)…"
-    return f"{stem} ({format_elapsed(elapsed_s)} elapsed, working in the background, please wait a few minutes)…"
+        return _i18n.t("heartbeat_short", lang=lang, stem=stem)
+    return _i18n.t("heartbeat_long", lang=lang, stem=stem, elapsed=format_elapsed(elapsed_s))
 
 
 def mark_tool_started(chat_id: str) -> None:
@@ -82,7 +84,7 @@ def get_active_busy_status(chat_id: str, *, gateway: Any = None, source: Any = N
     )
     if not is_live:
         return False, "", 0.0
-    phase = runtime.CURRENT_TOOL_LABEL.get(chat_id) or STATUS_FALLBACK_STEPS[0]
+    phase = runtime.CURRENT_TOOL_LABEL.get(chat_id) or _i18n.get_fallback_steps()[0]
     started = runtime.STATUS_STARTED_AT.get(chat_id, now)
     return True, phase, max(0.0, now - started)
 
@@ -186,7 +188,7 @@ def _status_still_active(chat_id: str, generation: int) -> bool:
 
 
 async def _send_initial_status(bot: Any, chat_id: str, target_id: Any, generation: int) -> int | None:
-    initial_text = runtime.CURRENT_TOOL_LABEL.get(chat_id) or STATUS_FALLBACK_STEPS[0]
+    initial_text = runtime.CURRENT_TOOL_LABEL.get(chat_id) or _i18n.get_fallback_steps()[0]
     try:
         message = await bot.send_message(chat_id=target_id, text=initial_text)
     except Exception:
@@ -230,19 +232,20 @@ async def _poll_status_fallbacks(
         if callable(send_action):
             with contextlib.suppress(Exception):
                 await send_action(chat_id=target_id, action="typing")
+        steps = _i18n.get_fallback_steps()
         can_step = (
             msg_id
             and chat_id not in runtime.CURRENT_TOOL_LABEL
-            and fallback_idx < len(STATUS_FALLBACK_STEPS)
+            and fallback_idx < len(steps)
             and now - last_fallback_edit >= STATUS_EDIT_INTERVAL_S
         )
         if can_step:
-            await _edit_status(bot, target_id, msg_id, STATUS_FALLBACK_STEPS[fallback_idx])
+            await _edit_status(bot, target_id, msg_id, steps[fallback_idx])
             fallback_idx += 1
             last_fallback_edit = now
             last_heartbeat_edit = now
         elif msg_id and elapsed >= STATUS_HEARTBEAT_S and (now - last_heartbeat_edit) >= STATUS_HEARTBEAT_S:
-            base_label = runtime.CURRENT_TOOL_LABEL.get(chat_id) or STATUS_FALLBACK_STEPS[min(fallback_idx - 1, len(STATUS_FALLBACK_STEPS) - 1)]
+            base_label = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[min(fallback_idx - 1, len(steps) - 1)]
             await _edit_status(bot, target_id, msg_id, _format_heartbeat_text(base_label, elapsed))
             last_heartbeat_edit = now
 

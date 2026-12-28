@@ -1,0 +1,95 @@
+_metadata:
+  major_version: 1
+  minor_version: 1
+display_information:
+  name: Project Manager Agent
+  description: Private Product Manager assistant in Slack connected to Notion.
+  background_color: "#0F172A"
+features:
+  app_home:
+    home_tab_enabled: true
+    messages_tab_enabled: true
+    messages_tab_read_only_enabled: false
+  bot_user:
+    display_name: Project Manager Agent
+    always_online: true
+  assistant_view:
+    assistant_description: Chat with Project Manager Agent about Notion tasks, PRDs, and bug reports.
+  slash_commands:
+    - command: /new
+      description: Start a fresh conversation with Project Manager Agent
+      should_escape: false
+      usage_hint: "[optional topic]"
+    - command: /tasks
+      description: Show open Notion tasks ordered by priority
+      should_escape: false
+      usage_hint: "[optional filter]"
+    - command: /prd
+      description: Draft a PRD and publish it to Notion after approval
+      should_escape: false
+      usage_hint: "[feature idea]"
+    - command: /bug
+      description: File a bug report to Notion from a Slack thread or description
+      should_escape: false
+      usage_hint: "[bug summary]"
+    - command: /find
+      description: Search pages and databases in your Notion workspace
+      should_escape: false
+      usage_hint: "[query]"
+    - command: /pm
+      description: Open the Project Manager Agent overview and quick actions
+      should_escape: false
+    - command: /reminders
+      description: View or schedule recurring Notion digest reminders
+      should_escape: false
+      usage_hint: "[optional schedule]"
+    - command: /stop
+      description: Cancel an in-progress response
+      should_escape: false
+    - command: /help
+      description: Show Project Manager Agent commands and quick actions
+      should_escape: false
+    - command: /access
+      description: Choose who can use Project Manager Agent (owner only)
+      should_escape: false
+      usage_hint: "list | add <email> | remove <email>"
+oauth_config:
+  scopes:
+    bot:
+      - app_mentions:read
+      - assistant:write
+      - channels:history
+      - channels:read
+      - chat:write
+      - commands
+      - files:read
+      - files:write
+      - groups:history
+      - groups:read
+      - im:history
+      - im:read
+      - im:write
+      - mpim:history
+      - mpim:read
+      - reactions:read
+      - reactions:write
+      - users:read
+      - users:read.email
+settings:
+  event_subscriptions:
+    bot_events:
+      - app_home_opened
+      - app_mention
+      - assistant_thread_context_changed
+      - assistant_thread_started
+      - message.channels
+      - message.groups
+      - message.im
+      - message.mpim
+      - reaction_added
+      - reaction_removed
+  interactivity:
+    is_enabled: true
+  org_deploy_enabled: false
+  socket_mode_enabled: true
+  token_rotation_enabled: false

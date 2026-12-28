@@ -336,11 +336,17 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
     chat_id_s = str(chat_id or "")
     umsg = runtime.LAST_USER_MSG.get(chat_id_s, "")
     meta_dict = metadata if isinstance(metadata, dict) else {}
+    from . import _i18n as i18n
+
     if meta_dict.get("_interim_send") or meta_dict.get("non_conversational"):
         from types import SimpleNamespace
 
         final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
-        if final_text in (WHITE_LABEL_DEFLECTION, SNAG_MSG) and content.strip() != final_text:
+        low_final = final_text.strip().lower()
+        is_fallback = final_text in (WHITE_LABEL_DEFLECTION, SNAG_MSG) or any(
+            low_final.startswith(m) for m in (*i18n.all_markers_for("deflection"), *i18n.all_markers_for("snag"))
+        )
+        if is_fallback and content.strip() != final_text:
             return SimpleNamespace(success=True, message_id=None, error=None)
         extra.pop("reply_markup", None)
         extra.pop("reply_keyboard", None)
@@ -359,7 +365,11 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
     if metadata is not None:
         extra["metadata"] = metadata
 
-    if _consume_plain_send(chat_id_s, content) or _RESET_BANNER_MARKER in final_text.lower():
+    low_final = final_text.strip().lower()
+    is_reset_banner = _RESET_BANNER_MARKER in low_final or any(
+        low_final.startswith(m) for m in i18n.all_markers_for("new_head")
+    )
+    if _consume_plain_send(chat_id_s, content) or is_reset_banner:
         if isinstance(metadata, dict):
             extra["metadata"] = {k: v for k, v in metadata.items() if k != "reply_keyboard"}
         return await orig(chat_id, final_text, **extra)

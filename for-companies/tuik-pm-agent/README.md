@@ -51,6 +51,9 @@ We built the **Project Manager Agent** at [tuik.ai](https://tuik.ai) to close th
 ### 🎙️ Handles text, screenshots, and voice notes
 - Send a quick voice note or screenshot in Slack, and the agent understands it cleanly using the same single OpenRouter key.
 
+### 🌍 Works in 4 languages
+- Chat or send voice notes in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, or **Portuguese (`pt-PT`)**. The agent switches automatically to match your message, and you can set your default language anytime via `TUIK_AGENT_LANG` in `.env`.
+
 ---
 
 ## 💬 Handy Slack Commands
@@ -120,7 +123,7 @@ cd tuik-free-agents-catalog
 bash install.sh --agent tuik-pm-agent
 ```
 
-1. Open `.env` and fill in `OPENROUTER_API_KEY`, `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `SLACK_ALLOWED_USERS`, and `PM_AGENT_OWNER_IDS`.
+1. Open `.env` and fill in `OPENROUTER_API_KEY`, `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `SLACK_ALLOWED_USERS`, and `PM_AGENT_OWNER_IDS` (plus optional `TUIK_AGENT_LANG` if you want to default to `es-ES`, `fr-FR`, or `pt-PT`).
 2. In `config.yaml`, replace `REPLACE_WITH_SLACK_ADMIN_USER_ID` with your Slack member ID (`U...`) so you can run owner commands like `/access`.
 3. Sign in to Notion once:
 

@@ -37,6 +37,7 @@ def _load_sibling(name: str) -> Any:
 
 
 _providers = _load_sibling("providers")
+_i18n = _load_sibling("_i18n")
 _text_utils = _load_sibling("text_utils")
 _reminders = _load_sibling("reminders")
 _state = _load_sibling("state")
@@ -224,18 +225,14 @@ async def cmd_summary(args: str = "") -> str:
 async def cmd_search(args: str = "") -> str:
     query = args.strip()
     if not query:
-        return "🔍 Usage: `/search <topic, person, company, or meeting>`"
+        return _i18n.t("search_usage")
     data = await call_tb(["search", query, "--limit", "8", "--json"])
     if data.get("error"):
-        return f"⚠️ Search failed: {_text_utils.friendly_cli_error(str(data['error']))}"
+        return f"⚠️ {_text_utils.friendly_cli_error(str(data['error']))}"
     results = data.get("hits") or data.get("results") or []
     safe_q = _text_utils.sanitize_md_inline(query)
     if not results:
-        return (
-            f"🔍 **No saved notes matched '{safe_q}'**\n\n"
-            "Send me a quick note or voice memo to save it, "
-            "or tap **Connect Apps** below to sync your tools."
-        )
+        return _i18n.t("search_no_match", query=safe_q)
     lines = [f"🔍 **Search results for '{safe_q}':**\n"]
     for item in results[:8]:
         title = _text_utils.sanitize_md_inline(str(item.get("title") or item.get("slug") or "Note"))
@@ -275,7 +272,7 @@ def render_loops_view(loops: list[dict[str, Any]], *, chat_id: str = "") -> str:
     if not loops:
         if chat_id:
             _state.store_open_loops(chat_id, [])
-        return "✅ You're all caught up, no open follow-ups!"
+        return _i18n.t("loops_caught_up")
 
     mine, theirs = _partition_open_loops(loops)
     mine_shown = mine[:15]
@@ -283,9 +280,9 @@ def render_loops_view(loops: list[dict[str, Any]], *, chat_id: str = "") -> str:
     displayed = mine_shown + theirs_shown
     _state.store_open_loops(chat_id, displayed)
 
-    lines = [f"✅ **Open Follow-Ups ({len(loops)}):**\n"]
+    lines = [_i18n.t("loops_header", count=len(loops))]
     if mine_shown:
-        lines.append("🤝 **Your Promises**")
+        lines.append(_i18n.t("loops_mine"))
         for lp in mine_shown:
             lid = lp.get("id") or ""
             title = _text_utils.sanitize_md_inline(str(lp.get("title") or "").strip())
@@ -295,7 +292,7 @@ def render_loops_view(loops: list[dict[str, Any]], *, chat_id: str = "") -> str:
         if theirs_shown:
             lines.append("")
     if theirs_shown:
-        lines.append("⏳ **Waiting on Others**")
+        lines.append(_i18n.t("loops_theirs"))
         for lp in theirs_shown:
             lid = lp.get("id") or ""
             title = _text_utils.sanitize_md_inline(str(lp.get("title") or "").strip())
@@ -303,12 +300,12 @@ def render_loops_view(loops: list[dict[str, Any]], *, chat_id: str = "") -> str:
             due = f" (due {lp['due_date']})" if lp.get("due_date") else ""
             lines.append(f"• `{lid}` **{title}**{person}{due}")
 
-    lines.append("\nTap a button below to mark one done (or use `/loops done <id>`).")
+    lines.append(_i18n.t("loops_tap_hint"))
     return "\n".join(lines)
 
 
 def build_loops_button_rows(text: str, *, chat_id: str = "") -> list[list[dict[str, str]]]:
-    if not (text or "").strip().startswith("✅ **Open Follow-Ups"):
+    if not (text or "").strip().startswith(_i18n.all_prefixes("loops_header_prefix")):
         return []
     items: list[tuple[str, str]] = []
     cached = _state.get_open_loops(chat_id)
@@ -321,8 +318,9 @@ def build_loops_button_rows(text: str, *, chat_id: str = "") -> list[list[dict[s
         for match in _LOOP_LINE_RE.finditer(text):
             items.append((match.group(1), match.group(2).strip()))
     rows: list[list[dict[str, str]]] = []
+    done_prefix = _i18n.t("btn_done_prefix")
     for lid, title in items[:6]:
-        btn_label = _truncate_button_text(f"✅ Done: {title}", 44)
+        btn_label = _truncate_button_text(f"{done_prefix}{title}", 44)
         rows.append([{"text": btn_label, "callback_data": f"tb:lp:done:{lid}"}])
     return rows
 
@@ -632,19 +630,19 @@ async def cmd_sync(_args: str = "", *, chat_id: str = "") -> str:
         _state.store_dynamic_button_rows("sync_issues", chat_id, btn_rows)
         count_note = ""
         if isinstance(indexed, int) and indexed > 0:
-            count_note = f" (updated {indexed} note(s))"
+            count_note = f" ({indexed})"
         elif isinstance(added, int) and added > 0:
-            count_note = f" (imported {added} new note(s))"
-        lines = [f"⚠️ **Sync finished with issues{count_note}**\n"]
+            count_note = f" (+{added})"
+        lines = [f"{_i18n.t('sync_issues_prefix')}{count_note}**\n"]
         for issue in issues[:6]:
             lines.append(f"• {issue['message']}")
-        lines.append("\nTap a button below to reconnect or top up.")
+        lines.append(_i18n.t("sync_issues_footer"))
         return "\n".join(lines)
 
     if isinstance(indexed, int):
-        return f"🔄 **Sync complete!** Updated {indexed} note(s)."
+        return _i18n.t("sync_complete_indexed", count=indexed)
     if isinstance(added, int):
-        return f"🔄 **Sync complete!** Imported {added} new note(s)."
+        return _i18n.t("sync_complete_added", count=added)
     summary = str(data.get("summary") or data.get("status") or "Sync completed.").strip()
     return f"🔄 {summary}"
 
@@ -931,8 +929,8 @@ def build_connect_button_rows(text: str, *, chat_id: str = "") -> list[list[dict
         ]
         rows.append(
             [
-                {"text": "✏️ Edit Labels", "callback_data": "tb:labels"},
-                {"text": "🔄 Sync Now", "callback_data": "tb:sync"},
+                {"text": _i18n.t("btn_edit_labels"), "callback_data": "tb:labels"},
+                {"text": _i18n.t("btn_sync_now"), "callback_data": "tb:sync"},
             ]
         )
         return rows
@@ -957,36 +955,27 @@ def build_connect_button_rows(text: str, *, chat_id: str = "") -> list[list[dict
             lbl = str(acct.get("alias") or "no label").strip()
             btn_text = _truncate_button_text(f"{acct['emoji']} {short_ident} · {lbl}")
             rows.append([{"text": btn_text, "callback_data": cb_data}])
-        rows.append([{"text": "⬅️ Back to Connected Apps", "callback_data": "tb:connect"}])
+        rows.append([{"text": _i18n.t("btn_back_apps"), "callback_data": "tb:connect"}])
         return rows
     if s.startswith("✏️ **Rename "):
-        return [[{"text": "✖️ Cancel", "callback_data": "tb:lbl_cancel"}]]
+        return [[{"text": _i18n.t("btn_cancel"), "callback_data": "tb:lbl_cancel"}]]
     if s.startswith("✅ **Account Label Updated**"):
         return [[
-            {"text": "✏️ Edit Another Label", "callback_data": "tb:labels"},
-            {"text": "🔌 Back to Apps", "callback_data": "tb:connect"},
+            {"text": _i18n.t("btn_edit_another_label"), "callback_data": "tb:labels"},
+            {"text": _i18n.t("btn_back_to_apps"), "callback_data": "tb:connect"},
         ]]
     return []
 
 
-def render_timezone_picker() -> str:
-    return (
-        "🌍 **Choose Your Timezone**\n\n"
-        "Pick your region below so daily summaries and scheduled reminders arrive at the right local time:"
-    )
+def render_timezone_picker(*, lang: str | None = None) -> str:
+    return _i18n.t("tz_picker", lang=lang)
 
 
-def render_custom_timezone_prompt() -> str:
-    return (
-        "🌍 **Enter Your Timezone**\n\n"
-        "Send your city, IANA zone, or UTC offset in your next message, for example:\n"
-        "• `New York`, `London`, `Berlin`, `Dubai`, `Singapore`, `Tokyo`\n"
-        "• `America/Toronto`, `Asia/Kolkata`, `UTC+2`, or `UTC-5`\n\n"
-        "Or tap Cancel to keep your current schedule."
-    )
+def render_custom_timezone_prompt(*, lang: str | None = None) -> str:
+    return _i18n.t("tz_custom_prompt", lang=lang)
 
 
-def build_timezone_button_rows() -> list[list[dict[str, str]]]:
+def build_timezone_button_rows(*, lang: str | None = None) -> list[list[dict[str, str]]]:
     rows: list[list[dict[str, str]]] = []
     buf: list[dict[str, str]] = []
     for label, tz_name in TIMEZONE_QUICK_PICKS:
@@ -994,32 +983,32 @@ def build_timezone_button_rows() -> list[list[dict[str, str]]]:
         if len(buf) == 2:
             rows.append(buf)
             buf = []
-    buf.append({"text": "✏️ Custom City / UTC", "callback_data": "tb:tz:custom"})
+    buf.append({"text": _i18n.t("btn_custom_tz", lang=lang), "callback_data": "tb:tz:custom"})
     rows.append(buf)
     return rows
 
 
-def build_starter_button_rows() -> list[list[dict[str, str]]]:
+def build_starter_button_rows(*, lang: str | None = None) -> list[list[dict[str, str]]]:
     return [
-        [{"text": "🔗 Connect Gmail & Calendar", "callback_data": "tb:start:connect"}],
-        [{"text": "🎙️ Try a 10-sec Voice Note", "callback_data": "tb:start:voice"}],
-        [{"text": "🌍 Set My Timezone", "callback_data": "tb:start:tz"}],
+        [{"text": _i18n.t("btn_starter_connect", lang=lang), "callback_data": "tb:start:connect"}],
+        [{"text": _i18n.t("btn_starter_voice", lang=lang), "callback_data": "tb:start:voice"}],
+        [{"text": _i18n.t("btn_starter_tz", lang=lang), "callback_data": "tb:start:tz"}],
     ]
 
 
 def build_static_button_rows(text: str, *, chat_id: str = "") -> list[list[dict[str, str]]]:
     s = (text or "").strip()
-    if s.startswith(("🧠 **Hey, welcome to your Second Brain!", "🧠 **Welcome to Tuik Brain —")):
+    if s.startswith(("🧠 **Hey, welcome to your Second Brain!", "🧠 **Welcome to Tuik Brain —", *_i18n.all_prefixes("welcome_starter"))):
         return build_starter_button_rows()
-    if s.startswith("🌍 **Choose Your Timezone**"):
+    if s.startswith(_i18n.all_prefixes("tz_picker")):
         return build_timezone_button_rows()
-    if s.startswith("🌍 **Enter Your Timezone**"):
-        return [[{"text": "✖️ Cancel", "callback_data": "tb:tz_cancel"}]]
-    if s.startswith("🔍 **No saved notes matched "):
-        return [[{"text": "🔗 Connect Apps", "callback_data": "tb:connect"}]]
-    if s.startswith("⚠️ **Sync finished with issues"):
+    if s.startswith(_i18n.all_prefixes("tz_custom_prompt")):
+        return [[{"text": _i18n.t("btn_cancel"), "callback_data": "tb:tz_cancel"}]]
+    if s.startswith(_i18n.all_prefixes("search_no_match_prefix")):
+        return [[{"text": _i18n.t("btn_connect_apps"), "callback_data": "tb:connect"}]]
+    if s.startswith(_i18n.all_prefixes("sync_issues_prefix")):
         return _state.peek_dynamic_button_rows("sync_issues", chat_id, consume=True) or _fallback_sync_buttons_from_text(s)
-    if s.startswith("✅ **Open Follow-Ups"):
+    if s.startswith(_i18n.all_prefixes("loops_header_prefix")):
         return build_loops_button_rows(s, chat_id=chat_id)
     if s.startswith("⚠️ **Confirm Follow-Up Removal**"):
         return _state.peek_dynamic_button_rows("loop_dismiss", chat_id, consume=True)
@@ -1044,10 +1033,10 @@ async def is_brain_empty(*, timeout_s: int = 5) -> bool:
     return total == 0 and len(connected) == 0
 
 
-async def render_start_message() -> str:
+async def render_start_message(*, lang: str | None = None) -> str:
     if await is_brain_empty():
-        return STARTER_WELCOME_TEXT
-    return WELCOME_TEXT
+        return _providers.get_starter_welcome_text(lang=lang)
+    return _providers.get_welcome_text(lang=lang)
 
 
 async def apply_account_rename(acct: dict[str, Any], new_alias: str) -> str:

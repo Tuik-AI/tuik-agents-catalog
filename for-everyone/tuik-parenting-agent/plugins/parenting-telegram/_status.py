@@ -7,6 +7,7 @@ import contextlib
 import time
 from typing import Any
 
+from . import _i18n as i18n
 from . import _runtime as runtime
 from ._constants import SLOW_TURN_DELAY_S, STATUS_FALLBACK_STEPS
 
@@ -30,11 +31,16 @@ def format_elapsed(seconds: float) -> str:
     return f"{hrs}h {rem // 60}m"
 
 
-def _format_heartbeat_text(base_phase: str, elapsed_s: float) -> str:
-    stem = (base_phase or "Working on your request").rstrip(".… ").strip() or "Working on your request"
+def _steps_for(chat_id: str) -> tuple[str, ...]:
+    return i18n.status_steps(runtime.CHAT_LANG_HINT.get(chat_id, ""))
+
+
+def _format_heartbeat_text(base_phase: str, elapsed_s: float, chat_id: str = "") -> str:
+    lang = runtime.CHAT_LANG_HINT.get(chat_id, "")
+    stem = (base_phase or _steps_for(chat_id)[0]).rstrip(".… ").strip() or _steps_for(chat_id)[0]
     if elapsed_s < 60.0:
-        return f"{stem} (working in the background, please wait a moment)…"
-    return f"{stem} ({format_elapsed(elapsed_s)} elapsed, working in the background, please wait a few minutes)…"
+        return f"{stem} ({i18n.t('heartbeat_short', lang)})…"
+    return f"{stem} ({format_elapsed(elapsed_s)} {i18n.t('heartbeat_long', lang)})…"
 
 
 def mark_tool_started(chat_id: str) -> None:
@@ -183,7 +189,8 @@ async def _send_initial_status_msg(target: Any, chat_id: str, generation: int) -
     if bot is None or not hasattr(bot, "send_message"):
         return None, None, 0
     target_id = _chat_target(chat_id)
-    initial_text = runtime.CURRENT_TOOL_LABEL.get(chat_id) or STATUS_FALLBACK_STEPS[0]
+    steps = _steps_for(chat_id)
+    initial_text = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[0]
     try:
         message = await bot.send_message(chat_id=target_id, text=initial_text)
     except Exception:
@@ -227,20 +234,21 @@ async def _poll_fallback_status(
         if callable(send_action):
             with contextlib.suppress(Exception):
                 await send_action(chat_id=target_id, action="typing")
+        steps = _steps_for(chat_id)
         can_step = (
             msg_id
             and chat_id not in runtime.CURRENT_TOOL_LABEL
-            and fallback_idx < len(STATUS_FALLBACK_STEPS)
+            and fallback_idx < len(steps)
             and now - last_fallback_edit >= STATUS_EDIT_INTERVAL_S
         )
         if can_step:
-            await _edit_status(bot, target_id, msg_id, STATUS_FALLBACK_STEPS[fallback_idx])
+            await _edit_status(bot, target_id, msg_id, steps[fallback_idx])
             fallback_idx += 1
             last_fallback_edit = now
             last_heartbeat_edit = now
         elif msg_id and elapsed >= STATUS_HEARTBEAT_S and (now - last_heartbeat_edit) >= STATUS_HEARTBEAT_S:
-            base_label = runtime.CURRENT_TOOL_LABEL.get(chat_id) or STATUS_FALLBACK_STEPS[min(fallback_idx - 1, len(STATUS_FALLBACK_STEPS) - 1)]
-            await _edit_status(bot, target_id, msg_id, _format_heartbeat_text(base_label, elapsed))
+            base_label = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[min(fallback_idx - 1, len(steps) - 1)]
+            await _edit_status(bot, target_id, msg_id, _format_heartbeat_text(base_label, elapsed, chat_id))
             last_heartbeat_edit = now
 
 

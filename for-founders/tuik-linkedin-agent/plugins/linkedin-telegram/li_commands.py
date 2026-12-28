@@ -6,6 +6,7 @@ import asyncio
 from typing import Any
 
 from li_crons import format_reminders_message, list_user_reminders, mutate_user_reminder
+import li_i18n
 import store
 import zernio_client
 
@@ -16,8 +17,13 @@ async def cmd_style(_raw_args: str) -> str:
     negative_examples = state.get("negative_examples") or []
     profile = state.get("profile") or {}
     lines = [
-        f"🎨 **Your Writing Style ({len(examples)}/{state['max_examples']} examples · "
-        f"{len(negative_examples)}/{state.get('max_negative_examples', 2)} anti-examples)**\n"
+        li_i18n.t(
+            "style_header",
+            ex_count=len(examples),
+            max_ex=state["max_examples"],
+            neg_count=len(negative_examples),
+            max_neg=state.get("max_negative_examples", 2),
+        )
     ]
     if profile.get("filled"):
         if profile.get("author_name"):
@@ -45,10 +51,7 @@ async def cmd_style(_raw_args: str) -> str:
 
 def _style_example_lines(state: dict[str, Any], examples: list[dict[str, Any]]) -> list[str]:
     if not examples:
-        return [
-            "You haven't added any writing examples yet, and this is the #1 thing that makes your posts sound like you instead of AI.\n\n"
-            "Send up to **4 posts or articles you've written**, drop your **LinkedIn profile URL**, or tap a button below to start!"
-        ]
+        return [li_i18n.t("style_empty")]
     lines = ["**Saved examples (sound like this):**"]
     for example in examples:
         lines.append(f"{example['slot']}. **{example['title']}** ({example['kind']}, {example['word_count']} words)")
@@ -72,7 +75,7 @@ def _draft_status_badge(draft: dict[str, Any]) -> str:
 async def cmd_drafts(_raw_args: str) -> str:
     local = await asyncio.to_thread(store.list_drafts, 8)
     queued = await asyncio.to_thread(zernio_client.list_posts, status="scheduled", limit=5)
-    lines = ["📝 **Your LinkedIn Drafts & Queue**\n"]
+    lines = [li_i18n.t("drafts_header")]
     if queued.get("ok") and queued.get("posts"):
         lines.append("**Scheduled on LinkedIn:**")
         for post in queued["posts"]:
@@ -92,14 +95,14 @@ async def cmd_drafts(_raw_args: str) -> str:
                 f"{_draft_status_badge(draft)}{score}{image}"
             )
     if not local_drafts and not (queued.get("ok") and queued.get("posts")):
-        lines.append("No drafts or scheduled posts yet. Tell me a topic or story and I'll write your first draft!")
+        lines.append(li_i18n.t("drafts_empty"))
     return "\n".join(lines)
 
 
 async def cmd_connect(_raw_args: str) -> str:
     status = await asyncio.to_thread(zernio_client.get_linkedin_status)
     if not status.get("ok"):
-        return f"⚠️ {status.get('error', 'Publishing service is unavailable right now.')}"
+        return f"⚠️ {status.get('error') or li_i18n.t('connect_unavailable')}"
     accounts = status.get("accounts") or []
     if accounts:
         lines = [f"🔗 **LinkedIn Publishing Status: Connected ({len(accounts)} account{'s' if len(accounts) != 1 else ''})**\n"]
@@ -113,27 +116,15 @@ async def cmd_connect(_raw_args: str) -> str:
 
     connect = await asyncio.to_thread(zernio_client.get_connect_url)
     if connect.get("ok") and connect.get("auth_url"):
-        return (
-            "🔗 **Connect Your LinkedIn Account**\n\n"
-            "No LinkedIn profile or company page is linked yet. Tap the button below to connect in one step so I can publish, "
-            "schedule, and track your post analytics (I will **never** post without your OK).\n\n"
-            f"→ [Tap here to connect LinkedIn]({connect['auth_url']})"
-        )
-    return "⚠️ Couldn't start LinkedIn sign-in right now. Please try `/connect` again in a moment."
+        return li_i18n.t("connect_card_unlinked", auth_url=connect["auth_url"])
+    return li_i18n.t("connect_failed")
 
 
 async def cmd_ideas(raw_args: str) -> str:
     topic = (raw_args or "").strip()
     if topic:
-        return (
-            f'💡 Got it! Send me a quick reply saying "Give me 3 LinkedIn post ideas about {topic}" '
-            "and I'll research live posts in your niche and pitch 3 disruptive hooks in your voice!"
-        )
-    return (
-        "💡 **Want 3 tailored LinkedIn post ideas?**\n\n"
-        'Just reply with a topic, industry, or rough experience (e.g. "AI agents for small businesses" or '
-        '"a hiring mistake I made") and I\'ll scan what\'s working on LinkedIn right now and pitch 3 hooks in your style.'
-    )
+        return li_i18n.t("ideas_prompt_topic", topic=topic)
+    return li_i18n.t("ideas_prompt_empty")
 
 
 async def cmd_reminders(raw_args: str) -> str:

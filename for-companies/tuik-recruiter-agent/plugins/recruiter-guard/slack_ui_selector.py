@@ -28,16 +28,16 @@ DEFAULT_DECISION_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 LEAK_DECISION_THRESHOLD = 0.70
 
 
-def _load_decision_api() -> Any:
+def _load_sibling_mod(name: str) -> Any:
     if __package__ and __package__ in sys.modules:
-        return importlib.import_module(".decision_api", package=__package__)
+        return importlib.import_module(f".{name}", package=__package__)
     parent = Path(__file__).resolve().parent
     tag = hashlib.sha256(str(parent).encode("utf-8")).hexdigest()[:12]
-    mod_name = f"rc_guard_{tag}_decision_api"
+    mod_name = f"rc_guard_{tag}_{name}"
     existing = sys.modules.get(mod_name)
     if existing is not None:
         return existing
-    spec = importlib.util.spec_from_file_location(mod_name, parent / "decision_api.py")
+    spec = importlib.util.spec_from_file_location(mod_name, parent / f"{name}.py")
     if spec is None or spec.loader is None:
         return None
     mod = importlib.util.module_from_spec(spec)
@@ -46,7 +46,8 @@ def _load_decision_api() -> Any:
     return mod
 
 
-_decision_api = _load_decision_api()
+_decision_api = _load_sibling_mod("decision_api")
+_i18n = _load_sibling_mod("_i18n")
 
 HOME_PROMPTS: dict[str, str] = {
     "roles": "Show my open roles (Job Descriptions) and active role, or help me add a new Job Description.",
@@ -264,7 +265,7 @@ _RC_OPT_RULES: dict[str, str] = {
 def _rc_confirmation_buttons(preview_kind: str) -> list[dict[str, str]]:
     if preview_kind == "external_write":
         confirm_btn = DynamicSlackButton(
-            label="Approve & Send",
+            label=_i18n.t("btn_approve_send"),
             emoji="✅",
             prompt="Yes, go ahead and send/export this now.",
             role="confirm_action",
@@ -272,7 +273,7 @@ def _rc_confirmation_buttons(preview_kind: str) -> list[dict[str, str]]:
         )
     elif preview_kind == "role_delete":
         confirm_btn = DynamicSlackButton(
-            label="Confirm Delete",
+            label=_i18n.t("btn_confirm_delete"),
             emoji="🗑️",
             prompt="Yes, confirm deleting that role.",
             role="confirm_action",
@@ -280,7 +281,7 @@ def _rc_confirmation_buttons(preview_kind: str) -> list[dict[str, str]]:
         )
     else:
         confirm_btn = DynamicSlackButton(
-            label="Approve & Run",
+            label=_i18n.t("btn_approve_run"),
             emoji="✅",
             prompt="Yes, looks good, go ahead and run it now.",
             role="confirm_action",
@@ -292,14 +293,14 @@ def _rc_confirmation_buttons(preview_kind: str) -> list[dict[str, str]]:
         buttons=[
             confirm_btn,
             DynamicSlackButton(
-                label="Edit Details",
+                label=_i18n.t("btn_edit_details"),
                 emoji="✏️",
                 prompt="I'd like to adjust the details before proceeding.",
                 role="edit_preview",
                 style="default",
             ),
             DynamicSlackButton(
-                label="Cancel",
+                label=_i18n.t("btn_cancel"),
                 emoji="❌",
                 prompt="Cancel this plan.",
                 role="cancel",
@@ -417,9 +418,17 @@ def classify_user_approval_with_llm(user_text: str, preview_summary: str = "") -
     if low in {
         "yes", "yep", "yeah", "ok", "okay", "sure", "confirm", "approved",
         "go ahead", "run", "run it", "proceed", "continue", "i want to continue", "go on", "send it", "draft it",
+        "sí", "si", "vale", "claro", "adelante", "confirmar", "enviar", "continuar",
+        "oui", "d'accord", "confirmer", "envoyer", "lancer", "vas-y", "allez-y", "continuer",
+        "sim", "avança", "avançar", "enviar", "continuar", "pode ser", "tudo certo",
     }:
         return "approve"
-    if low in {"no", "nope", "cancel", "stop", "skip", "abort"}:
+    if low in {
+        "no", "nope", "cancel", "stop", "skip", "abort",
+        "cancelar", "parar", "saltar", "omitir",
+        "non", "annuler", "ignorer", "arrêter",
+        "não", "nao",
+    }:
         return "reject"
     return "other"
 
@@ -475,7 +484,7 @@ def _build_decision_dropdown(res: SlackUIDecision, option_count: int) -> dict[st
         return None
     return {
         "action_id": f"rc_select:{register_button_payload({'kind': 'select_container'})}",
-        "placeholder": (res.dropdown_placeholder or "Pick an open role…").strip()[:100],
+        "placeholder": (res.dropdown_placeholder or _i18n.t("dropdown_placeholder_role")).strip()[:100],
         "options": dd_items,
     }
 
@@ -490,7 +499,8 @@ def build_optional_integration_buttons(keys: list[str] | None, *, existing_text:
         if not spec or key in seen or any(spec["match"] in u for u in text_urls):
             continue
         seen.add(key)
-        out.append({"action_id": f"rc_url_open_opt_{key}", "text": spec["label"], "url": spec["url"]})
+        label = _i18n.t(f"connect_{key}") if key in OPTIONAL_INTEGRATION_CATALOG else spec["label"]
+        out.append({"action_id": f"rc_url_open_opt_{key}", "text": label, "url": spec["url"]})
         if len(out) >= 2:
             break
     return out
@@ -561,7 +571,7 @@ def decide_slack_ui_full(reply_text: str, *, user_message: str = "", tools_calle
             "'zernio' (DMing candidates on LinkedIn/Instagram/X or posting job updates on social media), "
             "'context_dev' (deep company/G2/Maps/Reddit research), 'treg' (LinkedIn sourcing/enrichment setup). "
             "Return [] for normal recruiting replies, candidate lists, or previews.\n"
-            "Labels <= 28 chars, plain English, NEVER start with '1.' or 'Reply'."
+            "Labels <= 28 chars, natural language matching the outgoing reply (en-US, es-ES, fr-FR, or pt-PT), NEVER start with '1.' or 'Reply'."
         ),
         f"Latest message: {(user_message or '')[:600]}\nTools called: {', '.join(tools_called or []) or 'none'}\nPreview active: {bool(preview_active)}\n\nReply:\n{text[:3000]}",
     )
@@ -682,7 +692,7 @@ def build_slack_dropdown_block(dropdown: dict[str, Any] | None) -> dict[str, Any
         "elements": [{
             "type": "static_select",
             "action_id": str(dropdown["action_id"]),
-            "placeholder": {"type": "plain_text", "text": str(dropdown.get("placeholder") or "Pick an option…")[:100], "emoji": True},
+            "placeholder": {"type": "plain_text", "text": str(dropdown.get("placeholder") or _i18n.t("dropdown_placeholder_opt"))[:100], "emoji": True},
             "options": opts,
         }],
     }
@@ -714,21 +724,21 @@ def _is_oauth_connect_url(url: str) -> bool:
 def _classify_external_url_label(url: str, fallback_label: str = "") -> str:
     low = (url or "").lower()
     if "zernio.link" in low or "zernio.com" in low:
-        return "🚀 Connect Zernio"
+        return _i18n.t("connect_zernio")
     if "link.context.dev" in low or "context.dev" in low:
-        return "🔍 Connect Context.dev"
+        return _i18n.t("connect_context_dev")
     if "go.treg.to" in low:
-        return "⚡ Connect treg.to"
+        return _i18n.t("connect_treg")
     if "app.composio.dev/settings/billing" in low:
-        return "💳 Top Up Composio"
+        return _i18n.t("topup_composio")
     if "app.composio.dev" in low:
-        return "🔗 Connect Composio"
+        return _i18n.t("connect_composio")
     if "composio" in low or "oauth" in low or "authorize" in low:
         clean = " ".join((fallback_label or "").split()).strip()
         if clean and len(clean) <= 26 and not clean.startswith("http"):
             return clean if not clean[0].isalnum() else f"🔗 {clean}"
-        return "🔗 Connect Account"
-    return "🌐 Open Link"
+        return _i18n.t("connect_account")
+    return _i18n.t("open_link")
 
 
 def _existing_block_urls(blocks: list[dict[str, Any]]) -> set[str]:
@@ -825,10 +835,10 @@ def rewrite_telegram_urls(text: str, max_buttons: int = 3) -> tuple[str, list[di
 
 def build_starter_buttons() -> list[dict[str, str]]:
     specs = [
-        ("📄 Add Job Description", "Help me add a new open role from a file, Google Doc, or pasted Job Description.", "suggestion", "primary"),
-        ("📥 Pull CVs from Email", "Scan my connected Gmail or Outlook inbox for recent candidate CVs and match them to my open roles.", "suggestion", "default"),
-        ("🔍 Search LinkedIn", "Help me search LinkedIn profiles matching my active open role.", "suggestion", "default"),
-        ("🔗 Connect Apps", "Check my Gmail, Outlook, and Google Workspace connections.", "suggestion", "default"),
+        (_i18n.t("btn_starter_jd"), "Help me add a new open role from a file, Google Doc, or pasted Job Description.", "suggestion", "primary"),
+        (_i18n.t("btn_starter_inbox"), "Scan my connected Gmail or Outlook inbox for recent candidate CVs and match them to my open roles.", "suggestion", "default"),
+        (_i18n.t("btn_starter_linkedin"), "Help me search LinkedIn profiles matching my active open role.", "suggestion", "default"),
+        (_i18n.t("btn_starter_connect"), "Check my Gmail, Outlook, and Google Workspace connections.", "suggestion", "default"),
     ]
     out = []
     for idx, (label, prompt, role, style) in enumerate(specs):
@@ -850,7 +860,7 @@ def build_edit_preview_modal(*, fields: dict[str, str], channel_id: str, thread_
             "type": "plain_text_input",
             "action_id": f"field_{idx}",
             "multiline": False,
-            "placeholder": {"type": "plain_text", "text": f"Enter {str(label).lower()}"},
+            "placeholder": {"type": "plain_text", "text": _i18n.t("modal_edit_field_ph", label=str(label).lower())[:100]},
         }
         if str(val or "").strip():
             elem["initial_value"] = str(val).strip()[:2900]
@@ -865,12 +875,12 @@ def build_edit_preview_modal(*, fields: dict[str, str], channel_id: str, thread_
         "type": "input",
         "block_id": "rc_extra_notes",
         "optional": True,
-        "label": {"type": "plain_text", "text": "Additional tweaks or exclusions"},
+        "label": {"type": "plain_text", "text": _i18n.t("modal_edit_extra_label")[:48]},
         "element": {
             "type": "plain_text_input",
             "action_id": "extra_notes",
             "multiline": True,
-            "placeholder": {"type": "plain_text", "text": "e.g. must speak French, remote Europe only, exclude agencies"},
+            "placeholder": {"type": "plain_text", "text": _i18n.t("modal_edit_extra_ph")[:100]},
         },
     })
     meta = json.dumps({"channel_id": channel_id, "thread_ts": thread_ts or "", "message_ts": message_ts or "", "field_names": [str(k) for k, _ in editable]})
@@ -878,9 +888,9 @@ def build_edit_preview_modal(*, fields: dict[str, str], channel_id: str, thread_
         "type": "modal",
         "callback_id": "rc_modal_edit_preview",
         "private_metadata": meta[:3000],
-        "title": {"type": "plain_text", "text": "Edit Preview"},
-        "submit": {"type": "plain_text", "text": "Update Preview"},
-        "close": {"type": "plain_text", "text": "Cancel"},
+        "title": {"type": "plain_text", "text": _i18n.t("modal_edit_title")[:24]},
+        "submit": {"type": "plain_text", "text": _i18n.t("modal_edit_submit")[:24]},
+        "close": {"type": "plain_text", "text": _i18n.t("modal_edit_close")[:24]},
         "blocks": blocks,
     }
 
@@ -889,16 +899,16 @@ def build_add_teammate_modal() -> dict[str, Any]:
     return {
         "type": "modal",
         "callback_id": "rc_modal_add_teammate",
-        "title": {"type": "plain_text", "text": "Add Teammate Access"},
-        "submit": {"type": "plain_text", "text": "Grant Access"},
-        "close": {"type": "plain_text", "text": "Cancel"},
+        "title": {"type": "plain_text", "text": _i18n.t("modal_add_title")[:24]},
+        "submit": {"type": "plain_text", "text": _i18n.t("modal_add_submit")[:24]},
+        "close": {"type": "plain_text", "text": _i18n.t("modal_edit_close")[:24]},
         "blocks": [
-            {"type": "section", "text": {"type": "mrkdwn", "text": "Pick a workspace recruiter or hiring manager to grant access to Recruiter Agent."}},
+            {"type": "section", "text": {"type": "mrkdwn", "text": _i18n.t("modal_add_desc")}},
             {
                 "type": "input",
                 "block_id": "rc_user_pick",
-                "label": {"type": "plain_text", "text": "Teammate"},
-                "element": {"type": "users_select", "action_id": "selected_user", "placeholder": {"type": "plain_text", "text": "Select a Slack teammate…"}},
+                "label": {"type": "plain_text", "text": _i18n.t("modal_add_label")[:48]},
+                "element": {"type": "users_select", "action_id": "selected_user", "placeholder": {"type": "plain_text", "text": _i18n.t("modal_add_ph")[:100]}},
             },
         ],
     }
@@ -918,53 +928,55 @@ def build_app_home_view(
     owner_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     blocks: list[dict[str, Any]] = [
-        {"type": "header", "text": {"type": "plain_text", "text": f"{bot_name} · Recruiting Hub", "emoji": True}},
+        {"type": "header", "text": {"type": "plain_text", "text": _i18n.t("home_header", bot_name=bot_name)[:150], "emoji": True}},
         {
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": "Hey! Drop any job description or pile of CVs right here (PDF, Word, CSV, or Google Docs), pull resumes from Gmail or Outlook, or ask me to find matching candidates on LinkedIn.",
+                "text": _i18n.t("home_intro"),
             },
         },
         {"type": "divider"},
     ]
     if not is_authorized:
-        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": "🔒 *Access required*\nAsk your workspace admin to grant you access."}})
+        blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": _i18n.t("home_access_req")}})
         return {"type": "home", "blocks": blocks}
 
     role_line = (
-        f"📋 *Active Role:* {active_role_title} ({open_role_count} open role(s))"
+        _i18n.t("home_role_active", title=active_role_title, count=open_role_count)
         if active_role_title
-        else "📋 *Active Role:* None yet (upload or paste a Job Description to begin)"
+        else _i18n.t("home_role_empty")
     )
-    pool_line = f"👥 *Talent Pool:* {pool_count} candidate(s) saved"
+    pool_line = _i18n.t("home_pool", count=pool_count)
     app_lines = [f"{'🟢' if a.get('connected') else '⚪'} *{a.get('label', a.get('app'))}*" for a in (apps_status or [])]
     status_lines = [role_line, pool_line]
     if app_lines:
-        status_lines.append("*Connected Apps:* " + " · ".join(app_lines))
+        status_lines.append(_i18n.t("home_connected_apps") + " · ".join(app_lines))
     if is_owner:
-        status_lines.append(f"🔑 *Team Access:* {teammate_count} member(s)")
+        status_lines.append(_i18n.t("home_team_access", count=teammate_count))
 
     blocks.append({
         "type": "section",
         "text": {"type": "mrkdwn", "text": "\n".join(status_lines)},
-        "accessory": {"type": "button", "text": {"type": "plain_text", "text": "🔄 Refresh", "emoji": True}, "action_id": "rc_home:refresh", "value": "refresh"},
+        "accessory": {"type": "button", "text": {"type": "plain_text", "text": _i18n.t("home_refresh")[:75], "emoji": True}, "action_id": "rc_home:refresh", "value": "refresh"},
     })
     blocks.append({"type": "divider"})
     blocks.append({
         "type": "actions",
         "elements": [
-            {"type": "button", "text": {"type": "plain_text", "text": "📋 Open Roles", "emoji": True}, "style": "primary", "action_id": "rc_home:roles", "value": "roles"},
-            {"type": "button", "text": {"type": "plain_text", "text": "📥 Pull Inbox CVs", "emoji": True}, "action_id": "rc_home:inbox", "value": "inbox"},
-            {"type": "button", "text": {"type": "plain_text", "text": "🔍 Source LinkedIn", "emoji": True}, "action_id": "rc_home:source", "value": "source"},
-            {"type": "button", "text": {"type": "plain_text", "text": "🔗 Connect Apps", "emoji": True}, "action_id": "rc_home:connect", "value": "connect"},
-            {"type": "button", "text": {"type": "plain_text", "text": "✨ New Chat", "emoji": True}, "action_id": "rc_home:new_chat", "value": "new_chat"},
+            {"type": "button", "text": {"type": "plain_text", "text": _i18n.t("home_btn_roles")[:75], "emoji": True}, "style": "primary", "action_id": "rc_home:roles", "value": "roles"},
+            {"type": "button", "text": {"type": "plain_text", "text": _i18n.t("home_btn_inbox")[:75], "emoji": True}, "action_id": "rc_home:inbox", "value": "inbox"},
+            {"type": "button", "text": {"type": "plain_text", "text": _i18n.t("home_btn_source")[:75], "emoji": True}, "action_id": "rc_home:source", "value": "source"},
+            {"type": "button", "text": {"type": "plain_text", "text": _i18n.t("home_btn_connect")[:75], "emoji": True}, "action_id": "rc_home:connect", "value": "connect"},
+            {"type": "button", "text": {"type": "plain_text", "text": _i18n.t("home_btn_new")[:75], "emoji": True}, "action_id": "rc_home:new_chat", "value": "new_chat"},
         ],
     })
     if is_owner:
         owner_set = set(owner_ids or [])
+        badge = _i18n.t("access_owner_badge")
+        badge_md = _i18n.t("access_owner_badge_md")
         member_labels = [
-            f"<@{uid}>" + (" (owner)" if uid in owner_set else "")
+            f"<@{uid}>" + (badge if uid in owner_set else "")
             for uid in (teammate_ids or [])[:10]
             if uid
         ]
@@ -972,20 +984,20 @@ def build_app_home_view(
         blocks.append({"type": "divider"})
         blocks.append({
             "type": "section",
-            "text": {"type": "mrkdwn", "text": f"*Team access* (owner controls){team_detail}"},
-            "accessory": {"type": "button", "text": {"type": "plain_text", "text": "➕ Add Teammate", "emoji": True}, "style": "primary", "action_id": "rc_home:add_teammate", "value": "add_teammate"},
+            "text": {"type": "mrkdwn", "text": _i18n.t("home_team_controls", detail=team_detail)},
+            "accessory": {"type": "button", "text": {"type": "plain_text", "text": _i18n.t("home_add_teammate")[:75], "emoji": True}, "style": "primary", "action_id": "rc_home:add_teammate", "value": "add_teammate"},
         })
         owners_set = set(owner_ids or [])
         for uid in (teammate_ids or [])[:12]:
             if uid in owners_set:
-                blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": f"• <@{uid}> _(owner)_"}]})
+                blocks.append({"type": "context", "elements": [{"type": "mrkdwn", "text": f"• <@{uid}>{badge_md}"}]})
             else:
                 blocks.append({
                     "type": "section",
                     "text": {"type": "mrkdwn", "text": f"• <@{uid}>"},
                     "accessory": {
                         "type": "button",
-                        "text": {"type": "plain_text", "text": "Remove", "emoji": True},
+                        "text": {"type": "plain_text", "text": _i18n.t("home_remove")[:75], "emoji": True},
                         "style": "danger",
                         "action_id": f"rc_home:remove:{uid}",
                         "value": uid,
@@ -996,12 +1008,7 @@ def build_app_home_view(
         "type": "section",
         "text": {
             "type": "mrkdwn",
-            "text": (
-                "*Recruiter Shortcuts*\n"
-                "• `/roles`: Open roles & JDs · `/inbox`: Pull CVs from Gmail/Outlook · `/source`: Search LinkedIn\n"
-                "• `/match`: Score CVs against jobs · `/pool`: Saved Talent Pool · `/enrich`: Verify emails\n"
-                "• `/connect`: Link Email/Google · `/reminders`: Auto CV scans · `/credits`: Usage"
-            ),
+            "text": _i18n.t("home_shortcuts"),
         },
     })
     return {"type": "home", "blocks": blocks}

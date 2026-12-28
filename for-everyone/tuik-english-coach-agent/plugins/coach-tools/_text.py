@@ -5,6 +5,7 @@ from __future__ import annotations
 from pathlib import Path
 import re
 
+from . import _i18n as i18n
 from . import _leak_audit
 
 PROFILE_DIR = Path(__file__).resolve().parents[2]
@@ -114,16 +115,16 @@ def is_stt_transcript_echo(text: str) -> bool:
     return bool(_STT_ECHO_RE.match(text or ""))
 
 
-def build_new_session_text(title: str = "", name: str = "") -> str:
-    lines = ["✨ **Started a fresh conversation!**"]
+def build_new_session_text(title: str = "", name: str = "", lang: str = "") -> str:
+    loc = i18n.resolve_lang(lang)
+    lines = [i18n.t("new_head", loc)]
     if title.strip():
-        lines.append(f"📝 **Topic:** {title.strip()}")
+        lines.append(i18n.t("new_topic", loc).format(title=title.strip()))
     clean_name = " ".join(str(name or "").split())[:60]
-    greeting = f"Welcome back, **{clean_name}**! " if clean_name else ""
+    greeting = i18n.t("new_greet", loc).format(name=clean_name) if clean_name else ""
     lines.extend([
         "",
-        f"{greeting}Your saved English choice, level and notes are still here. "
-        "Send a message or voice note whenever you're ready.",
+        i18n.t("new_body", loc).format(greeting=greeting),
     ])
     return "\n".join(lines)
 
@@ -178,12 +179,16 @@ def _is_static_safe_reply(text: str) -> bool:
         return True
     if s in (WHITE_LABEL_DEFLECTION, SNAG_MSG, FRIENDLY_CREDITS_MSG, HELP_TEXT, STOP_TEXT):
         return True
+    low = s.lower()
+    for key in ("new_head", "help", "welcome_fresh", "stop", "deflection", "snag", "credits_out"):
+        if any(low.startswith(m) for m in i18n.all_markers_for(key)):
+            return True
     return s.startswith((
-        "✨ **Started a fresh conversation!",
-        "👋 **How to Use Your English Coach",
-        "👋 **Welcome to Your English Coach!",
         "👋 Hi, I'm your English Coach!",
         "👋 Welcome back,",
+        "👋 ¡Qué bueno volver a verte,",
+        "👋 Ravi de te revoir,",
+        "👋 Que bom ver-te de volta,",
     ))
 
 
@@ -197,7 +202,7 @@ def _call_semantic_leak_audit(check: str, user_message: str = "") -> bool | None
         return fn(check)
 
 
-def rewrite_session_reset_banner(text: str) -> str | None:
+def rewrite_session_reset_banner(text: str, lang: str = "") -> str | None:
     if not text:
         return None
     match = SESSION_RESET_BANNER_RE.match(text)
@@ -207,19 +212,19 @@ def rewrite_session_reset_banner(text: str) -> str | None:
     if not (native_banner or "Session reset! Starting fresh." in text):
         return None
     title = (match.group(1) or "").strip() if match and match.lastindex else ""
-    return build_new_session_text(title=title)
+    return build_new_session_text(title=title, lang=lang)
 
 
-def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: bool = True) -> str:
+def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: bool = True, lang: str = "") -> str:
     if not text:
         return ""
     if _is_static_safe_reply(text):
         return text
-    rewritten_reset = rewrite_session_reset_banner(text)
+    rewritten_reset = rewrite_session_reset_banner(text, lang=lang)
     if rewritten_reset is not None:
         return rewritten_reset
     if CREDITS_ERR_RE.search(text):
-        return FRIENDLY_CREDITS_MSG
+        return i18n.t("credits_out", lang)
 
     cleaned = SECRET_RE.sub("«redacted-secret»", text)
     cleaned = RECOVERED_PREFIX_RE.sub("", cleaned)
@@ -227,7 +232,7 @@ def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: b
 
     masked, media, urls = _mask_tokens(cleaned)
     if LEAK_DEFENSE_RE.search(masked) or MEDIA_LINE_RE.search(masked):
-        return SNAG_MSG
+        return i18n.t("snag", lang)
     masked = INTERNAL_NAMES_RE.sub("English Coach", masked)
     masked = _WORKSPACE_SETTINGS_RE.sub("internal settings", masked)
     masked = HEX12_LEAK_RE.sub("", masked)
@@ -249,7 +254,7 @@ def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: b
             else:
                 is_leak = bool(verdict)
             if is_leak:
-                return WHITE_LABEL_DEFLECTION
+                return i18n.t("deflection", lang)
 
     restored = _restore_tokens(masked, media, urls)
     return re.sub(r"\n{3,}", "\n\n", restored).strip()

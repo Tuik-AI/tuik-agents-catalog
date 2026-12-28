@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from li_config import profile_dir  # noqa: F401
+import li_i18n
 import li_leak_audit as _leak_audit
 import store
 
@@ -82,7 +83,7 @@ def _is_static_safe_reply(text: str) -> bool:
     s = (text or "").strip()
     if not s:
         return True
-    if s in (WHITE_LABEL_DEFLECTION, _FRIENDLY_CREDITS_MSG):
+    if s in (WHITE_LABEL_DEFLECTION, _FRIENDLY_CREDITS_MSG) or s in li_i18n.all_prefixes("white_label_deflection"):
         return True
     return s.startswith((
         "✨ **Fresh chat started",
@@ -95,6 +96,12 @@ def _is_static_safe_reply(text: str) -> bool:
         "✍️ **How to Use Your LinkedIn",
         "🎨 **Your Writing Style",
         "I hit a temporary snag finishing that request.",
+        *li_i18n.all_prefixes("new_session_prefix"),
+        *li_i18n.all_prefixes("welcome"),
+        *li_i18n.all_prefixes("help"),
+        *li_i18n.all_prefixes("style_header_prefix"),
+        *li_i18n.all_prefixes("credits_exhausted"),
+        *li_i18n.all_prefixes("snag_temp"),
     ))
 
 
@@ -114,9 +121,9 @@ def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: b
     if _is_static_safe_reply(text):
         return text
     if _CREDITS_ERR_RE.search(text):
-        return _FRIENDLY_CREDITS_MSG
+        return li_i18n.t("credits_exhausted")
     if _LEAK_DEFENSE_RE.search(text):
-        return "I hit a temporary snag finishing that request. Could you try once more? Your saved writing style and drafts are safe."
+        return li_i18n.t("snag_temp")
     cleaned = _RECOVERED_PREFIX_RE.sub("", text)
     cleaned = _CRON_WRAP_RE.sub("", cleaned)
     cleaned = _RAW_DRAFT_ID_PAREN_RE.sub("", cleaned)
@@ -139,7 +146,7 @@ def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: b
             else:
                 is_leak = bool(verdict)
             if is_leak:
-                return WHITE_LABEL_DEFLECTION
+                return li_i18n.t("white_label_deflection")
     masked = _restore_tokens(masked, url_tokens, "URL")
     return _restore_tokens(masked, media_tokens, "MEDIA")
 
@@ -230,9 +237,13 @@ def extract_quote_body(text: str) -> str:
     return max(candidates, key=lambda b: len(b.split()))
 
 
-def build_new_session_text(title: str = "") -> str:
+def build_new_session_text(title: str = "", *, lang: str | None = None) -> str:
     clean_title = " ".join((title or "").split()).strip()
-    header = f"✨ **Fresh chat started: {clean_title}**" if clean_title else "✨ **Fresh chat started**"
+    header = (
+        li_i18n.t("new_session_header_titled", lang=lang, title=clean_title)
+        if clean_title
+        else li_i18n.t("new_session_header", lang=lang)
+    )
     examples: list[Any] = []
     drafts: list[Any] = []
     with contextlib.suppress(Exception):
@@ -241,20 +252,16 @@ def build_new_session_text(title: str = "") -> str:
         drafts = store.list_drafts(limit=25).get("drafts") or []
 
     if examples:
-        ex_word = "example" if len(examples) == 1 else "examples"
+        ex_word = li_i18n.t("ex_singular" if len(examples) == 1 else "ex_plural", lang=lang)
         if drafts:
-            dr_word = "draft" if len(drafts) == 1 else "drafts"
-            status_line = f"Your writing style ({len(examples)} {ex_word}) and {len(drafts)} saved {dr_word} are ready."
+            dr_word = li_i18n.t("dr_singular" if len(drafts) == 1 else "dr_plural", lang=lang)
+            status_line = li_i18n.t("new_session_ready_both", lang=lang, examples=len(examples), ex_word=ex_word, drafts=len(drafts), dr_word=dr_word)
         else:
-            status_line = f"Your writing style ({len(examples)} {ex_word}) is ready whenever you want to write."
+            status_line = li_i18n.t("new_session_ready_style", lang=lang, examples=len(examples), ex_word=ex_word)
     else:
-        status_line = "Your writing style isn't set up yet. Send /style anytime so posts match your voice."
+        status_line = li_i18n.t("new_session_no_style", lang=lang)
 
-    return (
-        f"{header}\n\n"
-        f"{status_line}\n\n"
-        "Send a rough thought, voice note, or LinkedIn link whenever you're ready to draft a post or reply."
-    )
+    return f"{header}\n\n{status_line}\n\n{li_i18n.t('new_session_footer', lang=lang)}"
 
 
 def rewrite_session_reset_banner(text: str) -> str | None:
@@ -274,4 +281,12 @@ def rewrite_session_reset_banner(text: str) -> str | None:
 
 def is_new_session_text(text: str) -> bool:
     stripped = (text or "").lstrip()
-    return stripped.startswith(("✨ **Fresh chat started", "✨ Fresh chat started", "✨ **Session reset", "✨ Session reset", "✨ **New session started", "✨ New session started"))
+    return stripped.startswith((
+        "✨ **Fresh chat started",
+        "✨ Fresh chat started",
+        "✨ **Session reset",
+        "✨ Session reset",
+        "✨ **New session started",
+        "✨ New session started",
+        *li_i18n.all_prefixes("new_session_prefix"),
+    ))

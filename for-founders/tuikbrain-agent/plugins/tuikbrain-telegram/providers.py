@@ -3,8 +3,34 @@
 from __future__ import annotations
 
 from dataclasses import dataclass
+import hashlib
+import importlib
+import importlib.util
 import os
 from pathlib import Path
+import sys
+from typing import Any
+
+
+def _load_sibling(name: str) -> Any:
+    if __package__ and __package__ in sys.modules:
+        return importlib.import_module(f".{name}", package=__package__)
+    parent = Path(__file__).resolve().parent
+    tag = hashlib.sha256(str(parent).encode("utf-8")).hexdigest()[:12]
+    mod_name = f"tuikbrain_tg_{tag}_{name}"
+    existing = sys.modules.get(mod_name)
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location(mod_name, parent / f"{name}.py")
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Unable to load {name} from {parent}")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_i18n = _load_sibling("_i18n")
 
 PROFILE_DIR = Path(__file__).resolve().parents[2]
 _DEFAULT_PROFILE = PROFILE_DIR.name if PROFILE_DIR.parent.name == "profiles" else "tuikbrain-agent"
@@ -243,15 +269,27 @@ TIMEZONE_QUICK_PICKS: tuple[tuple[str, str], ...] = (
 )
 
 
-def build_new_session_text(title: str = "") -> str:
+def get_welcome_text(lang: str | None = None) -> str:
+    return _i18n.t("welcome_back", lang=lang)
+
+
+def get_starter_welcome_text(lang: str | None = None) -> str:
+    return _i18n.t("welcome_starter", lang=lang)
+
+
+def get_help_text(lang: str | None = None) -> str:
+    return _i18n.t("help_text", lang=lang)
+
+
+def get_voice_starter_prompt(lang: str | None = None) -> str:
+    return _i18n.t("voice_starter_prompt", lang=lang)
+
+
+def build_new_session_text(title: str = "", *, lang: str | None = None) -> str:
     clean_title = " ".join((title or "").split()).strip()
     header = (
-        f"✨ **Fresh conversation started: {clean_title}**"
+        _i18n.t("new_session_header_titled", lang=lang, title=clean_title)
         if clean_title
-        else "✨ **Fresh conversation started**"
+        else _i18n.t("new_session_header", lang=lang)
     )
-    return (
-        f"{header}\n\n"
-        "Your saved notes, meetings, contacts, and reminders are right where you left them.\n\n"
-        "Send a note, voice memo, photo, or question anytime."
-    )
+    return f"{header}\n\n{_i18n.t('new_session_body', lang=lang)}"

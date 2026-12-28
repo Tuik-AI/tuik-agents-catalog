@@ -85,6 +85,12 @@ Chat naturally or tap a shortcut from the Telegram menu:
 
 ---
 
+## 🌍 Languages
+
+Works in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, and **European Portuguese (`pt-PT`)**. Set your preferred default with `TUIK_AGENT_LANG` in `.env` (defaults to `en-US`), or write and send voice notes in any of these 4 languages and the agent replies and drafts in that language.
+
+---
+
 ## 🔑 What You Need
 
 ### Accounts (takes 3 minutes)

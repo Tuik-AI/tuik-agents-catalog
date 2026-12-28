@@ -4,12 +4,12 @@
 # Interactive menu:
 #   curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash
 #
-# Targeted install:
+# Targeted install (with optional language: en-US, es-ES, fr-FR, pt-PT):
 #   curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash -s -- tuik-linkedin-agent
-#   curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash -s -- --agent linkedin
+#   curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash -s -- --agent linkedin --lang pt-PT
 #
 # Sandbox / dry-run test:
-#   bash install.sh --agent linkedin --dry-run --home /tmp/tuik-test-home
+#   bash install.sh --agent linkedin --lang pt-PT --dry-run --home /tmp/tuik-test-home
 set -euo pipefail
 
 TUIK_REPO_OWNER="${TUIK_REPO_OWNER:-Tuik-AI}"

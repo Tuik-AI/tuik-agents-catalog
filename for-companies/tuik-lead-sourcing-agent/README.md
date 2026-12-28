@@ -55,6 +55,9 @@ Connect **HubSpot, Pipedrive, Attio, Google Sheets, Google Docs, Gmail, and Micr
 - **Clean exports:** Push approved leads to your CRM, Google Sheets, or Google Docs, or download a clean CSV right in chat.
 - **Confirm-first email outreach:** Draft or send outreach emails through your connected Gmail or Outlook account, always showing you a full preview to approve first.
 
+### 🌍 Works in 4 languages
+- Chat or send voice notes in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, or **Portuguese (`pt-PT`)**. The agent matches whichever language you use, and you can set a default language anytime via `TUIK_AGENT_LANG` in `.env`.
+
 ---
 
 ## 💬 Handy Commands
@@ -122,7 +125,7 @@ cd tuik-free-agents-catalog
 bash install.sh --agent tuik-lead-sourcing-agent
 ```
 
-Open `.env` and fill in your `OPENROUTER_API_KEY`, `TREG_TOKEN`, optional `COMPOSIO_API_KEY`, and your Telegram or Slack tokens (plus your optional daily spend cap if you want one). If you are using Slack, add your Slack member ID to `config.yaml` so you have owner controls.
+Open `.env` and fill in your `OPENROUTER_API_KEY`, `TREG_TOKEN`, optional `COMPOSIO_API_KEY`, and your Telegram or Slack tokens (plus your optional daily spend cap or `TUIK_AGENT_LANG` if you want to default to `es-ES`, `fr-FR`, or `pt-PT`). If you are using Slack, add your Slack member ID to `config.yaml` so you have owner controls.
 
 Start the agent:
 

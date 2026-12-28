@@ -29,16 +29,16 @@ DEFAULT_DECISION_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 LEAK_DECISION_THRESHOLD = 0.70
 
 
-def _load_decision_api() -> Any:
+def _load_sibling_mod(name: str) -> Any:
     if __package__ and __package__ in sys.modules:
-        return importlib.import_module(".decision_api", package=__package__)
+        return importlib.import_module(f".{name}", package=__package__)
     parent = Path(__file__).resolve().parent
     tag = hashlib.sha256(str(parent).encode("utf-8")).hexdigest()[:12]
-    mod_name = f"pm_guard_{tag}_decision_api"
+    mod_name = f"pm_guard_{tag}_{name}"
     existing = sys.modules.get(mod_name)
     if existing is not None:
         return existing
-    spec = importlib.util.spec_from_file_location(mod_name, parent / "decision_api.py")
+    spec = importlib.util.spec_from_file_location(mod_name, parent / f"{name}.py")
     if spec is None or spec.loader is None:
         return None
     mod = importlib.util.module_from_spec(spec)
@@ -47,7 +47,8 @@ def _load_decision_api() -> Any:
     return mod
 
 
-_decision_api = _load_decision_api()
+_decision_api = _load_sibling_mod("decision_api")
+_i18n = _load_sibling_mod("_i18n")
 
 # Curated starter / legacy quick-action catalog
 ACTION_CATALOG: dict[str, dict[str, str]] = {
@@ -464,7 +465,7 @@ _PM_OPT_RULES: dict[str, str] = {
 def _pm_confirmation_buttons(confirm_action: str) -> list[dict[str, str]]:
     if confirm_action == "update":
         confirm_btn = DynamicSlackButton(
-            label="Apply Update",
+            label=_i18n.t("btn_confirm_update"),
             emoji="✅",
             prompt="Yes, please go ahead and apply that update in Notion now.",
             role="confirm_update",
@@ -472,7 +473,7 @@ def _pm_confirmation_buttons(confirm_action: str) -> list[dict[str, str]]:
         )
     else:
         confirm_btn = DynamicSlackButton(
-            label="Create in Notion",
+            label=_i18n.t("btn_confirm_create"),
             emoji="✅",
             prompt="Yes, please go ahead and create that in Notion now.",
             role="confirm_create",
@@ -482,14 +483,14 @@ def _pm_confirmation_buttons(confirm_action: str) -> list[dict[str, str]]:
         [
             confirm_btn,
             DynamicSlackButton(
-                label="Edit details",
+                label=_i18n.t("btn_edit_details"),
                 emoji="✏️",
                 prompt="I'd like to adjust the details before writing to Notion.",
                 role="edit_preview",
                 style="default",
             ),
             DynamicSlackButton(
-                label="Cancel",
+                label=_i18n.t("btn_cancel"),
                 emoji="❌",
                 prompt="Cancel this Notion write.",
                 role="cancel",
@@ -616,9 +617,19 @@ def classify_user_approval_with_llm(user_text: str, preview_summary: str = "") -
         except Exception as exc:
             logger.debug("UserApprovalDecision failed: %s", exc)
     low = text.lower().strip(" .!?")
-    if low in {"yes", "yep", "yeah", "ok", "okay", "sure", "confirm", "approved", "go ahead", "create", "proceed"}:
+    if low in {
+        "yes", "yep", "yeah", "ok", "okay", "sure", "confirm", "approved", "go ahead", "create", "proceed",
+        "sí", "si", "vale", "claro", "adelante", "confirmar", "crear", "confirmo",
+        "oui", "d'accord", "confirmer", "créer", "vas-y", "allez-y",
+        "sim", "avança", "avançar", "criar", "pode ser", "tudo certo",
+    }:
         return "approve"
-    if low in {"no", "nope", "cancel", "stop", "skip", "abort"}:
+    if low in {
+        "no", "nope", "cancel", "stop", "skip", "abort",
+        "cancelar", "parar", "saltar", "omitir",
+        "non", "annuler", "ignorer", "arrêter",
+        "não", "nao",
+    }:
         return "reject"
     return "other"
 
@@ -661,7 +672,7 @@ _UI_DECISION_SYSTEM_PROMPT = (
     "5. NONE (kind='none'):\n"
     "   - Return kind='none' and buttons=[] for refusals, simple greetings/thanks, error notices, pure result/list readouts, or when no action helps.\n"
     "   - Interactive action buttons are ONLY for continuing the conversation (confirmations, options, questions, next-step suggestions) — NEVER for presenting results or links.\n"
-    "6. Labels must be concise (<= 28 chars), natural, and NEVER start with '1.' or 'Reply'.\n"
+    "6. Labels must be concise (<= 28 chars), natural, match the language of the outgoing reply (en-US, es-ES, fr-FR, or pt-PT), and NEVER start with '1.' or 'Reply'.\n"
     "7. OPTIONAL INTEGRATIONS / UPGRADES (optional_integrations):\n"
     "   - Populate optional_integrations ONLY when the user asks for (or the reply suggests/explains) a capability outside native Notion PM workflows "
     "     that needs an optional integration:\n"
@@ -729,7 +740,7 @@ def _build_ui_dropdown(res: Any, option_count: int) -> dict[str, Any] | None:
             dd_items.append({"text": clabel, "value": ctok})
     if len(dd_items) < 6:
         return None
-    placeholder = str(getattr(res, "dropdown_placeholder", "") or "Choose an option…").strip()[:100]
+    placeholder = str(getattr(res, "dropdown_placeholder", "") or _i18n.t("dropdown_placeholder")).strip()[:100]
     return {
         "action_id": f"pm_select:{register_button_payload({'kind': 'select_container'})}",
         "placeholder": placeholder,
@@ -757,7 +768,8 @@ def build_optional_integration_buttons(
         if any(kw in u for u in text_urls for kw in spec.get("keywords", ())):
             continue
         seen_urls.add(url)
-        out.append({"key": key, "text": spec["text"], "url": url})
+        label = _i18n.t(f"connect_{key}") if key in OPTIONAL_INTEGRATION_CATALOG else spec["text"]
+        out.append({"key": key, "text": label, "url": url})
         if len(out) >= 3:
             break
     return out
@@ -986,7 +998,7 @@ def build_slack_dropdown_block(dropdown: dict[str, Any] | None) -> dict[str, Any
                 "action_id": str(dropdown["action_id"]),
                 "placeholder": {
                     "type": "plain_text",
-                    "text": str(dropdown.get("placeholder") or "Choose an option…")[:100],
+                    "text": str(dropdown.get("placeholder") or _i18n.t("dropdown_placeholder"))[:100],
                     "emoji": True,
                 },
                 "options": opts,
@@ -1043,17 +1055,17 @@ def _is_external_connect_url(url: str) -> bool:
 def _classify_external_url_label(url: str, fallback_label: str = "") -> str:
     low = (url or "").lower()
     if "zernio.link" in low or "zernio.com" in low:
-        return "🚀 Connect Zernio"
+        return _i18n.t("connect_zernio")
     if "link.context.dev" in low or "context.dev" in low:
-        return "🔍 Connect Context.dev"
+        return _i18n.t("connect_context_dev")
     if "go.treg.to" in low:
-        return "⚡ Connect treg.to"
+        return _i18n.t("connect_treg")
     if "app.composio.dev" in low or "connect.composio.dev" in low:
-        return "🔗 Connect Composio"
+        return _i18n.t("connect_composio")
     clean_fb = " ".join((fallback_label or "").split()).strip()
     if clean_fb and len(clean_fb) <= 28 and not clean_fb.startswith("http"):
         return f"🔗 {clean_fb}" if clean_fb[0].isalnum() else clean_fb
-    return "🔗 Connect Integration"
+    return _i18n.t("connect_integration")
 
 
 def _existing_block_urls(blocks: list[dict[str, Any]]) -> set[str]:
@@ -1120,10 +1132,10 @@ def attach_external_url_button(blocks: list[dict[str, Any]], reply_text: str) ->
 def build_starter_buttons() -> list[dict[str, str]]:
     """Starter quick-action buttons attached to /new, /help, and welcome banners."""
     specs = [
-        ("📋 Open Tasks", "Show my open tasks in Notion as bullet points with links, priority, and due date, ordered by priority (top 20 max).", "suggestion", "primary"),
-        ("📝 Draft a PRD", "Help me draft a PRD in Notion. Ask me for the feature idea first.", "suggestion", "default"),
-        ("🐛 File a Bug", "Help me file a bug report in Notion.", "suggestion", "default"),
-        ("🔍 Find in Notion", "Search my Notion workspace for recent pages.", "suggestion", "default"),
+        (_i18n.t("btn_open_tasks"), "Show my open tasks in Notion as bullet points with links, priority, and due date, ordered by priority (top 20 max).", "suggestion", "primary"),
+        (_i18n.t("btn_draft_prd"), "Help me draft a PRD in Notion. Ask me for the feature idea first.", "suggestion", "default"),
+        (_i18n.t("btn_file_bug"), "Help me file a bug report in Notion.", "suggestion", "default"),
+        (_i18n.t("btn_find_notion"), "Search my Notion workspace for recent pages.", "suggestion", "default"),
     ]
     out: list[dict[str, str]] = []
     for idx, (label, prompt, role, style) in enumerate(specs):
@@ -1172,7 +1184,7 @@ def attach_notion_url_button(blocks: list[dict[str, Any]], reply_text: str) -> l
             if isinstance(text_obj, dict) and url in str(text_obj.get("text") or ""):
                 blk["accessory"] = {
                     "type": "button",
-                    "text": {"type": "plain_text", "text": "Open in Notion ↗", "emoji": True},
+                    "text": {"type": "plain_text", "text": _i18n.t("btn_open_in_notion")[:75], "emoji": True},
                     "url": url,
                     "action_id": "pm_open_notion_url",
                 }
@@ -1204,7 +1216,7 @@ def build_edit_preview_modal(
             "type": "plain_text_input",
             "action_id": f"field_{idx}",
             "multiline": is_multiline,
-            "placeholder": {"type": "plain_text", "text": f"Enter {clean_label.lower()}"},
+            "placeholder": {"type": "plain_text", "text": _i18n.t("modal_edit_field_ph", label=clean_label.lower())[:100]},
         }
         if clean_val:
             elem["initial_value"] = clean_val[:2900]
@@ -1220,12 +1232,12 @@ def build_edit_preview_modal(
         "type": "input",
         "block_id": "pm_extra_notes",
         "optional": True,
-        "label": {"type": "plain_text", "text": "Additional changes or instructions"},
+        "label": {"type": "plain_text", "text": _i18n.t("modal_edit_extra_label")[:48]},
         "element": {
             "type": "plain_text_input",
             "action_id": "extra_notes",
             "multiline": True,
-            "placeholder": {"type": "plain_text", "text": "Optional: anything else to adjust before saving"},
+            "placeholder": {"type": "plain_text", "text": _i18n.t("modal_edit_extra_ph")[:100]},
         },
     })
 
@@ -1239,9 +1251,9 @@ def build_edit_preview_modal(
         "type": "modal",
         "callback_id": "pm_modal_edit_preview",
         "private_metadata": meta[:3000],
-        "title": {"type": "plain_text", "text": "Edit Notion Details"},
-        "submit": {"type": "plain_text", "text": "Update Preview"},
-        "close": {"type": "plain_text", "text": "Cancel"},
+        "title": {"type": "plain_text", "text": _i18n.t("modal_edit_title")[:24]},
+        "submit": {"type": "plain_text", "text": _i18n.t("modal_edit_submit")[:24]},
+        "close": {"type": "plain_text", "text": _i18n.t("modal_edit_close")[:24]},
         "blocks": blocks,
     }
 
@@ -1251,25 +1263,25 @@ def build_add_teammate_modal() -> dict[str, Any]:
     return {
         "type": "modal",
         "callback_id": "pm_modal_add_teammate",
-        "title": {"type": "plain_text", "text": "Add Teammate Access"},
-        "submit": {"type": "plain_text", "text": "Grant Access"},
-        "close": {"type": "plain_text", "text": "Cancel"},
+        "title": {"type": "plain_text", "text": _i18n.t("modal_add_title")[:24]},
+        "submit": {"type": "plain_text", "text": _i18n.t("modal_add_submit")[:24]},
+        "close": {"type": "plain_text", "text": _i18n.t("modal_edit_close")[:24]},
         "blocks": [
             {
                 "type": "section",
                 "text": {
                     "type": "mrkdwn",
-                    "text": "Pick a workspace teammate to let them chat with PM Agent and manage Notion items.",
+                    "text": _i18n.t("modal_add_desc"),
                 },
             },
             {
                 "type": "input",
                 "block_id": "pm_user_pick",
-                "label": {"type": "plain_text", "text": "Teammate"},
+                "label": {"type": "plain_text", "text": _i18n.t("modal_add_label")[:48]},
                 "element": {
                     "type": "users_select",
                     "action_id": "selected_user",
-                    "placeholder": {"type": "plain_text", "text": "Select a Slack teammate…"},
+                    "placeholder": {"type": "plain_text", "text": _i18n.t("modal_add_ph")[:100]},
                 },
             },
         ],
@@ -1292,13 +1304,13 @@ def build_app_home_view(
     blocks: list[dict[str, Any]] = [
         {
             "type": "header",
-            "text": {"type": "plain_text", "text": f"{bot_name} · Product Workspace", "emoji": True},
+            "text": {"type": "plain_text", "text": _i18n.t("home_header", bot_name=bot_name)[:150], "emoji": True},
         },
         {
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": "Hey! Message me anytime to check Notion tasks, draft PRDs and specs, log bugs, or get a quick project digest. No commands needed, just tell me what you're working on.",
+                "text": _i18n.t("home_intro"),
             },
         },
         {"type": "divider"},
@@ -1309,28 +1321,21 @@ def build_app_home_view(
             "type": "section",
             "text": {
                 "type": "mrkdwn",
-                "text": (
-                    "🔒 *Access required*\n"
-                    "Ask your workspace admin to grant you access before chatting or managing Notion pages."
-                ),
+                "text": _i18n.t("home_access_req"),
             },
         })
         return {"type": "home", "blocks": blocks}
 
-    notion_line = (
-        "🟢 *Notion:* Connected and ready"
-        if notion_connected
-        else "🟡 *Notion:* Not connected yet (ask your workspace admin to finish connecting Notion)"
-    )
+    notion_line = _i18n.t("home_notion_ok") if notion_connected else _i18n.t("home_notion_missing")
     status_lines = [notion_line]
     if is_owner:
-        status_lines.append(f"👥 *Team access:* {teammate_count} team member(s) enabled")
+        status_lines.append(_i18n.t("home_team_access", count=teammate_count))
     blocks.append({
         "type": "section",
         "text": {"type": "mrkdwn", "text": "\n".join(status_lines)},
         "accessory": {
             "type": "button",
-            "text": {"type": "plain_text", "text": "🔄 Refresh", "emoji": True},
+            "text": {"type": "plain_text", "text": _i18n.t("home_refresh")[:75], "emoji": True},
             "action_id": "pm_home:refresh",
             "value": "refresh",
         },
@@ -1338,39 +1343,39 @@ def build_app_home_view(
     blocks.append({"type": "divider"})
     blocks.append({
         "type": "section",
-        "text": {"type": "mrkdwn", "text": "*Quick actions* (opens in your Messages tab):"},
+        "text": {"type": "mrkdwn", "text": _i18n.t("home_quick_actions")},
     })
     blocks.append({
         "type": "actions",
         "elements": [
             {
                 "type": "button",
-                "text": {"type": "plain_text", "text": "📋 My Backlog", "emoji": True},
+                "text": {"type": "plain_text", "text": _i18n.t("home_btn_backlog")[:75], "emoji": True},
                 "style": "primary",
                 "action_id": "pm_home:backlog",
                 "value": "backlog",
             },
             {
                 "type": "button",
-                "text": {"type": "plain_text", "text": "📝 Draft PRD", "emoji": True},
+                "text": {"type": "plain_text", "text": _i18n.t("home_btn_prd")[:75], "emoji": True},
                 "action_id": "pm_home:prd",
                 "value": "prd",
             },
             {
                 "type": "button",
-                "text": {"type": "plain_text", "text": "🐛 Report Bug", "emoji": True},
+                "text": {"type": "plain_text", "text": _i18n.t("home_btn_bug")[:75], "emoji": True},
                 "action_id": "pm_home:bug",
                 "value": "bug",
             },
             {
                 "type": "button",
-                "text": {"type": "plain_text", "text": "🔍 Find in Notion", "emoji": True},
+                "text": {"type": "plain_text", "text": _i18n.t("home_btn_find")[:75], "emoji": True},
                 "action_id": "pm_home:find",
                 "value": "find",
             },
             {
                 "type": "button",
-                "text": {"type": "plain_text", "text": "✨ New Chat", "emoji": True},
+                "text": {"type": "plain_text", "text": _i18n.t("home_btn_new")[:75], "emoji": True},
                 "action_id": "pm_home:new_chat",
                 "value": "new_chat",
             },
@@ -1381,21 +1386,22 @@ def build_app_home_view(
         blocks.append({"type": "divider"})
         blocks.append({
             "type": "section",
-            "text": {"type": "mrkdwn", "text": "*Team access* (owner controls)"},
+            "text": {"type": "mrkdwn", "text": _i18n.t("home_team_controls")},
             "accessory": {
                 "type": "button",
-                "text": {"type": "plain_text", "text": "➕ Add Teammate", "emoji": True},
+                "text": {"type": "plain_text", "text": _i18n.t("home_add_teammate")[:75], "emoji": True},
                 "style": "primary",
                 "action_id": "pm_home:add_teammate",
                 "value": "add_teammate",
             },
         })
         owners_set = set(owner_ids or [])
+        owner_badge = _i18n.t("access_owner_badge")
         for uid in (teammate_ids or [])[:12]:
             if uid in owners_set:
                 blocks.append({
                     "type": "context",
-                    "elements": [{"type": "mrkdwn", "text": f"• <@{uid}> _(owner)_"}],
+                    "elements": [{"type": "mrkdwn", "text": f"• <@{uid}>{owner_badge}"}],
                 })
             else:
                 blocks.append({
@@ -1403,7 +1409,7 @@ def build_app_home_view(
                     "text": {"type": "mrkdwn", "text": f"• <@{uid}>"},
                     "accessory": {
                         "type": "button",
-                        "text": {"type": "plain_text", "text": "Remove", "emoji": True},
+                        "text": {"type": "plain_text", "text": _i18n.t("home_remove")[:75], "emoji": True},
                         "style": "danger",
                         "action_id": f"pm_home:remove:{uid}",
                         "value": uid,
@@ -1415,12 +1421,7 @@ def build_app_home_view(
         "type": "section",
         "text": {
             "type": "mrkdwn",
-            "text": (
-                "*Shortcuts & Commands*\n"
-                "• `/new`: Fresh conversation  ·  `/tasks`: Open Notion backlog  ·  `/prd`: Draft a PRD\n"
-                "• `/bug`: File a bug  ·  `/find <query>`: Search Notion  ·  `/reminders`: Scheduled digests\n"
-                "• Click `⋮ More actions` on any Slack message to turn it into a Notion task, bug, or summary."
-            ),
+            "text": _i18n.t("home_shortcuts"),
         },
     })
     blocks.append({
@@ -1428,10 +1429,7 @@ def build_app_home_view(
         "elements": [
             {
                 "type": "mrkdwn",
-                "text": (
-                    "I always show a preview with buttons before writing to Notion · "
-                    "Drop screenshots in DM for instant bug triage or PRD context."
-                ),
+                "text": _i18n.t("home_footer"),
             }
         ],
     })

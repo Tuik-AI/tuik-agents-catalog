@@ -23,6 +23,7 @@ import threading
 from typing import Any
 
 from . import _cards
+from . import _i18n as i18n
 from . import _runtime as runtime
 from ._callbacks import (
     handle_callback_query as handle_callback_query,
@@ -229,6 +230,7 @@ def _view(data: dict[str, Any]) -> dict[str, Any]:
         "level_label": LEVELS.get(data["level"] or ""),
         "goal": data["goal"],
         "recurring_mistakes": data["recurring_mistakes"],
+        "default_language": i18n.resolve_lang(),
         "setup_needed": missing,
     }
 
@@ -612,10 +614,10 @@ async def _handle_builtin_command(
                 res = stop_fn(event)
                 if inspect.isawaitable(res):
                     await res
-        sent = await _send_static_reply(adapter, source, STOP_TEXT, metadata)
+        sent = await _send_static_reply(adapter, source, i18n.t("stop"), metadata)
         return {"action": "skip", "reason": "stop"} if sent else None
     if name in {"help", "commands"}:
-        sent = await _send_static_reply(adapter, source, HELP_TEXT, metadata)
+        sent = await _send_static_reply(adapter, source, i18n.t("help"), metadata)
         return {"action": "skip", "reason": "help"} if sent else None
     return None
 
@@ -684,7 +686,8 @@ def on_tool_start(
         return
     runtime.TURN_PHASE[chat_id] = "tools"
     mark_tool_started(chat_id)
-    label = TOOL_PHASE_LABELS.get(tool_name or function_name)
+    tname = tool_name or function_name
+    label = i18n.tool_phase_label(tname) or TOOL_PHASE_LABELS.get(tname)
     if label:
         update_status_label(chat_id, label)
     else:
@@ -704,7 +707,8 @@ def on_post_tool_call(
     runtime.TURN_PHASE[chat_id] = "tools"
     mark_tool_finished(chat_id)
     if chat_id not in runtime.CURRENT_TOOL_LABEL:
-        label = TOOL_PHASE_LABELS.get(tool_name or function_name)
+        tname = tool_name or function_name
+        label = i18n.tool_phase_label(tname) or TOOL_PHASE_LABELS.get(tname)
         if label:
             update_status_label(chat_id, label)
 
@@ -740,11 +744,27 @@ def _command_handler(name: str):
     return _handler
 
 
+def on_pre_llm_call(session_id: str = "", session_key: str = "", **_kwargs: Any) -> dict[str, str] | None:
+    """Silently share configured default language (TUIK_AGENT_LANG) with the coach."""
+    skey = str(session_key or "").strip()
+    if skey and skey.startswith("agent:") and f":{PROFILE_NAME}:" not in skey:
+        return None
+    loc = i18n.resolve_lang()
+    return {
+        "context": (
+            f"[SILENT CONTEXT: Default interface and explanation language is {loc}. "
+            "Keep English practice, examples, and voice notes in English; "
+            "use the configured language for onboarding or grammar/correction explanations when helpful.]"
+        )
+    }
+
+
 def register(ctx: Any) -> None:
     runtime.CTX = ctx
     ctx.register_tool(name=PROFILE_SCHEMA["name"], toolset=TOOLSET, schema=PROFILE_SCHEMA, handler=handle_profile)
     for hook_name, fn in (
         ("pre_gateway_dispatch", on_pre_gateway_dispatch),
+        ("pre_llm_call", on_pre_llm_call),
         ("on_tool_start", on_tool_start),
         ("post_tool_call", on_post_tool_call),
         ("post_llm_call", on_post_llm_call),

@@ -10,6 +10,7 @@ from typing import Any
 from li_buttons import select_buttons_for_outbound, to_ptb_markup
 from li_callbacks import handle_li_callback
 from li_config import LINKEDIN_PROFILE
+import li_i18n
 from li_links import extract_links_as_buttons
 from li_status import clear_slow_status, start_delegation_loading, start_slow_status
 from li_text import (
@@ -145,7 +146,10 @@ def ensure_telegram_ux_hooks(adapter: Any, gateway: Any = None, app: Any = None)
                     else content
                 )
                 if isinstance(sanitized, str) and (
-                    sanitized == WHITE_LABEL_DEFLECTION or sanitized.startswith("I hit a temporary snag")
+                    sanitized == WHITE_LABEL_DEFLECTION
+                    or sanitized in li_i18n.all_prefixes("white_label_deflection")
+                    or sanitized in li_i18n.all_prefixes("snag_temp")
+                    or sanitized.startswith("I hit a temporary snag")
                 ) and (not isinstance(content, str) or content.strip() != sanitized):
                     return SimpleNamespace(success=True, message_id=None, error=None)
                 return await original_send(chat_id, sanitized, reply_to=reply_to, metadata=metadata)

@@ -17,7 +17,7 @@
 
 Most horoscope apps recycle vague one-liners, hide your birth chart behind pricey subscriptions, and never let you save charts for your partner, kids, or close friends in one private place.
 
-**Celeste** is a private astrology companion on Telegram built at [tuik.ai](https://tuik.ai). She defaults to warm, plain English and automatically replies in whichever language you write (including English, Portuguese, Spanish, French, German, and Italian). Every planetary degree, Rising sign, eclipse, and Solar Return is calculated with real astronomical precision, paired with watercolor chart wheels and storybook illustrations on a pure white background. Everything runs on your own server with **just one OpenRouter key**.
+**Celeste** is a private astrology companion on Telegram built at [tuik.ai](https://tuik.ai). She supports **English (`en-US`), Spanish (`es-ES`), French (`fr-FR`), and European Portuguese (`pt-PT`)** out of the box (and switches automatically when you write or send a voice note in your preferred language). Every planetary degree, Rising sign, eclipse, and Solar Return is calculated with real astronomical precision, paired with watercolor chart wheels and storybook illustrations on a pure white background. Everything runs on your own server with **just one OpenRouter key**.
 
 ---
 

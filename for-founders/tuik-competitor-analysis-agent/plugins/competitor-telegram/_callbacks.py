@@ -10,6 +10,7 @@ import weakref
 import comp_store as store
 
 from . import _cards
+from . import _i18n
 from . import _runtime as runtime
 from ._constants import ACTION_PROMPTS, CALLBACK_PATTERN
 
@@ -20,7 +21,7 @@ async def _answer_callback(query: Any, text: str = "") -> None:
 
 
 async def _notify_undelivered(adapter: Any, source: Any, chat_id: str) -> None:
-    msg = "⚠️ I couldn't start that just now, please send it as a message."
+    msg = _i18n.t("cb_undelivered")
     sender = getattr(adapter, "send_notification", None)
     if callable(sender):
         with contextlib.suppress(Exception):
@@ -54,7 +55,7 @@ async def _send_notify_card(adapter: Any, chat_id: str, text: str) -> None:
 async def _handle_focus_callback(query: Any, adapter: Any, chat_id: str, data: str) -> None:
     slot = data.rsplit(":", 1)[-1]
     result = store.set_active_brand(slot)
-    await _answer_callback(query, "Focus switched!" if result.get("ok") else "Couldn't switch brand.")
+    await _answer_callback(query, _i18n.t("cb_focus_ok") if result.get("ok") else _i18n.t("cb_focus_fail"))
     if result.get("ok"):
         text, _rows = _cards.build_brands_card()
         await _send_notify_card(adapter, chat_id, text)
@@ -84,7 +85,7 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
     if not data.startswith(("ca:", "rem_")):
         return False
     if not is_authorized_callback(update, adapter):
-        await _answer_callback(query, "Not authorized.")
+        await _answer_callback(query, _i18n.t("cb_not_authorized"))
         return True
 
     message = getattr(query, "message", None)
@@ -103,11 +104,11 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
         return True
 
     prompt = ACTION_PROMPTS.get(data, "")
-    await _answer_callback(query, "Working on it…")
+    await _answer_callback(query, _i18n.t("cb_working"))
     delivered = await inject_followup_message(adapter, source, prompt) if prompt else False
     if not delivered:
         await _notify_undelivered(adapter, source, chat_id)
-        await _answer_callback(query, "Couldn't start that just now, please send it as a message.")
+        await _answer_callback(query, _i18n.t("cb_undelivered_toast"))
     return True
 
 

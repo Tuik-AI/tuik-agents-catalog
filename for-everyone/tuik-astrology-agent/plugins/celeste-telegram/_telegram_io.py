@@ -310,11 +310,17 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
     extra["reply_to"] = reply_to
     extra["metadata"] = metadata
 
+    from . import _i18n as i18n
+
+    low_final = final_text.strip().lower()
+    is_reset_banner = RESET_BANNER_MARKER in low_final or any(
+        low_final.startswith(m) for m in i18n.all_markers_for("reset_banner")
+    )
     if (
         meta_dict.get("_interim_send")
         or meta_dict.get("non_conversational")
         or _consume_plain_send(chat_id_s, content)
-        or RESET_BANNER_MARKER in final_text.lower()
+        or is_reset_banner
     ):
         return await orig(chat_id, final_text, **extra)
 

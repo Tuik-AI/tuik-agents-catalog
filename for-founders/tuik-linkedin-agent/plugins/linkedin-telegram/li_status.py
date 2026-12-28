@@ -8,6 +8,7 @@ import time
 from typing import Any
 
 from li_config import SLOW_TURN_DELAY_S
+import li_i18n
 import li_state as rt
 
 _CLEANUP_TASKS: set[asyncio.Task[Any]] = set()
@@ -54,11 +55,12 @@ def format_elapsed(seconds: float) -> str:
     return f"{hrs}h {rem // 60}m"
 
 
-def _format_heartbeat_text(base_phase: str, elapsed_s: float) -> str:
-    stem = (base_phase or "Working on your LinkedIn content").rstrip(".… ").strip() or "Working on your LinkedIn content"
+def _format_heartbeat_text(base_phase: str, elapsed_s: float, *, lang: str | None = None) -> str:
+    default_stem = li_i18n.t("heartbeat_default_stem", lang=lang)
+    stem = (base_phase or default_stem).rstrip(".… ").strip() or default_stem
     if elapsed_s < 60.0:
-        return f"{stem} (working in the background, please wait a moment)…"
-    return f"{stem} ({format_elapsed(elapsed_s)} elapsed, working in the background, please wait a few minutes)…"
+        return li_i18n.t("heartbeat_short", lang=lang, stem=stem)
+    return li_i18n.t("heartbeat_long", lang=lang, stem=stem, elapsed=format_elapsed(elapsed_s))
 
 
 def mark_tool_started(chat_id: str) -> None:
@@ -111,7 +113,7 @@ def get_active_busy_status(chat_id: str, *, gateway: Any = None, source: Any = N
     )
     if not is_live:
         return False, "", 0.0
-    phase = rt.PHASE_BY_CHAT.get(key) or STATUS_FALLBACK_STEPS[0]
+    phase = rt.PHASE_BY_CHAT.get(key) or li_i18n.get_fallback_steps()[0]
     started = rt.STATUS_STARTED_AT.get(key, now)
     return True, phase, max(0.0, now - started)
 
@@ -211,14 +213,15 @@ def _compute_next_status_text(
     last_edit_at: float,
     last_heartbeat_at: float,
 ) -> tuple[str, int, float, float]:
+    steps = li_i18n.get_fallback_steps()
     phase = rt.PHASE_BY_CHAT.get(key)
     if phase and not current_text.startswith(phase.rstrip(".… ")):
         return phase, step_idx, now, now
-    if step_idx < len(STATUS_FALLBACK_STEPS) and not phase and (now - last_edit_at) >= _ROTATE_INTERVAL_S:
-        return STATUS_FALLBACK_STEPS[step_idx], step_idx + 1, now, now
+    if step_idx < len(steps) and not phase and (now - last_edit_at) >= _ROTATE_INTERVAL_S:
+        return steps[step_idx], step_idx + 1, now, now
     elapsed = now - started
     if elapsed >= _HEARTBEAT_REFRESH_S and (now - last_heartbeat_at) >= _HEARTBEAT_REFRESH_S:
-        base = phase or STATUS_FALLBACK_STEPS[min(step_idx - 1, len(STATUS_FALLBACK_STEPS) - 1)]
+        base = phase or steps[min(step_idx - 1, len(steps) - 1)]
         return _format_heartbeat_text(base, elapsed), step_idx, now, now
     return current_text, step_idx, last_edit_at, last_heartbeat_at
 
@@ -273,7 +276,7 @@ async def _delayed_status_notice(bot: Any, chat_id: str, key: str, gen: int, met
         await asyncio.sleep(SLOW_TURN_DELAY_S)
         if _status_is_stale(key, gen):
             return
-        current_text = rt.PHASE_BY_CHAT.get(key) or STATUS_FALLBACK_STEPS[0]
+        current_text = rt.PHASE_BY_CHAT.get(key) or li_i18n.get_fallback_steps()[0]
         msg_id = await _send_status_message(bot, chat_id, metadata, current_text)
         if _status_is_stale(key, gen):
             if msg_id:
@@ -357,8 +360,9 @@ async def _delegation_loading_loop(
             if rt.STATUS_GEN.get(key) != gen or key not in rt.ACTIVE_DELEGATION_MSG:
                 return
             if msg_id and tick % 2 == 1:
+                steps = li_i18n.get_fallback_steps()
                 phase = rt.PHASE_BY_CHAT.get(key)
-                base = phase or STATUS_FALLBACK_STEPS[step_idx % len(STATUS_FALLBACK_STEPS)]
+                base = phase or steps[step_idx % len(steps)]
                 if not phase:
                     step_idx += 1
                 elapsed = time.monotonic() - started

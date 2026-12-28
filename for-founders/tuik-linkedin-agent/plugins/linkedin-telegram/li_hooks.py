@@ -7,7 +7,8 @@ import json
 from typing import Any
 
 from li_config import LINKEDIN_PROFILE
-from li_copy import HELP_TEXT, WELCOME_TEXT
+from li_copy import HELP_TEXT, WELCOME_TEXT, get_help_text, get_welcome_text
+import li_i18n
 from li_sessions import patch_silent_reset_info, session_key_for
 from li_status import (
     clear_slow_status,
@@ -59,11 +60,11 @@ async def handle_li_builtin_command(
     if cmd == "start":
         store.reset_turn_ui_state(stage="onboarding", user_message="/start")
         if adapter is not None:
-            await adapter.send(source.chat_id, WELCOME_TEXT, metadata=metadata)
+            await adapter.send(source.chat_id, get_welcome_text(), metadata=metadata)
         return {"action": "skip"}
     if cmd in {"help", "commands"}:
         if adapter is not None:
-            await adapter.send(source.chat_id, HELP_TEXT, metadata=metadata)
+            await adapter.send(source.chat_id, get_help_text(), metadata=metadata)
         return {"action": "skip"}
     if cmd == "stop":
         stop_reply: Any = None
@@ -82,7 +83,7 @@ async def handle_li_builtin_command(
                     ).strip()
             await adapter.send(
                 source.chat_id,
-                reply_text or "Stopped the current task. Send a new message whenever you're ready.",
+                reply_text or li_i18n.t("stopped"),
                 metadata=metadata,
             )
         return {"action": "skip"}
@@ -150,7 +151,7 @@ async def _maybe_send_busy_help(
 ) -> dict[str, Any] | None:
     busy_now, _bp, _be = get_active_busy_status(chat_id, gateway=gateway, source=source)
     if busy_now and adapter is not None and await send_non_disruptive_notice(
-        adapter, chat_id, HELP_TEXT, metadata=metadata
+        adapter, chat_id, get_help_text(), metadata=metadata
     ):
         return {"action": "skip"}
     return None
@@ -240,7 +241,7 @@ def _update_phase(called: list[str], cid: str) -> None:
     if not cid:
         return
     for name in reversed(called):
-        phase = TOOL_PHASE_LABELS.get(name)
+        phase = li_i18n.get_tool_phase_label(name) or TOOL_PHASE_LABELS.get(name)
         if phase:
             rt.PHASE_BY_CHAT[cid] = phase
             return

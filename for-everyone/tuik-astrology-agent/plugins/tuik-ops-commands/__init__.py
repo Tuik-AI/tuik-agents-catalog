@@ -4,7 +4,7 @@
   OpenRouter key spend (/api/v1/auth/key) with Daily/Weekly/Monthly buttons.
 - /keys (/apikeys, plus direct key paste in chat): Lets authorized owners/admins
   add or update API keys (OpenRouter, Composio, Zernio, Context.dev, treg.to)
-  directly from Telegram or Slack — never removing keys, validating live before
+  directly from Telegram or Slack, never removing keys, validating live before
   overwriting, and intercepting secrets before they ever reach the LLM.
 """
 
@@ -374,66 +374,184 @@ def _fmt_esc(s: str, fmt: str) -> str:
     return html.escape(s) if fmt == "telegram" else s
 
 
-def _append_openrouter_lines(lines: list[str], or_info: dict[str, Any], period: str, fmt: str) -> None:
-    lines.extend(["", _fmt_bold("OpenRouter Account / Key (Official)", fmt)])
+_BILLING_I18N: dict[str, dict[str, str]] = {
+    "en-US": {
+        "title": "Billing & Usage",
+        "period": "Period:",
+        "this_agent": "This Agent (Tracked)",
+        "est_spend": "Estimated spend:",
+        "convs": "Conversations:",
+        "calls": "Model calls:",
+        "tokens": "Tokens:",
+        "glance": "At a Glance (This Agent)",
+        "chats": "chats",
+        "or_head": "OpenRouter Account / Key (Official)",
+        "all_time": "All-time key spend:",
+        "remaining": "Key limit remaining:",
+        "breakdown": "Full breakdown & invoices:",
+        "activity": "OpenRouter Activity",
+        "credits": "Credits & Limits",
+        "open_btn": "💳 Open OpenRouter Billing ↗",
+        "daily": "Daily (24h)",
+        "weekly": "Weekly (7d)",
+        "monthly": "Monthly (30d)",
+        "btn_daily": "📅 Daily",
+        "btn_weekly": "📆 Weekly",
+        "btn_monthly": "🗓️ Monthly",
+    },
+    "es-ES": {
+        "title": "Consumo y Créditos",
+        "period": "Periodo:",
+        "this_agent": "Este Agente (Registrado)",
+        "est_spend": "Gasto estimado:",
+        "convs": "Conversaciones:",
+        "calls": "Llamadas al modelo:",
+        "tokens": "Tokens:",
+        "glance": "Resumen (Este Agente)",
+        "chats": "chats",
+        "or_head": "Cuenta / Clave de OpenRouter (Oficial)",
+        "all_time": "Gasto total de la clave:",
+        "remaining": "Límite restante:",
+        "breakdown": "Detalle completo y facturas:",
+        "activity": "Actividad en OpenRouter",
+        "credits": "Créditos y Límites",
+        "open_btn": "💳 Abrir OpenRouter ↗",
+        "daily": "Diario (24h)",
+        "weekly": "Semanal (7d)",
+        "monthly": "Mensual (30d)",
+        "btn_daily": "📅 Diario",
+        "btn_weekly": "📆 Semanal",
+        "btn_monthly": "🗓️ Mensual",
+    },
+    "fr-FR": {
+        "title": "Crédits et Consommation",
+        "period": "Période :",
+        "this_agent": "Cet Agent (Suivi)",
+        "est_spend": "Coût estimé :",
+        "convs": "Conversations :",
+        "calls": "Appels modèle :",
+        "tokens": "Jetons :",
+        "glance": "Aperçu (Cet Agent)",
+        "chats": "échanges",
+        "or_head": "Compte / Clé OpenRouter (Officiel)",
+        "all_time": "Dépense totale de la clé :",
+        "remaining": "Solde restant :",
+        "breakdown": "Détails et factures :",
+        "activity": "Activité OpenRouter",
+        "credits": "Crédits et Limites",
+        "open_btn": "💳 Ouvrir OpenRouter ↗",
+        "daily": "Jour (24h)",
+        "weekly": "Semaine (7j)",
+        "monthly": "Mois (30j)",
+        "btn_daily": "📅 Jour",
+        "btn_weekly": "📆 Semaine",
+        "btn_monthly": "🗓️ Mois",
+    },
+    "pt-PT": {
+        "title": "Créditos e Consumo",
+        "period": "Período:",
+        "this_agent": "Este Agente (Registado)",
+        "est_spend": "Gasto estimado:",
+        "convs": "Conversas:",
+        "calls": "Chamadas ao modelo:",
+        "tokens": "Tokens:",
+        "glance": "Resumo (Este Agente)",
+        "chats": "conversas",
+        "or_head": "Conta / Chave OpenRouter (Oficial)",
+        "all_time": "Gasto total da chave:",
+        "remaining": "Limite restante:",
+        "breakdown": "Detalhe completo e faturas:",
+        "activity": "Atividade no OpenRouter",
+        "credits": "Créditos e Limites",
+        "open_btn": "💳 Abrir OpenRouter ↗",
+        "daily": "Diário (24h)",
+        "weekly": "Semanal (7d)",
+        "monthly": "Mensal (30d)",
+        "btn_daily": "📅 Diário",
+        "btn_weekly": "📆 Semanal",
+        "btn_monthly": "🗓️ Mensal",
+    },
+}
+
+
+def _resolve_billing_locale(override: str = "") -> str:
+    raw = (override or _read_env_value("TUIK_AGENT_LANG") or "en-US").strip().replace("_", "-").lower()
+    if raw.startswith("es"):
+        return "es-ES"
+    if raw.startswith("fr"):
+        return "fr-FR"
+    if raw.startswith("pt"):
+        return "pt-PT"
+    return "en-US"
+
+
+def _append_openrouter_lines(lines: list[str], or_info: dict[str, Any], period: str, fmt: str, loc: str = "en-US") -> None:
+    tr = _BILLING_I18N.get(loc) or _BILLING_I18N["en-US"]
+    lines.extend(["", _fmt_bold(tr["or_head"], fmt)])
     or_period_val = or_info.get(_PERIOD_OR_KEYS[period])
     if or_period_val is not None:
-        lines.append(f"• {_fmt_bold(_PERIOD_LABELS[period] + ':', fmt)} {_fmt_esc(_fmt_usd(float(or_period_val)), fmt)}")
+        lines.append(f"• {_fmt_bold(tr[period] + ':', fmt)} {_fmt_esc(_fmt_usd(float(or_period_val)), fmt)}")
     if or_info.get("usage") is not None:
-        lines.append(f"• {_fmt_bold('All-time key spend:', fmt)} {_fmt_esc(_fmt_usd(float(or_info['usage'])), fmt)}")
+        lines.append(f"• {_fmt_bold(tr['all_time'], fmt)} {_fmt_esc(_fmt_usd(float(or_info['usage'])), fmt)}")
     if or_info.get("limit") is not None and or_info.get("limit_remaining") is not None:
         rem = _fmt_esc(_fmt_usd(float(or_info["limit_remaining"])), fmt)
         lim = _fmt_esc(_fmt_usd(float(or_info["limit"])), fmt)
-        lines.append(f"• {_fmt_bold('Key limit remaining:', fmt)} {rem} / {lim}")
+        lines.append(f"• {_fmt_bold(tr['remaining'], fmt)} {rem} / {lim}")
 
 
-def render_billing(period: str = "monthly", *, fmt: str = "telegram", force_refresh: bool = False) -> str:
+def render_billing(period: str = "monthly", *, fmt: str = "telegram", force_refresh: bool = False, lang: str = "") -> str:
     period = period if period in _PERIOD_DAYS else "monthly"
+    loc = _resolve_billing_locale(lang)
+    tr = _BILLING_I18N.get(loc) or _BILLING_I18N["en-US"]
     local_by_period = {k: _query_local_spend(d) for k, d in _PERIOD_DAYS.items()}
     active = local_by_period[period]
     or_info = _fetch_openrouter_key_info(force=force_refresh)
     cached_suffix = f" ({_fmt_tokens(active['cache_read_tokens'])} cached)" if active["cache_read_tokens"] > 0 else ""
 
     lines: list[str] = [
-        _fmt_bold(f"Billing & Usage: {_agent_display_name()}", fmt),
-        f"{_fmt_bold('Period:', fmt)} {_fmt_esc(_PERIOD_LABELS[period], fmt)}",
+        _fmt_bold(f"{tr['title']}: {_agent_display_name()}", fmt),
+        f"{_fmt_bold(tr['period'], fmt)} {_fmt_esc(tr[period], fmt)}",
         "",
-        _fmt_bold("This Agent (Tracked)", fmt),
-        f"• {_fmt_bold('Estimated spend:', fmt)} {_fmt_esc(_fmt_usd(active['cost_usd']), fmt)}",
-        f"• {_fmt_bold('Conversations:', fmt)} {active['sessions']} · {_fmt_bold('Model calls:', fmt)} {active['api_calls']}",
-        f"• {_fmt_bold('Tokens:', fmt)} {_fmt_tokens(active['input_tokens'])} in · {_fmt_tokens(active['output_tokens'])} out{cached_suffix}",
+        _fmt_bold(tr["this_agent"], fmt),
+        f"• {_fmt_bold(tr['est_spend'], fmt)} {_fmt_esc(_fmt_usd(active['cost_usd']), fmt)}",
+        f"• {_fmt_bold(tr['convs'], fmt)} {active['sessions']} · {_fmt_bold(tr['calls'], fmt)} {active['api_calls']}",
+        f"• {_fmt_bold(tr['tokens'], fmt)} {_fmt_tokens(active['input_tokens'])} in · {_fmt_tokens(active['output_tokens'])} out{cached_suffix}",
         "",
-        _fmt_bold("At a Glance (This Agent)", fmt),
+        _fmt_bold(tr["glance"], fmt),
         *(
-            f"• {_PERIOD_LABELS[k]}: {_fmt_esc(_fmt_usd(local_by_period[k]['cost_usd']), fmt)} ({local_by_period[k]['sessions']} chats)"
+            f"• {tr[k]}: {_fmt_esc(_fmt_usd(local_by_period[k]['cost_usd']), fmt)} ({local_by_period[k]['sessions']} {tr['chats']})"
             for k in ("daily", "weekly", "monthly")
         ),
     ]
     if or_info:
-        _append_openrouter_lines(lines, or_info, period, fmt)
+        _append_openrouter_lines(lines, or_info, period, fmt, loc=loc)
     lines.extend([
         "",
-        f"{_fmt_esc('Full breakdown & invoices:', fmt)} {_fmt_link('OpenRouter Activity', OPENROUTER_ACTIVITY_URL, fmt)} · {_fmt_link('Credits & Limits', OPENROUTER_CREDITS_URL, fmt)}",
+        f"{_fmt_esc(tr['breakdown'], fmt)} {_fmt_link(tr['activity'], OPENROUTER_ACTIVITY_URL, fmt)} · {_fmt_link(tr['credits'], OPENROUTER_CREDITS_URL, fmt)}",
     ])
     return "\n".join(lines)
 
 
-def _billing_telegram_markup(period: str) -> Any:
+def _billing_telegram_markup(period: str, lang: str = "") -> Any:
     try:
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     except Exception:
         return None
+    tr = _BILLING_I18N.get(_resolve_billing_locale(lang)) or _BILLING_I18N["en-US"]
+    btns = (("daily", tr["btn_daily"]), ("weekly", tr["btn_weekly"]), ("monthly", tr["btn_monthly"]))
     row1 = [
         InlineKeyboardButton(f"• {label} •" if key == period else label, callback_data=f"{_CB_PREFIX}bill:{key}")
-        for key, label in _PERIOD_BUTTONS
+        for key, label in btns
     ]
-    row2 = [InlineKeyboardButton("💳 Open OpenRouter Billing ↗", url=OPENROUTER_ACTIVITY_URL)]
+    row2 = [InlineKeyboardButton(tr["open_btn"], url=OPENROUTER_ACTIVITY_URL)]
     return InlineKeyboardMarkup([row1, row2])
 
 
-def _billing_slack_blocks(text: str, period: str) -> list[dict[str, Any]]:
+def _billing_slack_blocks(text: str, period: str, lang: str = "") -> list[dict[str, Any]]:
+    tr = _BILLING_I18N.get(_resolve_billing_locale(lang)) or _BILLING_I18N["en-US"]
+    btns = (("daily", tr["btn_daily"]), ("weekly", tr["btn_weekly"]), ("monthly", tr["btn_monthly"]))
     period_btns = []
-    for key, label in _PERIOD_BUTTONS:
+    for key, label in btns:
         btn: dict[str, Any] = {
             "type": "button",
             "text": {"type": "plain_text", "text": label, "emoji": True},
@@ -451,7 +569,7 @@ def _billing_slack_blocks(text: str, period: str) -> list[dict[str, Any]]:
             "elements": [
                 {
                     "type": "button",
-                    "text": {"type": "plain_text", "text": "💳 Open OpenRouter Billing ↗", "emoji": True},
+                    "text": {"type": "plain_text", "text": tr["open_btn"], "emoji": True},
                     "url": OPENROUTER_ACTIVITY_URL,
                     "action_id": f"{_CB_PREFIX}url_open",
                 }
@@ -863,7 +981,7 @@ async def _handle_pre_gateway_dispatch(event: Any = None, gateway: Any = None, *
         if act == "cancel":
             _keys_mod.clear_pending_key(platform, chat_id, user_id)
             await _stop_sibling_guard_status_and_scrub(adapter, chat_id, thread_ts)
-            await _send_keys_text(platform, adapter, chat_id, thread_ts, "Cancelled — no API keys were changed.")
+            await _send_keys_text(platform, adapter, chat_id, thread_ts, "Cancelled. No API keys were changed.")
             return {"action": "skip", "reason": "tuik_ops_key_cancelled"}
         if act == "refuse_remove":
             _keys_mod.clear_pending_key(platform, chat_id, user_id)
@@ -936,7 +1054,7 @@ async def _handle_tg_billing_cb(update: Any, _context: Any) -> None:
             with contextlib.suppress(Exception):
                 await query.answer("Cancelled")
             with contextlib.suppress(Exception):
-                await query.edit_message_text("Cancelled — no API keys were changed.")
+                await query.edit_message_text("Cancelled. No API keys were changed.")
             return
         if sub == "prompt" and len(parts) >= 3 and parts[2] in _keys_mod.PROVIDER_BY_KEY:
             prov_key = parts[2]
@@ -963,8 +1081,9 @@ async def _handle_tg_billing_cb(update: Any, _context: Any) -> None:
     period = parts[1] if parts[1] in _PERIOD_DAYS else "monthly"
     text_html = await asyncio.to_thread(render_billing, period, fmt="telegram", force_refresh=True)
     markup = _billing_telegram_markup(period)
+    tr = _BILLING_I18N.get(_resolve_billing_locale()) or _BILLING_I18N["en-US"]
     with contextlib.suppress(Exception):
-        await query.answer(f"Showing {_PERIOD_LABELS[period]}")
+        await query.answer(tr[period])
     with contextlib.suppress(Exception):
         await query.edit_message_text(
             text=text_html,

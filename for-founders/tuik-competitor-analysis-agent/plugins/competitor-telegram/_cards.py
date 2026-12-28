@@ -7,6 +7,7 @@ import json
 from typing import Any
 
 from . import _constants  # noqa: F401  (puts the shared competitor-tools package on sys.path)
+from . import _i18n
 
 from comp_http_utils import (
     atomic_write_json,
@@ -35,62 +36,51 @@ from ._constants import (
 from ._text import truncate_label
 
 
-def focus_banner(overview: dict[str, Any] | None = None) -> str:
+def focus_banner(overview: dict[str, Any] | None = None, *, lang: str | None = None) -> str:
     ov = overview or store.get_overview()
     active = ov.get("active_brand")
     if active:
         dom = f" ({active['domain']})" if active.get("domain") else ""
-        return f"🎯 **Active Focus Brand:** {active['name']}{dom} *(Slot {active['slot']}/3)*"
+        return _i18n.t("focus_active", lang=lang, name=active["name"], dom=dom, slot=active["slot"])
     if ov.get("brand_count", 0) > 0:
-        return "⚠️ **Active Focus Brand:** *Not selected yet, tap one of your brands below to set focus!*"
-    return "👋 **Active Focus Brand:** *No brands added yet (you can add up to 3 of your own brands)*"
+        return _i18n.t("focus_unselected", lang=lang)
+    return _i18n.t("focus_empty", lang=lang)
 
 
-def build_welcome_text() -> str:
+def build_welcome_text(*, lang: str | None = None) -> str:
     ov = store.get_overview()
     brands = ov.get("brands") or []
     active = ov.get("active_brand")
     if not brands:
-        return (
-            "🕵️ **Hey, welcome to your Competitor Analysis Agent!**\n\n"
-            "I help you keep a close eye on your market so you don't have to dig through dozens of tabs. "
-            "Tell me who you're competing against (or let me find them for you), and we can break down their pricing, "
-            "tech stack, customer reviews, ads, and positioning together.\n\n"
-            "Start by telling me the name and website of your brand (you can track up to 3), and we'll jump right in."
-        )
+        return _i18n.t("welcome_new", lang=lang)
     saved_names = ", ".join(b["name"] for b in brands if b.get("name"))
+    dom = f" ({active['domain']})" if (active and active.get("domain")) else ""
     focus_line = (
-        f"🎯 **Focused brand:** {active['name']}"
-        + (f" ({active['domain']})" if active.get("domain") else "")
+        _i18n.t("focused_brand_label", lang=lang, name=active["name"], dom=dom)
         if active
-        else f"🎯 **Saved brands:** {saved_names}"
+        else _i18n.t("saved_brands_label", lang=lang, names=saved_names)
     )
-    return (
-        "🕵️ **Hey, welcome back to your Competitor Analysis Agent!**\n\n"
-        f"{focus_line}\n\n"
-        "Ask me to find rivals, break down a competitor's pricing or reviews, look at their ads and social posts, "
-        "or build a SWOT and positioning chart. Or just tell me if you want to switch brands."
-    )
+    return _i18n.t("welcome_back", lang=lang, focus_line=focus_line)
 
 
-def build_brands_card() -> tuple[str, list[list[dict[str, str]]]]:
+def build_brands_card(*, lang: str | None = None) -> tuple[str, list[list[dict[str, str]]]]:
     ov = store.get_overview()
     brands = ov.get("brands") or []
-    lines = ["🏢 **Your Brands & Active Conversation Focus (Max 3)**\n", focus_banner(ov), ""]
+    lines = [_i18n.t("brands_card_header", lang=lang), focus_banner(ov, lang=lang), ""]
     buttons: list[list[dict[str, str]]] = []
     focus_row: list[dict[str, str]] = []
 
     for slot_idx in (1, 2, 3):
         matched = next((b for b in brands if int(b.get("slot", 0)) == slot_idx), None)
         if matched:
-            badge = "🎯 ACTIVE" if matched.get("is_active_focus") else "Tap to focus"
+            badge = _i18n.t("badge_active", lang=lang) if matched.get("is_active_focus") else _i18n.t("badge_tap_focus", lang=lang)
             dom = f" ({matched['domain']})" if matched.get("domain") else ""
             desc = f"\n   *{matched['description']}*" if matched.get("description") else ""
             comps = matched.get("competitors") or []
-            comp_names = ", ".join(c["name"] for c in comps[:5]) if comps else "None yet"
+            comp_names = ", ".join(c["name"] for c in comps[:5]) if comps else _i18n.t("none_yet", lang=lang)
             lines.append(
                 f"**Slot {slot_idx}: {matched['name']}**{dom}: **{badge}**{desc}\n"
-                f"   • Tracked competitors ({len(comps)}): {comp_names}"
+                + _i18n.t("tracked_comps_line", lang=lang, count=len(comps), names=comp_names)
             )
             btn_prefix = "✅ " if matched.get("is_active_focus") else "🎯 "
             focus_row.append(
@@ -100,42 +90,36 @@ def build_brands_card() -> tuple[str, list[list[dict[str, str]]]]:
                 }
             )
         else:
-            lines.append(f"**Slot {slot_idx}:** *[Empty, tell me a brand name & website to add it]*")
+            lines.append(_i18n.t("slot_empty", lang=lang, slot=slot_idx))
 
     if focus_row:
         buttons.append(focus_row)
 
     if len(brands) < 3:
-        lines.append(
-            f"\n💡 You have **{3 - len(brands)} open brand slot(s)**. Reply with your brand name and website "
-            '(e.g. *"Add my brand Tuik at tuik.ai"*) to save it.'
-        )
-        buttons.append([{"text": "➕ Add a Brand", "callback_data": "ca:prompt:add_brand"}])
+        lines.append(_i18n.t("open_slots_hint", lang=lang, open_count=3 - len(brands)))
+        buttons.append([{"text": _i18n.t("btn_add_brand", lang=lang), "callback_data": "ca:prompt:add_brand"}])
     else:
-        lines.append(
-            "\n💡 All 3 brand slots are filled. Tap a brand button above to switch your active focus, "
-            'or tell me *"Replace brand slot 1/2/3 with..."* to swap one.'
-        )
+        lines.append(_i18n.t("all_slots_filled", lang=lang))
 
     if ov.get("focus_explicitly_set"):
         buttons.append(
             [
-                {"text": "🔍 Find Competitors", "callback_data": "ca:act:discover"},
-                {"text": "⚔️ SWOT & 2×2 Map", "callback_data": "ca:act:swot"},
+                {"text": _i18n.t("btn_find_comps", lang=lang), "callback_data": "ca:act:discover"},
+                {"text": _i18n.t("btn_swot_map", lang=lang), "callback_data": "ca:act:swot"},
             ]
         )
     return "\n".join(lines), buttons
 
 
-def build_competitors_card() -> tuple[str, list[list[dict[str, str]]]]:
+def build_competitors_card(*, lang: str | None = None) -> tuple[str, list[list[dict[str, str]]]]:
     ov = store.get_overview()
     active = ov.get("active_brand")
     if not active:
-        text, buttons = build_brands_card()
-        return f"⚠️ **Please pick which of your brands we're focusing on first!**\n\n{text}", buttons
+        text, buttons = build_brands_card(lang=lang)
+        return f"{_i18n.t('pick_focus_prefix', lang=lang)}{text}", buttons
 
     comps = active.get("competitors") or []
-    lines = [f"🔍 **Competitors for {active['name']}**\n", focus_banner(ov), ""]
+    lines = [_i18n.t("competitors_card_header", lang=lang, name=active["name"]), focus_banner(ov, lang=lang), ""]
     if comps:
         for idx, comp in enumerate(comps, start=1):
             dom = f" (`{comp['domain']}`)" if comp.get("domain") else ""
@@ -143,28 +127,22 @@ def build_competitors_card() -> tuple[str, list[list[dict[str, str]]]]:
             sec_cnt = len(comp.get("intel_sections") or [])
             sec_note = f" · {sec_cnt} intel report(s) cached" if sec_cnt else ""
             lines.append(f"{idx}. **{comp['name']}**{dom}: *{cat}*{sec_note}")
-        lines.append(
-            "\nTap an action below to analyze these competitors, or tell me another competitor's name/website to add them."
-        )
+        lines.append(_i18n.t("competitors_tap_hint", lang=lang))
     else:
-        lines.append(
-            f"No competitors saved under **{active['name']}** yet.\n\n"
-            "Tap **🔍 Discover Competitors** below to find similar companies automatically, "
-            'or reply with a competitor name/domain (e.g. *"Add Lindy at lindy.ai"*).'
-        )
+        lines.append(_i18n.t("competitors_empty", lang=lang, name=active["name"]))
 
     buttons: list[list[dict[str, str]]] = [
         [
-            {"text": "🔍 Discover Competitors", "callback_data": "ca:act:discover"},
-            {"text": "💰 Value Prop & Pricing", "callback_data": "ca:act:teardown"},
+            {"text": _i18n.t("btn_discover_comps", lang=lang), "callback_data": "ca:act:discover"},
+            {"text": _i18n.t("btn_value_pricing", lang=lang), "callback_data": "ca:act:teardown"},
         ],
         [
-            {"text": "⭐ Good & Bad Reviews", "callback_data": "ca:act:reviews"},
-            {"text": "📱 Posts & Channels", "callback_data": "ca:act:marketing"},
+            {"text": _i18n.t("btn_reviews", lang=lang), "callback_data": "ca:act:reviews"},
+            {"text": _i18n.t("btn_posts_channels", lang=lang), "callback_data": "ca:act:marketing"},
         ],
         [
-            {"text": "⚔️ SWOT & 2×2 Chart", "callback_data": "ca:act:swot"},
-            {"text": "🎯 Switch My Brand", "callback_data": "ca:act:brands"},
+            {"text": _i18n.t("btn_swot_chart", lang=lang), "callback_data": "ca:act:swot"},
+            {"text": _i18n.t("btn_switch_brand", lang=lang), "callback_data": "ca:act:brands"},
         ],
     ]
     return "\n".join(lines), buttons
@@ -235,37 +213,30 @@ def _schedule_label(job: dict[str, Any]) -> str:
     return str(schedule or "scheduled")
 
 
-def format_reminders_message() -> tuple[str, list[list[dict[str, str]]]]:
+def format_reminders_message(*, lang: str | None = None) -> tuple[str, list[list[dict[str, str]]]]:
     rems = list_user_reminders()
     if rems is None:
-        return (
-            "⚠️ **Your Competitor Watch Briefings**\n\nI couldn't read your saved briefings right now. "
-            "Nothing has been changed, please try again in a moment.",
-            [],
-        )
-    lines = [f"⏰ **Your Competitor Watch Briefings ({len(rems)}/{MAX_USER_CRONS} used)**\n"]
+        return _i18n.t("reminders_read_err", lang=lang), []
+    lines = [_i18n.t("reminders_header", lang=lang, count=len(rems), max_crons=MAX_USER_CRONS)]
     buttons: list[list[dict[str, str]]] = []
     if not rems:
-        lines.append(
-            "You don't have any scheduled competitor briefings yet.\n\n"
-            "**Example you can ask me:**\n"
-            '• *"Every Monday at 9am, check if my competitors posted new LinkedIn launches or changed pricing"*\n'
-            f"\n*(You can keep up to {MAX_USER_CRONS} active briefings.)*"
-        )
+        lines.append(_i18n.t("reminders_empty", lang=lang, max_crons=MAX_USER_CRONS))
         return "\n".join(lines), buttons
 
+    active_badge = _i18n.t("reminders_active", lang=lang)
+    paused_badge = _i18n.t("reminders_paused", lang=lang)
     for idx, job in enumerate(rems[:MAX_USER_CRONS], start=1):
         job_id = str(job.get("id") or "")
         name = HEX12_LEAK_RE.sub("", str(job.get("name") or f"Briefing #{idx}")).strip()
-        status = "🟢 Active" if job.get("enabled", True) is not False else "⏸ Paused"
+        status = active_badge if job.get("enabled", True) is not False else paused_badge
         lines.append(f"{idx}. **{name}**: `{_schedule_label(job)}` ({status})")
         if job_id:
             toggle = (
-                {"text": f"⏸ Pause #{idx}", "callback_data": f"rem_pause:{job_id}"}
+                {"text": _i18n.t("btn_pause_num", lang=lang, idx=idx), "callback_data": f"rem_pause:{job_id}"}
                 if job.get("enabled", True) is not False
-                else {"text": f"▶️ Resume #{idx}", "callback_data": f"rem_resume:{job_id}"}
+                else {"text": _i18n.t("btn_resume_num", lang=lang, idx=idx), "callback_data": f"rem_resume:{job_id}"}
             )
-            buttons.append([toggle, {"text": f"🗑 Delete #{idx}", "callback_data": f"rem_del:{job_id}"}])
+            buttons.append([toggle, {"text": _i18n.t("btn_delete_num", lang=lang, idx=idx), "callback_data": f"rem_del:{job_id}"}])
     return "\n".join(lines), buttons
 
 
@@ -288,13 +259,20 @@ def _rows_to_markup(rows: list[list[dict[str, str]]]) -> Any:
 def curated_rows_for(text: str) -> list[list[dict[str, str]]] | None:
     """Rows for our own cards, so their hand-built keyboards are never re-guessed by the LLM."""
     low = (text or "").lower()
-    if BRANDS_CARD_MARKER in low or WELCOME_MARKER in low:
+    if (
+        BRANDS_CARD_MARKER in low
+        or WELCOME_MARKER in low
+        or any(m in low for m in _i18n.all_markers("brands_card_marker"))
+        or any(m in low for m in _i18n.all_markers("welcome_marker"))
+    ):
         return build_brands_card()[1]
-    if COMPETITORS_CARD_MARKER in low:
+    if COMPETITORS_CARD_MARKER in low or any(m in low for m in _i18n.all_markers("competitors_card_marker")):
         return build_competitors_card()[1]
-    if PICK_FOCUS_MARKER in low:
+    if PICK_FOCUS_MARKER in low or any(m in low for m in _i18n.all_markers("pick_focus_marker")):
         return build_brands_card()[1]
-    if REMINDERS_CARD_MARKER in low and REMINDERS_COUNT_RE.search(low):
+    if (REMINDERS_CARD_MARKER in low or any(m in low for m in _i18n.all_markers("reminders_card_marker"))) and (
+        REMINDERS_COUNT_RE.search(low) or f"/{MAX_USER_CRONS}" in low
+    ):
         return format_reminders_message()[1]
     return None
 
@@ -306,6 +284,8 @@ def is_static_message(text: str) -> bool:
         curated_rows_for(text) is not None
         or is_non_actionable_text(text)
         or "how to use your competitor analysis assistant" in low
+        or any(m in low for m in _i18n.all_markers("help_marker"))
+        or any(m in low for m in _i18n.all_markers("reset_banner_marker"))
         or "couldn't start a new conversation" in low
         or "couldn't start that right now" in low
     )
@@ -341,6 +321,14 @@ def build_inline_markup_for_response(text: str, decision: Any = None) -> Any:
         )
         has_focus_row = True
 
+    _action_i18n_keys = {
+        "discover_competitors": "btn_find_comps",
+        "teardown_pricing_tech": "btn_pricing_tech",
+        "fetch_reviews": "btn_reviews",
+        "marketing_and_posts": "btn_posts_channels",
+        "swot_and_matrix": "btn_swot_chart",
+        "switch_brand_focus": "btn_switch_focus",
+    }
     action_row: list[dict[str, str]] = []
     seen: set[str] = set()
     for action in decision.suggested_actions:
@@ -349,7 +337,8 @@ def build_inline_markup_for_response(text: str, decision: Any = None) -> Any:
         if action == "switch_brand_focus" and (has_focus_row or len(brands) <= 1):
             continue
         seen.add(action)
-        label, callback = ACTION_LABELS[action]
+        default_label, callback = ACTION_LABELS[action]
+        label = _i18n.t(_action_i18n_keys[action]) if action in _action_i18n_keys else default_label
         action_row.append({"text": label, "callback_data": callback})
         if len(action_row) >= 2:
             break

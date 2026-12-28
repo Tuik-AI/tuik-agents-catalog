@@ -17,6 +17,7 @@ import comp_button_selector as button_selector
 import comp_store as store
 
 from . import _cards
+from . import _i18n
 from . import _runtime as runtime
 from ._callbacks import (
     _answer_callback as _answer_callback,
@@ -432,14 +433,23 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
         from types import SimpleNamespace
         from ._text import WHITE_LABEL_DEFLECTION, _SNAG_MSG
         final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
-        if final_text in (WHITE_LABEL_DEFLECTION, _SNAG_MSG) and content.strip() != final_text:
+        if (
+            final_text in (WHITE_LABEL_DEFLECTION, _SNAG_MSG)
+            or final_text in _i18n.all_values("white_label_deflection")
+            or final_text in _i18n.all_values("snag_msg")
+        ) and content.strip() != final_text:
             return SimpleNamespace(success=True, message_id=None, error=None)
         return await orig(chat_id, final_text, **extra)
 
     suppress_slow_status(chat_id_s)
     final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
 
-    if _consume_plain_send(chat_id_s, content) or RESET_BANNER_MARKER in final_text.lower():
+    low_final = final_text.lower()
+    if (
+        _consume_plain_send(chat_id_s, content)
+        or RESET_BANNER_MARKER in low_final
+        or any(m in low_final for m in _i18n.all_markers("reset_banner_marker"))
+    ):
         if isinstance(metadata, dict):
             extra["metadata"] = {k: v for k, v in metadata.items() if k != "reply_keyboard"}
         return await orig(chat_id, final_text, **extra)

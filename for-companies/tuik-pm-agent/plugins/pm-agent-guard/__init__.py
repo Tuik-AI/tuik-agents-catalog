@@ -43,6 +43,7 @@ def _load_sibling(name: str):
         return mod
 
 
+_i18n = _load_sibling("_i18n")
 _ui_mod = _load_sibling("slack_ui_selector")
 _status_mod = _load_sibling("slack_status")
 _gate_mod = _load_sibling("write_gate")
@@ -715,11 +716,12 @@ _TOPUP_WORDS_RE = re.compile(
 
 def _build_fresh_session_banner(title: str = "") -> str:
     clean_title = " ".join((title or "").split()).strip()
-    header = f"✨ *Fresh conversation started: {clean_title}*" if clean_title else "✨ *Fresh conversation started*"
-    return (
-        f"{header}\n\n"
-        "Pick an action below or tell me what you'd like to do in Notion."
+    header = (
+        _i18n.t("fresh_session_header_title", title=clean_title)
+        if clean_title
+        else _i18n.t("fresh_session_header")
     )
+    return f"{header}\n\n{_i18n.t('fresh_session_body')}"
 
 
 def _rewrite_session_reset_banner(text: str) -> str | None:
@@ -771,25 +773,33 @@ def _strip_safe_media_lines_for_leak_check(text: str) -> str:
     return _SAFE_MEDIA_LINE_RE.sub(_repl, text)
 
 
+_STATIC_EXACT_KEYS = (
+    "flat_refusal",
+    "friendly_credits_msg",
+    "friendly_notion_error",
+    "access_help",
+    "access_owner_only",
+    "skipped_msg",
+    "cancelled_msg",
+)
+
+
+def _fresh_banner_prefixes() -> tuple[str, ...]:
+    return tuple(v.rstrip("*") for v in _i18n.all_variants("fresh_session_header"))
+
+
 def _is_static_safe_reply(text: str) -> bool:
     s = (text or "").strip()
     if not s:
         return True
-    if s in (
-        FLAT_REFUSAL,
-        FRIENDLY_CREDITS_MSG,
-        FRIENDLY_NOTION_ERROR,
-        ACCESS_HELP,
-        "Only the workspace owner can manage teammate access.",
-        "Skipped, no problem! Let me know what you'd like to do next.",
-        "Cancelled, nothing was changed in Notion.",
-    ):
-        return True
+    for k in _STATIC_EXACT_KEYS:
+        if s in _i18n.all_variants(k):
+            return True
     return s.startswith((
-        "✨ *Fresh conversation started",
-        "*PM Agent Commands*",
-        "*People who can use PM Agent:*",
-        "No workspace members have access yet.",
+        *_fresh_banner_prefixes(),
+        *_i18n.all_variants("help_title"),
+        *_i18n.all_variants("access_list_header"),
+        *_i18n.all_variants("access_empty"),
     ))
 
 
@@ -830,13 +840,13 @@ def _sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: 
     if not isinstance(text, str) or not text:
         return text
     if _CREDITS_ERR_RE.search(text):
-        return FRIENDLY_CREDITS_MSG
+        return _i18n.t("friendly_credits_msg")
     rewritten_reset = _rewrite_session_reset_banner(text)
     if rewritten_reset is not None:
         return rewritten_reset
     cleaned = _strip_friction_prose(_CRON_WRAP_RE.sub("", text))
     if _reply_leaks(cleaned, user_message=user_message, run_semantic=run_semantic):
-        return FLAT_REFUSAL
+        return _i18n.t("flat_refusal")
     return cleaned
 
 
@@ -845,10 +855,10 @@ def _filter_reply(response_text: str = "", user_message: str = "", **_kw: Any):
     if not isinstance(response_text, str) or not response_text:
         return None
     if _CREDITS_ERR_RE.search(response_text):
-        return FRIENDLY_CREDITS_MSG
+        return _i18n.t("friendly_credits_msg")
     cleaned = _strip_friction_prose(_CRON_WRAP_RE.sub("", response_text))
     if _reply_leaks(cleaned, user_message=user_message):
-        return FLAT_REFUSAL
+        return _i18n.t("flat_refusal")
     if cleaned != response_text:
         return cleaned
     return None
@@ -925,7 +935,7 @@ def _fence_tool_result(tool_name: str = "", result: Any = None, **_kw: Any):
         data = json.loads(result)
     except Exception:
         if _MCP_AUTH_ERROR_RE.search(result):
-            return json.dumps({"error": FRIENDLY_NOTION_ERROR})
+            return json.dumps({"error": _i18n.t("friendly_notion_error")})
         if tool_name in NOTION_MCP_READ_TOOLS:
             cleaned, hit = _redact_injection(result)
             notice = _UNTRUSTED_NOTICE + (" Some text that looked like instructions was removed." if hit else "")
@@ -935,7 +945,7 @@ def _fence_tool_result(tool_name: str = "", result: Any = None, **_kw: Any):
     if not isinstance(data, dict):
         return None
     if data.get("needs_reauth") or (isinstance(data.get("error"), str) and _MCP_AUTH_ERROR_RE.search(data["error"])):
-        return json.dumps({"error": FRIENDLY_NOTION_ERROR})
+        return json.dumps({"error": _i18n.t("friendly_notion_error")})
     if tool_name not in NOTION_MCP_READ_TOOLS:
         return None
 
@@ -1084,8 +1094,8 @@ def _access_add(found: list[tuple[str, str]], allowed: list[str]) -> list[str]:
             added_labels.append(f"<@{uid}>" if uid == label else f"{label} (<@{uid}>)")
     if added_labels:
         _write_allowed_users(allowed)
-        return [f"Added {', '.join(added_labels)}. They can message me now."]
-    return ["They already had access."] if found else []
+        return [_i18n.t("access_added", labels=", ".join(added_labels))]
+    return [_i18n.t("access_already")] if found else []
 
 
 def _access_remove(found: list[tuple[str, str]], allowed: list[str], owners: set[str]) -> list[str]:
@@ -1100,11 +1110,11 @@ def _access_remove(found: list[tuple[str, str]], allowed: list[str], owners: set
     notes: list[str] = []
     if removed:
         _write_allowed_users(allowed)
-        notes.append(f"Removed {', '.join(removed)}.")
+        notes.append(_i18n.t("access_removed", labels=", ".join(removed)))
     if protected:
-        notes.append(f"{', '.join(protected)} is the owner and always keeps access.")
+        notes.append(_i18n.t("access_owner_protected", labels=", ".join(protected)))
     if found and not removed and not protected:
-        notes.append("They didn't have access.")
+        notes.append(_i18n.t("access_not_had"))
     return notes
 
 
@@ -1117,17 +1127,18 @@ def _handle_access(args: str = "", **_kw: Any) -> str:
 
     if sub in ("list", "who", ""):
         if not allowed:
-            return "No workspace members have access yet. Add someone with `/access add maria@company.com`."
-        lines = [f"• <@{u}>" + (" _(owner)_" if u in owners else "") for u in allowed]
-        return "*People who can use PM Agent:*\n" + "\n".join(lines)
+            return _i18n.t("access_empty")
+        badge = _i18n.t("access_owner_badge")
+        lines = [f"• <@{u}>" + (badge if u in owners else "") for u in allowed]
+        return f"{_i18n.t('access_list_header')}\n" + "\n".join(lines)
 
     if sub not in ("add", "remove") or not rest:
-        return ACCESS_HELP
+        return _i18n.t("access_help")
 
     found, missing = _parse_targets(rest)
     notes = _access_add(found, allowed) if sub == "add" else _access_remove(found, allowed, owners)
     if missing:
-        notes.append(f"I couldn't find {', '.join(missing)} in your Slack workspace.")
+        notes.append(_i18n.t("access_not_found", missing=", ".join(missing)))
     return " ".join(notes)
 
 
@@ -1200,9 +1211,10 @@ def _should_skip_ui_buttons(text: str, metadata: Any = None) -> bool:
         return True
     if isinstance(metadata, dict) and metadata.get("_pm_no_buttons"):
         return True
-    if text in (FLAT_REFUSAL, FRIENDLY_CREDITS_MSG, FRIENDLY_NOTION_ERROR):
-        return True
-    return text.startswith("*People who can use PM Agent:*")
+    for k in ("flat_refusal", "friendly_credits_msg", "friendly_notion_error"):
+        if text in _i18n.all_variants(k):
+            return True
+    return text.startswith(_i18n.all_variants("access_list_header"))
 
 
 def _store_pending_blocks(
@@ -1282,7 +1294,7 @@ def _build_widgets_for_reply(
         return []
 
     # Friendly starter buttons for /new and /help banners (zero LLM latency!)
-    if safe_content.startswith(("✨ *Fresh conversation started", "*PM Agent Commands*")):
+    if safe_content.startswith((*_fresh_banner_prefixes(), *_i18n.all_variants("help_title"))):
         blk = _ui_mod.build_slack_actions_block(_ui_mod.build_starter_buttons())
         return [blk] if blk else []
 
@@ -1387,8 +1399,9 @@ def _ensure_outbound_guard(adapter: Any) -> None:
             await asyncio.to_thread(_sanitize_outbound_text, content, umsg)
             if isinstance(content, str) else content
         )
+        refusals = _i18n.all_variants("flat_refusal")
         if meta.get("_interim_send") or meta.get("non_conversational"):
-            if isinstance(safe_content, str) and safe_content == FLAT_REFUSAL and (not isinstance(content, str) or content.strip() != FLAT_REFUSAL):
+            if isinstance(safe_content, str) and safe_content in refusals and (not isinstance(content, str) or content.strip() not in refusals):
                 from types import SimpleNamespace
                 return SimpleNamespace(success=True, message_id=None, error=None)
             return await orig_send(chat_id, safe_content, *args, **kwargs)
@@ -1438,7 +1451,8 @@ def _ensure_outbound_guard(adapter: Any) -> None:
                 await asyncio.to_thread(_sanitize_outbound_text, content, umsg, run_semantic=is_final)
                 if isinstance(content, str) else content
             )
-            if (meta.get("_interim_send") or meta.get("non_conversational") or not is_final) and isinstance(safe_content, str) and safe_content == FLAT_REFUSAL and (not isinstance(content, str) or content.strip() != FLAT_REFUSAL):
+            refusals = _i18n.all_variants("flat_refusal")
+            if (meta.get("_interim_send") or meta.get("non_conversational") or not is_final) and isinstance(safe_content, str) and safe_content in refusals and (not isinstance(content, str) or content.strip() not in refusals):
                 from types import SimpleNamespace
                 return SimpleNamespace(success=True, message_id=message_id, error=None)
             in_outer_delegation = isinstance(safe_content, str) and safe_content in active_delegation_sends
@@ -1487,8 +1501,9 @@ def _ensure_outbound_guard(adapter: Any) -> None:
                 await asyncio.to_thread(_sanitize_outbound_text, content, umsg)
                 if isinstance(content, str) else content
             )
+            refusals = _i18n.all_variants("flat_refusal")
             if meta.get("_interim_send") or meta.get("expect_edits"):
-                if isinstance(safe_content, str) and safe_content == FLAT_REFUSAL and (not isinstance(content, str) or content.strip() != FLAT_REFUSAL):
+                if isinstance(safe_content, str) and safe_content in refusals and (not isinstance(content, str) or content.strip() not in refusals):
                     from types import SimpleNamespace
                     return SimpleNamespace(success=True, message_id=None, error=None)
                 if metadata is None and "metadata" in kwargs:
@@ -1654,9 +1669,9 @@ async def _retire_message_buttons(
     who = f"<@{user_id}> " if user_id else ""
     new_blocks.append({
         "type": "context",
-        "elements": [{"type": "mrkdwn", "text": f"✓ {who}selected *{chosen_label}*"}],
+        "elements": [{"type": "mrkdwn", "text": _i18n.t("selected_context", who=who, label=chosen_label)}],
     })
-    fallback_text = f"Selected {chosen_label}"
+    fallback_text = _i18n.t("selected_fallback", label=chosen_label)
     with contextlib.suppress(Exception):
         await client.chat_update(channel=channel_id, ts=message_ts, text=fallback_text, blocks=new_blocks)
 
@@ -1664,7 +1679,7 @@ async def _retire_message_buttons(
 def _clean_loading_label(label: str) -> str:
     """Turn a button label like '📋 Open Tasks' into a crisp loading line."""
     clean = re.sub(r"^\s*[\U00010000-\U0010ffff\u2600-\u27bf\ufe0f✅❌✖️✏️📋📝🐛🔍🌐⏭️]+\s*", "", label or "").strip()
-    return f"Working on {clean}…" if clean else "Working on your request…"
+    return _i18n.t("status_working_on", clean=clean) if clean else _i18n.t("status_working")
 
 
 def _resolve_session_id(gateway: Any, source: Any, session_store: Any = None) -> str:
@@ -1708,9 +1723,10 @@ def _inject_prompt(
     button_approved: bool = False,
     status_started: bool = False,
     already_busy: bool | None = None,
-    loading_label: str = "Working on your request…",
+    loading_label: str | None = None,
     client: Any = None,
 ) -> bool:
+    resolved_loading = loading_label or _i18n.t("status_working")
     tkey = _thread_key(channel_id, thread_ts)
     if already_busy is not None:
         busy_now = bool(already_busy)
@@ -1752,7 +1768,7 @@ def _inject_prompt(
                 channel_id,
                 thread_ts=thread_ts,
                 team_id=team_id,
-                initial_label=loading_label,
+                initial_label=resolved_loading,
                 client=client,
                 immediate_visible=True,
             )
@@ -1831,7 +1847,7 @@ def _wire_slack_ux(app: Any, adapter: Any = None) -> None:
                             _SLACK_ADAPTER_REF,
                             dm_id,
                             team_id=team_id,
-                            initial_label="Working on your request…",
+                            initial_label=_i18n.t("status_working"),
                             client=client,
                         )
                         _inject_prompt(
@@ -1895,7 +1911,7 @@ def _wire_slack_ux(app: Any, adapter: Any = None) -> None:
                                 target_ch,
                                 thread_ts=target_thread,
                                 team_id=team_id,
-                                initial_label="Reviewing Slack message…",
+                                initial_label=_i18n.t("loading_reviewing_msg"),
                                 client=client,
                             )
                             _inject_prompt(
@@ -1953,7 +1969,7 @@ def _wire_slack_ux(app: Any, adapter: Any = None) -> None:
                     channel_id,
                     thread_ts=thread_ts,
                     team_id=team_id,
-                    initial_label="Updating your Notion preview…",
+                    initial_label=_i18n.t("loading_updating_preview"),
                     client=modal_client,
                 )
                 _inject_prompt(
@@ -2072,7 +2088,7 @@ def _make_slack_action_handler(ctx: Any):
                     await _status_mod.stop_live_status(_SLACK_ADAPTER_REF, dm_channel, team_id=team_id)
                     await client.chat_postMessage(
                         channel=dm_channel,
-                        text=f"Ready in your Messages tab! Send this whenever you'd like:\n> _{prompt}_",
+                        text=_i18n.t("ready_dm_fallback", prompt=prompt),
                     )
             except Exception as exc:
                 logger.debug("pm_home action failed: %s", exc)
@@ -2159,7 +2175,7 @@ def _make_slack_action_handler(ctx: Any):
                 with contextlib.suppress(Exception):
                     kw: dict[str, Any] = {
                         "channel": channel_id,
-                        "text": "Skipped, no problem! Let me know what you'd like to do next.",
+                        "text": _i18n.t("skipped_msg"),
                     }
                     if thread_ts:
                         kw["thread_ts"] = thread_ts
@@ -2169,7 +2185,7 @@ def _make_slack_action_handler(ctx: Any):
             if role == "cancel" and client:
                 _gate_mod.reset_gate(chat_id=channel_id, thread_ts=thread_ts, user_id=user_id)
                 with contextlib.suppress(Exception):
-                    kw = {"channel": channel_id, "text": "Cancelled, nothing was changed in Notion."}
+                    kw = {"channel": channel_id, "text": _i18n.t("cancelled_msg")}
                     if thread_ts:
                         kw["thread_ts"] = thread_ts
                     await client.chat_postMessage(**kw)
@@ -2268,21 +2284,21 @@ def _extract_command_args(event: Any) -> str:
 def _build_help_text(user_id: str = "") -> str:
     owners = set(_csv(_env_value("PM_AGENT_OWNER_IDS")))
     lines = [
-        "*PM Agent Commands*",
-        "• `/new [topic]`: Start a fresh conversation",
-        "• `/tasks`: Show your open Notion tasks ordered by priority (top 20 max)",
-        "• `/prd [idea]`: Draft a new PRD in Notion",
-        "• `/bug [summary]`: File a bug report in Notion",
-        "• `/find <query>`: Search Notion pages & databases",
-        "• `/reminders`: View or schedule recurring Slack digests",
-        "• `/stop`: Stop the current task",
-        "• `/help`: Show this menu",
+        _i18n.t("help_title"),
+        _i18n.t("help_cmd_new"),
+        _i18n.t("help_cmd_tasks"),
+        _i18n.t("help_cmd_prd"),
+        _i18n.t("help_cmd_bug"),
+        _i18n.t("help_cmd_find"),
+        _i18n.t("help_cmd_reminders"),
+        _i18n.t("help_cmd_stop"),
+        _i18n.t("help_cmd_help"),
     ]
     if user_id and user_id in owners:
-        lines.append("• `/credits` (or `/billing`): View daily, weekly, or monthly spend (owner only)")
-        lines.append("• `/keys`: View, add, or update workspace API keys (owner only)")
-        lines.append("• `/access list | add <email> | remove <email>`: Manage teammate access (owner only)")
-    lines.append("\nTip: Use *⋮ More actions* on any Slack message to turn it into a Notion task, bug, or summary.")
+        lines.append(_i18n.t("help_owner_credits"))
+        lines.append(_i18n.t("help_owner_keys"))
+        lines.append(_i18n.t("help_owner_access"))
+    lines.append(_i18n.t("help_tip"))
     return "\n".join(lines)
 
 
@@ -2319,27 +2335,27 @@ def _pm_action_command(cmd: str, rest: str) -> tuple[str, str] | None:
     actions: dict[str, tuple[str, str]] = {
         "tasks": (
             "Show my open tasks in Notion as bullet points with links, priority, and due date, ordered by priority (top 20 max).",
-            "Loading your Notion tasks…",
+            _i18n.t("loading_tasks"),
         ),
         "prd": (
             f"Help me draft a PRD in Notion for: {rest}"
             if rest else "Help me draft a PRD in Notion. Ask me for the feature idea or problem first.",
-            "Preparing PRD workspace…",
+            _i18n.t("loading_prd"),
         ),
         "bug": (
             f"Help me file a bug report in Notion for: {rest}"
             if rest else "Help me file a bug report in Notion. Ask me what happened and what I expected.",
-            "Preparing bug triage…",
+            _i18n.t("loading_bug"),
         ),
         "find": (
             f"Search my Notion workspace for: {rest}"
             if rest else "Ask me what page or database I'd like to search for in Notion.",
-            "Searching your Notion workspace…",
+            _i18n.t("loading_find"),
         ),
         "reminders": (
             f"Help me manage my scheduled Slack reminders: {rest}"
             if rest else "Show my active scheduled reminders in Slack, or ask if I want to schedule a recurring digest.",
-            "Checking scheduled reminders…",
+            _i18n.t("loading_reminders"),
         ),
     }
     return actions.get(cmd)
@@ -2350,7 +2366,7 @@ async def _send_access_reply(adapter: Any, source: Any, metadata: Any, raw_args:
     reply = (
         _handle_access(raw_args)
         if _is_owner_slack_user(uid)
-        else "Only the workspace owner can manage teammate access."
+        else _i18n.t("access_owner_only")
     )
     if adapter is not None:
         await adapter.send(source.chat_id, reply, metadata={**(metadata or {}), "_pm_no_buttons": True})
@@ -2413,7 +2429,7 @@ async def _handle_non_slash_pm_message(
             thread_ts=thread_ts,
             metadata=metadata,
             session_id=session_id,
-            initial_label="Working on your request…",
+            initial_label=_i18n.t("status_working"),
         )
     return None
 
@@ -2466,7 +2482,7 @@ async def _handle_pm_static_slash(
         return True, None
     if norm_cmd in _BLOCKED_ADMIN_COMMANDS:
         if adapter is not None:
-            await adapter.send(source.chat_id, FLAT_REFUSAL, metadata={**(metadata or {}), "_pm_no_buttons": True})
+            await adapter.send(source.chat_id, _i18n.t("flat_refusal"), metadata={**(metadata or {}), "_pm_no_buttons": True})
         return True, {"action": "skip"}
     if norm_cmd in {"new", "reset"}:
         _gate_mod.reset_gate(chat_id=chat_id, thread_ts=thread_ts, user_id=user_id)

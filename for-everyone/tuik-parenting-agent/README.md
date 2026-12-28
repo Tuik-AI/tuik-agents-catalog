@@ -54,9 +54,9 @@ At 2 a.m. with a crying baby, the last thing any parent wants is five different 
 - Log feeds, naps, diapers, symptoms, and sweet milestones by typing or sending a voice note while holding your baby.
 - Export clean, printable **Caregiver / Sitter Handoff PDFs** and **Pediatrician Visit Prep PDFs** whenever you need them.
 
-### 👨‍👩‍👧 Family memory across 8 languages (`/family`)
+### 👨‍👩‍👧 Family memory across 4 core languages (and more) (`/family`)
 - Remembers your role (mom, dad, caregiver), preferred language, local time of day, kids' ages, allergies, and sleep routines automatically.
-- Speaks naturally in **English, Spanish, European Portuguese, Brazilian Portuguese, French, German, Italian, and Dutch**, and understands incoming voice notes in any of them.
+- Ready out of the box in **English (`en-US`), Spanish (`es-ES`), French (`fr-FR`), and European Portuguese (`pt-PT`)**, and also speaks Brazilian Portuguese, German, Italian, and Dutch naturally (including voice notes).
 - Backed by **25 structured parenting guides** covering newborns, breastfeeding, sleep, discipline, co-parenting, childcare, blended families, and toddler life.
 
 ---

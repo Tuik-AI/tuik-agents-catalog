@@ -11,6 +11,7 @@ from . import _constants  # noqa: F401  (puts the shared competitor-tools packag
 import comp_store as store
 
 from . import _cards
+from . import _i18n
 from ._constants import ACTION_PROMPTS, HELP_TEXT
 from ._telegram_io import chat_id_for, mark_plain_send
 
@@ -89,7 +90,7 @@ async def _send_reminders(source: Any, *, adapter: Any = None, metadata: dict[st
 
 
 async def _send_help(source: Any, *, adapter: Any = None, metadata: dict[str, Any] | None = None) -> dict[str, str]:
-    return _skip("help") if await send_card(source, HELP_TEXT, [], adapter=adapter, metadata=metadata) else {}
+    return _skip("help") if await send_card(source, _i18n.t("help_text"), [], adapter=adapter, metadata=metadata) else {}
 
 
 async def _send_welcome(source: Any, *, adapter: Any = None, metadata: dict[str, Any] | None = None) -> dict[str, str]:
@@ -143,23 +144,20 @@ async def _rewrite_to_prompt(_source: Any, event: Any) -> dict[str, str]:
     return {"action": "rewrite", "text": prompt}
 
 
-def _start_failure_text() -> str:
-    return (
-        "⚠️ **I couldn't start a new conversation just now.**\n\n"
-        "Your saved brands and competitors are untouched, please try `/new` again in a moment."
-    )
+def _start_failure_text(*, lang: str | None = None) -> str:
+    return _i18n.t("reset_failure", lang=lang)
 
 
-def _start_success_text(title: str) -> str:
-    lines = ["✨ **Started a fresh conversation!**"]
+def _start_success_text(title: str, *, lang: str | None = None) -> str:
+    lines = [_i18n.t("reset_header", lang=lang)]
     if title:
-        lines.append(f"📝 **Title:** {title}")
+        lines.append(_i18n.t("reset_title_line", lang=lang, title=title))
     lines.extend(
         [
             "",
-            _cards.focus_banner(),
+            _cards.focus_banner(lang=lang),
             "",
-            "Send a brand, competitor, or question whenever you're ready.",
+            _i18n.t("reset_body", lang=lang),
         ]
     )
     return "\n".join(lines)
@@ -209,7 +207,7 @@ async def cmd_stop(
                 await res
     sent = await send_card(
         source,
-        "Stopped the current analysis. Send a new message whenever you're ready.",
+        _i18n.t("stopped"),
         [],
         adapter=adapter,
         metadata=metadata,
@@ -242,9 +240,9 @@ async def cmd_brands(
         text, rows = _cards.build_brands_card()
         if switched.get("ok"):
             active = switched.get("active_brand") or {}
-            prefix = f"✅ **Active focus switched to {active.get('name', arg)} (Slot {active.get('slot', '?')}).**\n\n"
+            prefix = _i18n.t("focus_switched", name=active.get("name", arg), slot=active.get("slot", "?"))
         else:
-            prefix = f"⚠️ {switched.get('message') or f'Could not find a saved brand matching {arg!r}.'}\n\n"
+            prefix = f"⚠️ {switched.get('message') or _i18n.t('focus_not_found', arg=repr(arg))}\n\n"
         return _skip("focus_switch") if await send_card(source, prefix + text, rows, adapter=adapter, metadata=metadata) else {}
     return await _send_brands(source, adapter=adapter, metadata=metadata)
 
@@ -256,8 +254,8 @@ def reg_cmd_brands(args: str = "", **_kwargs: Any) -> str:
         card = _cards.build_brands_card()[0]
         if switched.get("ok"):
             active = switched.get("active_brand") or {}
-            return f"✅ **Active focus switched to {active.get('name', arg)} (Slot {active.get('slot', '?')}).**\n\n{card}"
-        return f"⚠️ {switched.get('message') or f'Could not find a saved brand matching {arg!r}.'}\n\n{card}"
+            return _i18n.t("focus_switched", name=active.get("name", arg), slot=active.get("slot", "?")) + card
+        return f"⚠️ {switched.get('message') or _i18n.t('focus_not_found', arg=repr(arg))}\n\n{card}"
     return _cards.build_brands_card()[0]
 
 

@@ -17,11 +17,14 @@ RUNTIME_DIR = PROFILE_DIR / "runtime"
 DB_PATH = RUNTIME_DIR / "astro.db"
 IMAGE_CACHE_DIR = PROFILE_DIR / "cache" / "images"
 
-_OWNER_ALIASES = frozenset({"me", "self", "owner", "my", "eu", "proprio", "próprio", "meu", "yo"})
+_OWNER_ALIASES = frozenset({"me", "self", "owner", "my", "eu", "proprio", "próprio", "meu", "yo", "moi"})
 _STYLE_ALIASES = {
     "pratico": "practical",
+    "practico": "practical",
+    "pratique": "practical",
     "practical": "practical",
     "profundo": "deep",
+    "profond": "deep",
     "deep": "deep",
 }
 
@@ -320,7 +323,8 @@ def build_silent_context_line() -> str:
         now_local = datetime.now(ZoneInfo(tz_name))
 
     date_str = now_local.strftime("%Y-%m-%d %H:%M")
-    parts = [f"[SILENT CONTEXT: Local time is {date_str} ({tz_name})."]
+    default_lang = get_env_var("TUIK_AGENT_LANG", "en-US") or "en-US"
+    parts = [f"[SILENT CONTEXT: Local time is {date_str} ({tz_name}). Default language: {default_lang}."]
     if owner:
         sign_bit = owner.get("sun_sign_hint") or "pending"
         bdate = owner.get("birth_date") or "no birth date yet"

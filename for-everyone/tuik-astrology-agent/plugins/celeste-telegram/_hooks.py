@@ -5,6 +5,7 @@ from __future__ import annotations
 import contextlib
 from typing import Any
 
+from . import _i18n as i18n
 from . import _runtime as runtime
 from ._commands import COMMAND_HANDLERS, command_name, event_text, reg_cmd_stub
 from ._constants import CELESTE_PROFILE, PROFILE_DIR, TOOL_PHASE_LABELS
@@ -258,7 +259,8 @@ def on_tool_start(
         return
     runtime.TURN_PHASE[chat_id] = "tools"
     mark_tool_started(chat_id)
-    label = TOOL_PHASE_LABELS.get(tool_name or function_name)
+    tname = tool_name or function_name
+    label = i18n.tool_phase_label(tname) or TOOL_PHASE_LABELS.get(tname)
     if label:
         update_status_label(chat_id, label)
     else:
@@ -278,7 +280,8 @@ def on_post_tool_call(
     runtime.TURN_PHASE[chat_id] = "tools"
     mark_tool_finished(chat_id)
     if chat_id not in runtime.CURRENT_TOOL_LABEL:
-        label = TOOL_PHASE_LABELS.get(tool_name or function_name)
+        tname = tool_name or function_name
+        label = i18n.tool_phase_label(tname) or TOOL_PHASE_LABELS.get(tname)
         if label:
             update_status_label(chat_id, label)
 

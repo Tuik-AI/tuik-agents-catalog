@@ -48,14 +48,30 @@ _PERIOD_ALIASES = {
     "daily": "daily",
     "today": "daily",
     "24h": "daily",
+    "diario": "daily",
+    "diário": "daily",
+    "hoy": "daily",
+    "hoje": "daily",
+    "jour": "daily",
+    "quotidien": "daily",
     "w": "weekly",
     "week": "weekly",
     "weekly": "weekly",
     "7d": "weekly",
+    "semana": "weekly",
+    "semanal": "weekly",
+    "semaine": "weekly",
+    "hebdomadaire": "weekly",
     "m": "monthly",
     "month": "monthly",
     "monthly": "monthly",
     "30d": "monthly",
+    "mes": "monthly",
+    "mês": "monthly",
+    "mensual": "monthly",
+    "mensal": "monthly",
+    "mois": "monthly",
+    "mensuel": "monthly",
 }
 _OWNER_ENV_KEYS = (
     "LEAD_SOURCING_OWNER_IDS",
@@ -99,7 +115,25 @@ def _load_sibling(name: str) -> Any:
     return mod
 
 
+_i18n = _load_sibling("_i18n")
 _keys_mod = _load_sibling("keys_manager")
+
+
+def _lang(lang: str | None = None) -> str:
+    return _i18n.normalize_lang(lang) if lang else _i18n.get_agent_lang(PROFILE_HOME)
+
+
+def _period_label(period: str, lang: str | None = None) -> str:
+    return _i18n.t(f"period_{period}", lang=_lang(lang))
+
+
+def _period_buttons(lang: str | None = None) -> tuple[tuple[str, str], ...]:
+    loc = _lang(lang)
+    return (
+        ("daily", _i18n.t("btn_daily", lang=loc)),
+        ("weekly", _i18n.t("btn_weekly", lang=loc)),
+        ("monthly", _i18n.t("btn_monthly", lang=loc)),
+    )
 
 
 def _load_yaml_config() -> dict[str, Any]:
@@ -374,66 +408,74 @@ def _fmt_esc(s: str, fmt: str) -> str:
     return html.escape(s) if fmt == "telegram" else s
 
 
-def _append_openrouter_lines(lines: list[str], or_info: dict[str, Any], period: str, fmt: str) -> None:
-    lines.extend(["", _fmt_bold("OpenRouter Account / Key (Official)", fmt)])
+def _append_openrouter_lines(lines: list[str], or_info: dict[str, Any], period: str, fmt: str, *, lang: str | None = None) -> None:
+    loc = _lang(lang)
+    lines.extend(["", _fmt_bold(_i18n.t("billing_or_section", lang=loc), fmt)])
     or_period_val = or_info.get(_PERIOD_OR_KEYS[period])
     if or_period_val is not None:
-        lines.append(f"• {_fmt_bold(_PERIOD_LABELS[period] + ':', fmt)} {_fmt_esc(_fmt_usd(float(or_period_val)), fmt)}")
+        lines.append(f"• {_fmt_bold(_period_label(period, loc) + ':', fmt)} {_fmt_esc(_fmt_usd(float(or_period_val)), fmt)}")
     if or_info.get("usage") is not None:
-        lines.append(f"• {_fmt_bold('All-time key spend:', fmt)} {_fmt_esc(_fmt_usd(float(or_info['usage'])), fmt)}")
+        lines.append(f"• {_fmt_bold(_i18n.t('billing_or_alltime', lang=loc), fmt)} {_fmt_esc(_fmt_usd(float(or_info['usage'])), fmt)}")
     if or_info.get("limit") is not None and or_info.get("limit_remaining") is not None:
         rem = _fmt_esc(_fmt_usd(float(or_info["limit_remaining"])), fmt)
         lim = _fmt_esc(_fmt_usd(float(or_info["limit"])), fmt)
-        lines.append(f"• {_fmt_bold('Key limit remaining:', fmt)} {rem} / {lim}")
+        lines.append(f"• {_fmt_bold(_i18n.t('billing_or_remaining', lang=loc), fmt)} {rem} / {lim}")
 
 
-def render_billing(period: str = "monthly", *, fmt: str = "telegram", force_refresh: bool = False) -> str:
+def render_billing(period: str = "monthly", *, fmt: str = "telegram", force_refresh: bool = False, lang: str | None = None) -> str:
+    loc = _lang(lang)
     period = period if period in _PERIOD_DAYS else "monthly"
     local_by_period = {k: _query_local_spend(d) for k, d in _PERIOD_DAYS.items()}
     active = local_by_period[period]
     or_info = _fetch_openrouter_key_info(force=force_refresh)
-    cached_suffix = f" ({_fmt_tokens(active['cache_read_tokens'])} cached)" if active["cache_read_tokens"] > 0 else ""
+    cached_word = _i18n.t("billing_cached", lang=loc)
+    cached_suffix = f" ({_fmt_tokens(active['cache_read_tokens'])} {cached_word})" if active["cache_read_tokens"] > 0 else ""
+    in_word = _i18n.t("billing_in", lang=loc)
+    out_word = _i18n.t("billing_out", lang=loc)
+    chats_word = _i18n.t("billing_chats", lang=loc)
 
     lines: list[str] = [
-        _fmt_bold(f"Billing & Usage: {_agent_display_name()}", fmt),
-        f"{_fmt_bold('Period:', fmt)} {_fmt_esc(_PERIOD_LABELS[period], fmt)}",
+        _fmt_bold(_i18n.t("billing_title", lang=loc, name=_agent_display_name()), fmt),
+        f"{_fmt_bold(_i18n.t('billing_period', lang=loc), fmt)} {_fmt_esc(_period_label(period, loc), fmt)}",
         "",
-        _fmt_bold("This Agent (Tracked)", fmt),
-        f"• {_fmt_bold('Estimated spend:', fmt)} {_fmt_esc(_fmt_usd(active['cost_usd']), fmt)}",
-        f"• {_fmt_bold('Conversations:', fmt)} {active['sessions']} · {_fmt_bold('Model calls:', fmt)} {active['api_calls']}",
-        f"• {_fmt_bold('Tokens:', fmt)} {_fmt_tokens(active['input_tokens'])} in · {_fmt_tokens(active['output_tokens'])} out{cached_suffix}",
+        _fmt_bold(_i18n.t("billing_this_agent", lang=loc), fmt),
+        f"• {_fmt_bold(_i18n.t('billing_est_spend', lang=loc), fmt)} {_fmt_esc(_fmt_usd(active['cost_usd']), fmt)}",
+        f"• {_fmt_bold(_i18n.t('billing_conversations', lang=loc), fmt)} {active['sessions']} · {_fmt_bold(_i18n.t('billing_model_calls', lang=loc), fmt)} {active['api_calls']}",
+        f"• {_fmt_bold(_i18n.t('billing_tokens', lang=loc), fmt)} {_fmt_tokens(active['input_tokens'])} {in_word} · {_fmt_tokens(active['output_tokens'])} {out_word}{cached_suffix}",
         "",
-        _fmt_bold("At a Glance (This Agent)", fmt),
+        _fmt_bold(_i18n.t("billing_glance", lang=loc), fmt),
         *(
-            f"• {_PERIOD_LABELS[k]}: {_fmt_esc(_fmt_usd(local_by_period[k]['cost_usd']), fmt)} ({local_by_period[k]['sessions']} chats)"
+            f"• {_period_label(k, loc)}: {_fmt_esc(_fmt_usd(local_by_period[k]['cost_usd']), fmt)} ({local_by_period[k]['sessions']} {chats_word})"
             for k in ("daily", "weekly", "monthly")
         ),
     ]
     if or_info:
-        _append_openrouter_lines(lines, or_info, period, fmt)
+        _append_openrouter_lines(lines, or_info, period, fmt, lang=loc)
     lines.extend([
         "",
-        f"{_fmt_esc('Full breakdown & invoices:', fmt)} {_fmt_link('OpenRouter Activity', OPENROUTER_ACTIVITY_URL, fmt)} · {_fmt_link('Credits & Limits', OPENROUTER_CREDITS_URL, fmt)}",
+        f"{_fmt_esc(_i18n.t('billing_footer', lang=loc), fmt)} {_fmt_link(_i18n.t('billing_or_activity', lang=loc), OPENROUTER_ACTIVITY_URL, fmt)} · {_fmt_link(_i18n.t('billing_or_credits', lang=loc), OPENROUTER_CREDITS_URL, fmt)}",
     ])
     return "\n".join(lines)
 
 
-def _billing_telegram_markup(period: str) -> Any:
+def _billing_telegram_markup(period: str, *, lang: str | None = None) -> Any:
     try:
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     except Exception:
         return None
+    loc = _lang(lang)
     row1 = [
         InlineKeyboardButton(f"• {label} •" if key == period else label, callback_data=f"{_CB_PREFIX}bill:{key}")
-        for key, label in _PERIOD_BUTTONS
+        for key, label in _period_buttons(loc)
     ]
-    row2 = [InlineKeyboardButton("💳 Open OpenRouter Billing ↗", url=OPENROUTER_ACTIVITY_URL)]
+    row2 = [InlineKeyboardButton(_i18n.t("btn_open_or_billing", lang=loc), url=OPENROUTER_ACTIVITY_URL)]
     return InlineKeyboardMarkup([row1, row2])
 
 
-def _billing_slack_blocks(text: str, period: str) -> list[dict[str, Any]]:
+def _billing_slack_blocks(text: str, period: str, *, lang: str | None = None) -> list[dict[str, Any]]:
+    loc = _lang(lang)
     period_btns = []
-    for key, label in _PERIOD_BUTTONS:
+    for key, label in _period_buttons(loc):
         btn: dict[str, Any] = {
             "type": "button",
             "text": {"type": "plain_text", "text": label, "emoji": True},
@@ -451,7 +493,7 @@ def _billing_slack_blocks(text: str, period: str) -> list[dict[str, Any]]:
             "elements": [
                 {
                     "type": "button",
-                    "text": {"type": "plain_text", "text": "💳 Open OpenRouter Billing ↗", "emoji": True},
+                    "text": {"type": "plain_text", "text": _i18n.t("btn_open_or_billing", lang=loc), "emoji": True},
                     "url": OPENROUTER_ACTIVITY_URL,
                     "action_id": f"{_CB_PREFIX}url_open",
                 }
@@ -536,7 +578,7 @@ async def _send_billing_admin_denied(
 ) -> dict[str, Any]:
     meta_fn = getattr(gateway, "_thread_metadata_for_source", None)
     metadata = meta_fn(source) if callable(meta_fn) else None
-    msg = "Only the workspace owner can view billing and spend."
+    msg = _i18n.t("billing_admin_only", lang=_lang())
     if callable(getattr(adapter, "send", None)):
         await adapter.send(chat_id, msg, metadata={**(metadata or {}), **_NO_BUTTONS_META})
     else:
@@ -636,7 +678,7 @@ async def _send_keys_admin_denied(
 ) -> dict[str, Any]:
     meta_fn = getattr(gateway, "_thread_metadata_for_source", None)
     metadata = meta_fn(source) if callable(meta_fn) else None
-    msg = "Only the workspace owner can add or update API keys."
+    msg = _i18n.t("keys_admin_only", lang=_lang())
     if callable(getattr(adapter, "send", None)):
         await adapter.send(chat_id, msg, metadata={**(metadata or {}), **_NO_BUTTONS_META})
     else:
@@ -663,14 +705,15 @@ async def _validate_and_save_key_reply(
     if spec is None:
         return {"action": "skip", "reason": "tuik_ops_key_invalid"}
 
-    status, detail = await asyncio.to_thread(_keys_mod.validate_provider_key, provider_key, raw_value)
+    loc = _lang()
+    status, detail = await asyncio.to_thread(_keys_mod.validate_provider_key, provider_key, raw_value, lang=loc)
     if status == "invalid":
         msg = (
             f"⚠️ {detail}\n"
-            f"Your existing {spec.label} setup was left untouched. Double-check the key and paste it again (or run /keys)."
+            f"{_i18n.t('keys_invalid_tail', lang=loc, label=spec.label)}"
         )
         if not deleted and platform == "telegram":
-            msg += "\nTip: delete your previous message above to keep keys out of chat history."
+            msg += f"\n{_i18n.t('keys_delete_tip', lang=loc)}"
         fmt_msg = html.escape(msg) if platform == "telegram" else msg
         await _send_keys_text(platform, adapter, chat_id, thread_ts, fmt_msg)
         return {"action": "skip", "reason": "tuik_ops_key_rejected"}
@@ -686,6 +729,7 @@ async def _validate_and_save_key_reply(
         validation_status=status,
         deleted_user_msg=deleted,
         fmt=fmt,
+        lang=loc,
     )
     await _send_keys_text(platform, adapter, chat_id, thread_ts, confirm)
     return {"action": "skip", "reason": f"tuik_ops_key_{saved['action']}"}
@@ -706,12 +750,14 @@ async def _handle_keys_command(
     if not _is_billing_admin(platform, user_id):
         return await _send_keys_admin_denied(gateway, source, adapter, chat_id, thread_ts)
 
+    loc = _lang()
     parsed = _keys_mod.parse_keys_command(raw_args)
     action = parsed.get("action")
     fmt = "telegram" if platform == "telegram" else "slack"
 
     if action == "refuse_remove":
-        text = html.escape(_keys_mod.REMOVE_REFUSAL_TEXT) if fmt == "telegram" else _keys_mod.REMOVE_REFUSAL_TEXT
+        refusal = _keys_mod.remove_refusal_text(loc)
+        text = html.escape(refusal) if fmt == "telegram" else refusal
         await _send_keys_text(platform, adapter, chat_id, thread_ts, text)
         return {"action": "skip", "reason": "tuik_ops_key_remove_refused"}
 
@@ -732,7 +778,7 @@ async def _handle_keys_command(
         spec = _keys_mod.PROVIDER_BY_KEY[prov_key]
         has_existing = bool(_read_env_value(spec.env_var))
         _keys_mod.set_pending_key(platform, chat_id, user_id, prov_key)
-        prompt_text = _keys_mod.render_prompt_message(prov_key, has_existing=has_existing, fmt=fmt)
+        prompt_text = _keys_mod.render_prompt_message(prov_key, has_existing=has_existing, fmt=fmt, lang=loc)
         if platform == "telegram":
             await _send_keys_text(
                 platform,
@@ -740,7 +786,7 @@ async def _handle_keys_command(
                 chat_id,
                 thread_ts,
                 prompt_text,
-                tg_markup=_keys_mod.build_keys_prompt_telegram_markup(prov_key, _CB_PREFIX),
+                tg_markup=_keys_mod.build_keys_prompt_telegram_markup(prov_key, _CB_PREFIX, lang=loc),
             )
         else:
             blocks = [
@@ -750,14 +796,14 @@ async def _handle_keys_command(
                     "elements": [
                         {
                             "type": "button",
-                            "text": {"type": "plain_text", "text": f"{spec.emoji} Enter {spec.label} Key", "emoji": True},
+                            "text": {"type": "plain_text", "text": f"{spec.emoji} {_i18n.t('keys_btn_enter_label', lang=loc, label=spec.label)}", "emoji": True},
                             "style": "primary",
                             "action_id": f"{_CB_PREFIX}key:modal:{prov_key}",
                             "value": prov_key,
                         },
                         {
                             "type": "button",
-                            "text": {"type": "plain_text", "text": f"Get {spec.label} Key ↗", "emoji": True},
+                            "text": {"type": "plain_text", "text": _i18n.t("keys_btn_get_label", lang=loc, label=spec.label), "emoji": True},
                             "url": spec.url,
                             "action_id": f"{_CB_PREFIX}url_key_{prov_key}",
                         },
@@ -768,15 +814,15 @@ async def _handle_keys_command(
         return {"action": "skip", "reason": "tuik_ops_keys_prompt"}
 
     # Menu or unknown provider fallback -> show interactive keys status card
-    card_text = _keys_mod.render_keys_card(PROFILE_HOME, _agent_display_name(), _read_env_value, fmt=fmt)
+    card_text = _keys_mod.render_keys_card(PROFILE_HOME, _agent_display_name(), _read_env_value, fmt=fmt, lang=loc)
     if action == "unknown":
-        prefix = f"Unknown provider '{parsed.get('raw', '')}'. Choose one below:\n\n"
+        prefix = _i18n.t("keys_unknown_provider", lang=loc, raw=parsed.get("raw", ""))
         card_text = (html.escape(prefix) if fmt == "telegram" else prefix) + card_text
     if platform == "telegram":
-        markup = _keys_mod.build_keys_telegram_markup(PROFILE_HOME, _read_env_value, _CB_PREFIX)
+        markup = _keys_mod.build_keys_telegram_markup(PROFILE_HOME, _read_env_value, _CB_PREFIX, lang=loc)
         await _send_keys_text(platform, adapter, chat_id, thread_ts, card_text, tg_markup=markup)
     else:
-        blocks = _keys_mod.build_keys_slack_blocks(card_text, PROFILE_HOME, _read_env_value, _CB_PREFIX)
+        blocks = _keys_mod.build_keys_slack_blocks(card_text, PROFILE_HOME, _read_env_value, _CB_PREFIX, lang=loc)
         await _send_keys_text(platform, adapter, chat_id, thread_ts, card_text, slack_blocks=blocks)
     return {"action": "skip", "reason": "tuik_ops_keys_menu"}
 
@@ -863,12 +909,13 @@ async def _handle_pre_gateway_dispatch(event: Any = None, gateway: Any = None, *
         if act == "cancel":
             _keys_mod.clear_pending_key(platform, chat_id, user_id)
             await _stop_sibling_guard_status_and_scrub(adapter, chat_id, thread_ts)
-            await _send_keys_text(platform, adapter, chat_id, thread_ts, "Cancelled — no API keys were changed.")
+            await _send_keys_text(platform, adapter, chat_id, thread_ts, _i18n.t("keys_cancelled_msg", lang=_lang()))
             return {"action": "skip", "reason": "tuik_ops_key_cancelled"}
         if act == "refuse_remove":
             _keys_mod.clear_pending_key(platform, chat_id, user_id)
             await _stop_sibling_guard_status_and_scrub(adapter, chat_id, thread_ts)
-            msg = html.escape(_keys_mod.REMOVE_REFUSAL_TEXT) if platform == "telegram" else _keys_mod.REMOVE_REFUSAL_TEXT
+            refusal = _keys_mod.remove_refusal_text(_lang())
+            msg = html.escape(refusal) if platform == "telegram" else refusal
             await _send_keys_text(platform, adapter, chat_id, thread_ts, msg)
             return {"action": "skip", "reason": "tuik_ops_key_remove_refused"}
         if act == "save":
@@ -915,9 +962,10 @@ async def _handle_tg_billing_cb(update: Any, _context: Any) -> None:
     if query is None or not data.startswith(_CB_PREFIX):
         return
     sender_id = str(getattr(getattr(query, "from_user", None), "id", "") or "")
+    loc = _lang()
     if not _is_authorized("telegram", sender_id):
         with contextlib.suppress(Exception):
-            await query.answer("Not authorized.")
+            await query.answer(_i18n.t("not_authorized", lang=loc))
         return
 
     parts = data[len(_CB_PREFIX):].split(":")
@@ -928,15 +976,15 @@ async def _handle_tg_billing_cb(update: Any, _context: Any) -> None:
         chat_id = str(getattr(getattr(msg, "chat", None), "id", "") or "")
         if not chat_id or not _is_billing_admin("telegram", sender_id):
             with contextlib.suppress(Exception):
-                await query.answer("Only the owner can update keys.")
+                await query.answer(_i18n.t("keys_owner_only_cb", lang=loc))
             return
         sub = parts[1]
         if sub == "cancel":
             _keys_mod.clear_pending_key("telegram", chat_id, sender_id)
             with contextlib.suppress(Exception):
-                await query.answer("Cancelled")
+                await query.answer(_i18n.t("keys_cancelled_cb", lang=loc))
             with contextlib.suppress(Exception):
-                await query.edit_message_text("Cancelled — no API keys were changed.")
+                await query.edit_message_text(_i18n.t("keys_cancelled_msg", lang=loc))
             return
         if sub == "prompt" and len(parts) >= 3 and parts[2] in _keys_mod.PROVIDER_BY_KEY:
             prov_key = parts[2]
@@ -946,25 +994,26 @@ async def _handle_tg_billing_cb(update: Any, _context: Any) -> None:
                 prov_key,
                 has_existing=bool(_read_env_value(spec.env_var)),
                 fmt="telegram",
+                lang=loc,
             )
             with contextlib.suppress(Exception):
-                await query.answer(f"Paste your {spec.label} key next")
+                await query.answer(_i18n.t("keys_paste_next_cb", lang=loc, label=spec.label))
             with contextlib.suppress(Exception):
                 await query.message.reply_text(
                     prompt_html,
                     parse_mode="HTML",
                     disable_web_page_preview=True,
-                    reply_markup=_keys_mod.build_keys_prompt_telegram_markup(prov_key, _CB_PREFIX),
+                    reply_markup=_keys_mod.build_keys_prompt_telegram_markup(prov_key, _CB_PREFIX, lang=loc),
                 )
         return
 
     if parts[0] != "bill":
         return
     period = parts[1] if parts[1] in _PERIOD_DAYS else "monthly"
-    text_html = await asyncio.to_thread(render_billing, period, fmt="telegram", force_refresh=True)
-    markup = _billing_telegram_markup(period)
+    text_html = await asyncio.to_thread(render_billing, period, fmt="telegram", force_refresh=True, lang=loc)
+    markup = _billing_telegram_markup(period, lang=loc)
     with contextlib.suppress(Exception):
-        await query.answer(f"Showing {_PERIOD_LABELS[period]}")
+        await query.answer(_i18n.t("billing_showing", lang=loc, period=_period_label(period, loc)))
     with contextlib.suppress(Exception):
         await query.edit_message_text(
             text=text_html,
@@ -1022,20 +1071,21 @@ def _wire_slack_client(app: Any, adapter: Any = None) -> None:
         if not channel_id:
             return
 
+        loc = _lang()
         spec = _keys_mod.PROVIDER_BY_KEY[prov_key]
         if not raw_val:
-            await cli.chat_postMessage(channel=channel_id, text=_keys_mod.REMOVE_REFUSAL_TEXT, **({"thread_ts": thread_ts} if thread_ts else {}))
+            await cli.chat_postMessage(channel=channel_id, text=_keys_mod.remove_refusal_text(loc), **({"thread_ts": thread_ts} if thread_ts else {}))
             return
-        status, detail = await asyncio.to_thread(_keys_mod.validate_provider_key, prov_key, raw_val)
+        status, detail = await asyncio.to_thread(_keys_mod.validate_provider_key, prov_key, raw_val, lang=loc)
         if status == "invalid":
-            err_msg = f"⚠️ {detail}\nYour existing {spec.label} setup was left untouched. Run `/keys` to try again."
+            err_msg = f"⚠️ {detail}\n{_i18n.t('keys_invalid_tail_slack', lang=loc, label=spec.label)}"
             await cli.chat_postMessage(channel=channel_id, text=err_msg, **({"thread_ts": thread_ts} if thread_ts else {}))
             return
         saved = await asyncio.to_thread(_keys_mod.save_provider_key, PROFILE_HOME, prov_key, raw_val)
         if prov_key == "openrouter":
             _OR_CACHE["ts"] = 0.0
             _OR_CACHE["data"] = None
-        confirm = _keys_mod.render_save_confirmation(saved, validation_status=status, deleted_user_msg=True, fmt="slack")
+        confirm = _keys_mod.render_save_confirmation(saved, validation_status=status, deleted_user_msg=True, fmt="slack", lang=loc)
         await cli.chat_postMessage(channel=channel_id, text=confirm, **({"thread_ts": thread_ts} if thread_ts else {}))
 
 
@@ -1117,10 +1167,11 @@ def _cmd_billing(raw_args: str = "", **_kw: Any) -> str:
 
 
 def _cmd_keys(raw_args: str = "", **_kw: Any) -> str:
+    loc = _lang()
     parsed = _keys_mod.parse_keys_command(raw_args)
     if parsed.get("action") == "refuse_remove":
-        return _keys_mod.REMOVE_REFUSAL_TEXT
-    return _keys_mod.render_keys_card(PROFILE_HOME, _agent_display_name(), _read_env_value, fmt="plain")
+        return _keys_mod.remove_refusal_text(loc)
+    return _keys_mod.render_keys_card(PROFILE_HOME, _agent_display_name(), _read_env_value, fmt="plain", lang=loc)
 
 
 def register(ctx: Any) -> None:

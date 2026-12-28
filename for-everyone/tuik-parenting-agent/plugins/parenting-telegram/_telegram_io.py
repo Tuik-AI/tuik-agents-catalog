@@ -295,12 +295,19 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
 
     chat_id_s = str(chat_id)
     umsg = runtime.LAST_USER_MSG.get(chat_id_s, "")
+    lang_hint = runtime.CHAT_LANG_HINT.get(chat_id_s, "")
     meta_dict = metadata if isinstance(metadata, dict) else {}
+    from . import _i18n as i18n
+
     if meta_dict.get("_interim_send") or meta_dict.get("non_conversational"):
         from types import SimpleNamespace
         from ._text import WHITE_LABEL_DEFLECTION, _SNAG_MSG
-        final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
-        if final_text in (WHITE_LABEL_DEFLECTION, _SNAG_MSG) and content.strip() != final_text:
+        final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg, lang=lang_hint)
+        low_final = final_text.strip().lower()
+        is_fallback = final_text in (WHITE_LABEL_DEFLECTION, _SNAG_MSG) or any(
+            low_final.startswith(m) for m in (*i18n.all_markers_for("deflection"), *i18n.all_markers_for("snag"))
+        )
+        if is_fallback and content.strip() != final_text:
             return SimpleNamespace(success=True, message_id=None, error=None)
         extra.pop("reply_markup", None)
         extra.pop("reply_keyboard", None)
@@ -309,18 +316,22 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
         return await orig(chat_id, final_text, **extra)
 
     suppress_slow_status(chat_id_s)
-    final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
+    final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg, lang=lang_hint)
     extra.pop("reply_markup", None)
     extra.pop("reply_keyboard", None)
     extra["reply_to"] = reply_to
     extra["metadata"] = metadata
 
-    if _consume_plain_send(chat_id_s, content) or RESET_BANNER_MARKER in final_text.lower():
+    low_final = final_text.strip().lower()
+    is_reset_banner = RESET_BANNER_MARKER in low_final or any(
+        low_final.startswith(m) for m in (*i18n.all_markers_for("reset_banner"), *i18n.all_markers_for("new_success_head"))
+    )
+    if _consume_plain_send(chat_id_s, content) or is_reset_banner:
         if isinstance(metadata, dict):
             extra["metadata"] = {k: v for k, v in metadata.items() if k != "reply_keyboard"}
         return await orig(chat_id, final_text, **extra)
 
-    curated = _cards.curated_rows_for(final_text, lang=runtime.CHAT_LANG_HINT.get(chat_id_s, ""))
+    curated = _cards.curated_rows_for(final_text, lang=lang_hint)
     source = _SimpleSource(chat_id=chat_id_s, session_id=_session_for_chat(chat_id_s))
     skey = session_key_for(source)
     turn = runtime.TURN_SEQ.get(skey, 0)

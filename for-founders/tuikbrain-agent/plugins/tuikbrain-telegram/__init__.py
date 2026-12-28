@@ -35,6 +35,7 @@ def _load_sibling(name: str) -> Any:
 
 
 _providers = _load_sibling("providers")
+_i18n = _load_sibling("_i18n")
 button_selector = _load_sibling("button_selector")
 _text_utils = _load_sibling("text_utils")
 _media_utils = _load_sibling("media_utils")
@@ -171,7 +172,7 @@ async def _handle_pending_oauth_text(
         cmd_args, stdin_text = _extract_connect_args(prov, key=str(classified["secret"]))
         reason = "tuikbrain_api_key_reply"
     elif kind == "cancel":
-        await adapter.send(chat_id, f"👍 No problem, cancelled **{label}** setup.", metadata=metadata)
+        await adapter.send(chat_id, _i18n.t("oauth_cancelled", label=label), metadata=metadata)
         return {"action": "skip", "reason": "tuikbrain_oauth_cancel"}
     else:
         return None
@@ -206,7 +207,7 @@ async def _handle_pending_label_edit_text(
         return None
     _state.clear_pending_label_edit(chat_id)
     if kind == "cancel":
-        await adapter.send(chat_id, "👍 Cancelled, account label unchanged.", metadata=metadata)
+        await adapter.send(chat_id, _i18n.t("label_cancelled"), metadata=metadata)
         return {"action": "skip", "reason": "tuikbrain_label_cancel"}
     new_label = str(classified.get("label") or stripped).strip()
     reply = await _commands.apply_account_rename(pending, new_label)
@@ -223,9 +224,9 @@ async def _handle_pending_timezone_text(
     if not _state.get_pending_timezone(chat_id):
         return None
     low = stripped.lower()
-    if low in {"cancel", "nevermind", "never mind", "skip", "stop", "keep it"}:
+    if low in {"cancel", "nevermind", "never mind", "skip", "stop", "keep it", "cancelar", "annuler"}:
         _state.clear_pending_timezone(chat_id)
-        await adapter.send(chat_id, "👍 Cancelled, timezone unchanged.", metadata=metadata)
+        await adapter.send(chat_id, _i18n.t("tz_cancelled"), metadata=metadata)
         return {"action": "skip", "reason": "tuikbrain_tz_cancel"}
     resolved = _reminders.resolve_timezone_input(stripped)
     if resolved:
@@ -235,13 +236,13 @@ async def _handle_pending_timezone_text(
             await adapter.send(chat_id, f"⚠️ {tz_or_err}", metadata=metadata)
             return {"action": "skip", "reason": "tuikbrain_tz_error"}
         sched_note = (
-            f"Updated {count} schedule(s) to follow **{tz_or_err}**."
+            _i18n.t("tz_updated_count", count=count, tz=tz_or_err)
             if count
-            else f"Saved **{tz_or_err}** for your schedules."
+            else _i18n.t("tz_updated_saved", tz=tz_or_err)
         )
         await adapter.send(
             chat_id,
-            f"✅ **Timezone Updated**\n\n{sched_note}\nYour daily summary and scheduled reminders will now arrive in your local time.",
+            f"{_i18n.t('tz_updated_header')}\n\n{sched_note}\n{_i18n.t('tz_updated_tail')}",
             metadata=metadata,
         )
         return {"action": "skip", "reason": "tuikbrain_tz_updated"}
@@ -249,8 +250,7 @@ async def _handle_pending_timezone_text(
     if len(stripped) <= 32 and (low.startswith(("utc", "gmt")) or ("/" in stripped and " " not in stripped)):
         await adapter.send(
             chat_id,
-            "⚠️ I couldn't recognize that timezone. Try a major city like `London` or `New York`, "
-            "an IANA zone like `America/New_York`, or `UTC+2` (or say `cancel`).",
+            _i18n.t("tz_unrecognized"),
             metadata=metadata,
         )
         return {"action": "skip", "reason": "tuikbrain_tz_retry"}
@@ -277,7 +277,7 @@ async def _handle_stop_slash(
         else:
             await _interrupt_gateway_session(gateway, source)
     if adapter is not None and chat_id:
-        await adapter.send(chat_id, "⏹️ Stopped.", metadata=metadata)
+        await adapter.send(chat_id, _i18n.t("stopped"), metadata=metadata)
     return {"action": "skip", "reason": "tuikbrain_stop"}
 
 
@@ -360,14 +360,15 @@ async def _handle_slash_command(
         return {"action": "skip", "reason": "tuikbrain_start"}
 
     if cmd in {"help", "commands"}:
+        help_body = _providers.get_help_text()
         busy_now, _bp, _be = _ux.get_active_busy_status(chat_id, gateway=gateway, source=source)
         if busy_now and adapter is not None and chat_id:
-            await _ux.send_non_disruptive_notice(adapter, chat_id, HELP_TEXT)
+            await _ux.send_non_disruptive_notice(adapter, chat_id, help_body)
             return {"action": "skip", "reason": f"tuikbrain_{cmd}"}
         _ux.suppress_slow_status(chat_id)
         if adapter is not None and chat_id:
             await _ux.stop_slow_status(chat_id)
-            await adapter.send(chat_id, HELP_TEXT, metadata=metadata)
+            await adapter.send(chat_id, help_body, metadata=metadata)
         return {"action": "skip", "reason": f"tuikbrain_{cmd}"}
 
     if cmd in _BUILTIN_COMMANDS:

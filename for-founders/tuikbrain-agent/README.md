@@ -103,6 +103,12 @@ The agent runs **8 quiet background checks** so you get helpful nudges without n
 
 ---
 
+## 🌍 Languages
+
+Works in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, and **European Portuguese (`pt-PT`)**. Set your preferred default with `TUIK_AGENT_LANG` in `.env` (defaults to `en-US`), or write and send voice notes in any of these 4 languages and the assistant replies in that language.
+
+---
+
 ## 🔑 What You Need
 
 ### Accounts (takes 3 minutes)
@@ -140,7 +146,7 @@ cd tuik-free-agents-catalog
 bash install.sh --agent tuikbrain-agent
 ```
 
-Next, open `.env` and add your keys (`OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, and optional `COMPOSIO_API_KEY` and `TREG_TOKEN`). Then start the bot:
+Next, open `.env` and add your keys (`OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, optional `COMPOSIO_API_KEY` and `TREG_TOKEN`, and optional `TUIK_AGENT_LANG`). Update any default home directory path in `config.yaml` to match your server user, then start the bot:
 
 ```bash
 hermes --profile tuikbrain-agent gateway run

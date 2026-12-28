@@ -33,6 +33,7 @@ def _load_sibling(name: str) -> Any:
 
 
 _providers = _load_sibling("providers")
+_i18n = _load_sibling("_i18n")
 _state = _load_sibling("state")
 
 SLOW_TURN_DELAY_S: float = _providers.SLOW_TURN_DELAY_S
@@ -85,11 +86,12 @@ def format_elapsed(seconds: float) -> str:
     return f"{hrs}h {rem // 60}m"
 
 
-def _format_heartbeat_text(base_phase: str, elapsed_s: float) -> str:
-    stem = (base_phase or "Checking your brain").rstrip(".… ").strip() or "Checking your brain"
+def _format_heartbeat_text(base_phase: str, elapsed_s: float, *, lang: str | None = None) -> str:
+    default_stem = _i18n.t("heartbeat_default_stem", lang=lang)
+    stem = (base_phase or default_stem).rstrip(".… ").strip() or default_stem
     if elapsed_s < 60.0:
-        return f"{stem} (working in the background, please wait a moment)…"
-    return f"{stem} ({format_elapsed(elapsed_s)} elapsed, working in the background, please wait a few minutes)…"
+        return _i18n.t("heartbeat_short", lang=lang, stem=stem)
+    return _i18n.t("heartbeat_long", lang=lang, stem=stem, elapsed=format_elapsed(elapsed_s))
 
 
 def mark_tool_started(chat_id: str, tool_name: str = "") -> None:
@@ -101,7 +103,7 @@ def mark_tool_started(chat_id: str, tool_name: str = "") -> None:
     _STATUS_STARTED_AT.setdefault(cid, now)
     _IN_FLIGHT_TOOLS[cid] = _IN_FLIGHT_TOOLS.get(cid, 0) + 1
     clean = str(tool_name or "").removeprefix("mcp__tuikbrain__")
-    label = _TOOL_PHASE_LABELS.get(clean)
+    label = _i18n.get_tool_phase_label(clean)
     if label:
         _CURRENT_PHASE[cid] = label
 
@@ -150,7 +152,7 @@ def get_active_busy_status(chat_id: str, *, gateway: Any = None, source: Any = N
     )
     if not is_live:
         return False, "", 0.0
-    phase = _CURRENT_PHASE.get(cid) or _FALLBACK_STEPS[0]
+    phase = _CURRENT_PHASE.get(cid) or _i18n.get_fallback_steps()[0]
     started = _STATUS_STARTED_AT.get(cid, now)
     return True, phase, max(0.0, now - started)
 
@@ -227,20 +229,21 @@ def _next_ticker_text(
     last_edit_at: float,
     last_heartbeat_at: float,
 ) -> tuple[str, int, float, float]:
+    steps = _i18n.get_fallback_steps()
     phase = _CURRENT_PHASE.get(chat_id)
     if phase and not current_text.startswith(phase.rstrip(".… ")):
         return phase, step_idx, now, now
-    if step_idx < len(_FALLBACK_STEPS) and not phase and (now - last_edit_at) >= _STEP_INTERVAL_S:
-        return _FALLBACK_STEPS[step_idx], step_idx + 1, now, now
+    if step_idx < len(steps) and not phase and (now - last_edit_at) >= _STEP_INTERVAL_S:
+        return steps[step_idx], step_idx + 1, now, now
     elapsed = now - started
     if elapsed >= _HEARTBEAT_REFRESH_S and (now - last_heartbeat_at) >= _HEARTBEAT_REFRESH_S:
-        base = phase or _FALLBACK_STEPS[min(step_idx - 1, len(_FALLBACK_STEPS) - 1)]
+        base = phase or steps[min(step_idx - 1, len(steps) - 1)]
         return _format_heartbeat_text(base, elapsed), step_idx, now, now
     return current_text, step_idx, last_edit_at, last_heartbeat_at
 
 
 async def _send_initial_ticker_message(bot: Any, chat_id: str, gen: int) -> tuple[int | None, str] | None:
-    initial_text = _CURRENT_PHASE.get(chat_id) or _FALLBACK_STEPS[0]
+    initial_text = _CURRENT_PHASE.get(chat_id) or _i18n.get_fallback_steps()[0]
     sent = await bot.send_message(chat_id=int(chat_id), text=initial_text)
     msg_id = int(getattr(sent, "message_id", 0) or 0) or None
     if _status_stale(chat_id, gen):

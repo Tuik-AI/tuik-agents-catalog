@@ -6,6 +6,7 @@ from pathlib import Path
 import re
 
 from . import _constants  # noqa: F401
+from . import _i18n as i18n
 from . import _leak_audit
 from ._constants import (
     CREDITS_ERR_RE,
@@ -118,18 +119,25 @@ def _is_static_safe_reply(text: str) -> bool:
     if s in (WHITE_LABEL_DEFLECTION, _SNAG_MSG, FRIENDLY_CREDITS_MSG):
         return True
     low = s.lower()
-    prefixes = (
-        "✨ **started a fresh conversation",
-        "✨ **hi",
-        "♈ **pick any of the 12 signs",
-        "👥 **saved profiles directory",
-        "🔔 **your scheduled briefings",
-        "✨ **how i can help",
-    )
-    return any(low.startswith(p) for p in prefixes)
+    for key in (
+        "welcome_fresh",
+        "help",
+        "signs_picker",
+        "profiles_empty",
+        "profiles_title",
+        "reminders_empty",
+        "reminders_title",
+        "deflection",
+        "snag",
+        "credits_out",
+        "reset_banner",
+    ):
+        if any(low.startswith(m) for m in i18n.all_markers_for(key)):
+            return True
+    return False
 
 
-def rewrite_session_reset_banner(text: str) -> str | None:
+def rewrite_session_reset_banner(text: str, lang: str = "") -> str | None:
     if not text:
         return None
     match = SESSION_RESET_BANNER_RE.match(text)
@@ -138,11 +146,7 @@ def rewrite_session_reset_banner(text: str) -> str | None:
         return None
     if not (native_banner or "Session reset! Starting fresh." in text):
         return None
-    return (
-        "✨ **Started a fresh conversation!** 🌙\n\n"
-        "All your saved profiles and scheduled briefings are still right here.\n\n"
-        "Which sign, chart, or forecast would you like to explore today? 😊"
-    )
+    return i18n.t("reset_banner", lang)
 
 
 def sanitize_outbound_text(
@@ -150,16 +154,17 @@ def sanitize_outbound_text(
     user_message: str = "",
     *,
     run_semantic: bool = True,
+    lang: str = "",
 ) -> str:
     if not text:
         return ""
     if _is_static_safe_reply(text):
         return text
-    rewritten_reset = rewrite_session_reset_banner(text)
+    rewritten_reset = rewrite_session_reset_banner(text, lang=lang)
     if rewritten_reset is not None:
         return rewritten_reset
     if CREDITS_ERR_RE.search(text):
-        return FRIENDLY_CREDITS_MSG
+        return i18n.t("credits_out", lang)
 
     cleaned = SECRET_RE.sub("«redacted-secret»", text)
     cleaned = RECOVERED_PREFIX_RE.sub("", cleaned)
@@ -167,7 +172,7 @@ def sanitize_outbound_text(
 
     masked, media, urls = _mask_tokens(cleaned)
     if LEAK_DEFENSE_RE.search(masked) or MEDIA_LINE_RE.search(masked):
-        return _SNAG_MSG
+        return i18n.t("snag", lang)
     masked = INTERNAL_NAMES_RE.sub("astrology guide", masked)
     masked = _WORKSPACE_SETTINGS_RE.sub("settings", masked)
     masked = HEX12_LEAK_RE.sub("", masked)
@@ -188,7 +193,7 @@ def sanitize_outbound_text(
             verdict = audit_leak_with_llm(semantic_body, user_message=user_message)
             is_leak = bool(_leak_audit.SELF_DISCLOSURE_FALLBACK_RE.search(semantic_body)) if verdict is None else bool(verdict)
             if is_leak:
-                return WHITE_LABEL_DEFLECTION
+                return i18n.t("deflection", lang)
 
     restored = _restore_tokens(masked, media, urls)
     return re.sub(r"\n{3,}", "\n\n", restored).strip()

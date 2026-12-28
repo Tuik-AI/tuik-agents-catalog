@@ -7,6 +7,7 @@ import re
 from typing import Any
 
 from . import _constants  # noqa: F401  (puts the shared competitor-tools package on sys.path)
+from . import _i18n
 from . import _leak_audit
 
 import comp_button_selector as button_selector
@@ -125,13 +126,22 @@ def _is_static_safe_reply(text: str) -> bool:
     s = (text or "").strip()
     if not s:
         return True
-    if s in (WHITE_LABEL_DEFLECTION, _SNAG_MSG, FRIENDLY_CREDITS_MSG):
+    if (
+        s in (WHITE_LABEL_DEFLECTION, _SNAG_MSG, FRIENDLY_CREDITS_MSG)
+        or s in _i18n.all_values("white_label_deflection")
+        or s in _i18n.all_values("snag_msg")
+    ):
         return True
     return s.startswith((
         "✨ **Started a fresh conversation!",
         "🧭 **How to Use Your Competitor Analysis Assistant",
         "🕵️ **Hey, welcome",
         "🎯 **Welcome to your Competitor Analysis Assistant",
+        *_i18n.all_values("reset_header"),
+        *_i18n.all_values("help_text"),
+        *_i18n.all_values("welcome_new"),
+        *_i18n.all_values("welcome_back"),
+        *_i18n.all_values("credits_exhausted"),
     ))
 
 
@@ -158,10 +168,9 @@ def rewrite_session_reset_banner(text: str) -> str | None:
 
     overview = store.get_overview()
     return (
-        "✨ **Started a fresh conversation!**\n\n"
+        f"{_i18n.t('reset_header')}\n\n"
         f"{_cards.focus_banner(overview)}\n\n"
-        "Your saved brands and tracked competitors are still intact. "
-        "Tap a brand or action below, or tell me what competitor you'd like to inspect next."
+        f"{_i18n.t('reset_banner_body')}"
     )
 
 
@@ -174,7 +183,7 @@ def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: b
     if rewritten_reset is not None:
         return rewritten_reset
     if CREDITS_ERR_RE.search(text):
-        return FRIENDLY_CREDITS_MSG
+        return _i18n.t("credits_exhausted")
 
     cleaned = SECRET_RE.sub("«redacted-secret»", text)
     cleaned = RECOVERED_PREFIX_RE.sub("", cleaned)
@@ -184,7 +193,7 @@ def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: b
     # while unsafe MEDIA paths (e.g. SOUL.md, brands_state.json) stay unmasked and get blocked.
     masked, media, urls = _mask_tokens(cleaned)
     if LEAK_DEFENSE_RE.search(masked) or MEDIA_LINE_RE.search(masked):
-        return _SNAG_MSG
+        return _i18n.t("snag_msg")
     masked = INTERNAL_NAMES_RE.sub("research assistant", masked)
     masked = _WORKSPACE_SETTINGS_RE.sub("workspace settings", masked)
     masked = HEX12_LEAK_RE.sub("", masked)
@@ -203,7 +212,7 @@ def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: b
             else:
                 is_leak = bool(verdict)
             if is_leak:
-                return WHITE_LABEL_DEFLECTION
+                return _i18n.t("white_label_deflection")
     restored = _restore_tokens(masked, media, urls)
     return re.sub(r"\n{3,}", "\n\n", restored).strip()
 

@@ -9,6 +9,7 @@ from typing import Any
 import weakref
 
 from . import _cards
+from . import _i18n as i18n
 from . import _runtime as runtime
 from ._constants import ACTION_PROMPTS, CALLBACK_PATTERN
 from ._status import clear_slow_status, start_slow_status
@@ -50,7 +51,7 @@ async def _send_instant_card(adapter: Any, chat_id: str, text: str, rows: list[l
 
 
 async def _notify_undelivered(adapter: Any, chat_id: str) -> None:
-    msg = "I could not start that request just now ✨ Could you type it straight in chat?"
+    msg = i18n.t("cb_undelivered")
     bot = getattr(adapter, "_bot", None) or getattr(adapter, "bot", None)
     if bot is not None and hasattr(bot, "send_message") and chat_id:
         target: Any = int(chat_id) if chat_id.lstrip("-").isdigit() else chat_id
@@ -82,7 +83,7 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
     if not data.startswith(("cel:", "rem_")):
         return False
     if not is_authorized_callback(update, adapter):
-        await _answer_callback(query, "Not authorized.")
+        await _answer_callback(query, i18n.t("cb_unauthorized"))
         return True
 
     message = getattr(query, "message", None)
@@ -93,17 +94,17 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
 
     # Instant cards (0 LLM calls, instant response)
     if data == "cel:signs":
-        await _answer_callback(query, "All 12 signs ✨")
+        await _answer_callback(query, i18n.t("btn_signs"))
         text, rows = _cards.format_signs_picker_card()
         await _send_instant_card(adapter, chat_id, text, rows)
         return True
     if data == "cel:profiles":
-        await _answer_callback(query, "Saved profiles ✨")
+        await _answer_callback(query, i18n.t("btn_profiles"))
         text, rows = _cards.format_profiles_card()
         await _send_instant_card(adapter, chat_id, text, rows)
         return True
     if data == "cel:reminders":
-        await _answer_callback(query, "Scheduled briefings ✨")
+        await _answer_callback(query, i18n.t("btn_reminders"))
         text, rows = _cards.format_reminders_card()
         await _send_instant_card(adapter, chat_id, text, rows)
         return True
@@ -119,10 +120,10 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
 
     prompt = ACTION_PROMPTS.get(data, "")
     if not prompt:
-        await _answer_callback(query, "Done!")
+        await _answer_callback(query, i18n.t("cb_done"))
         return True
 
-    await asyncio.gather(_answer_callback(query, "On it ✨"), _send_typing_now(adapter, chat_id))
+    await asyncio.gather(_answer_callback(query, i18n.t("cb_on_it")), _send_typing_now(adapter, chat_id))
 
     source = runtime.LAST_SOURCES.get(chat_id) or _SimpleSource(
         chat_id=chat_id,

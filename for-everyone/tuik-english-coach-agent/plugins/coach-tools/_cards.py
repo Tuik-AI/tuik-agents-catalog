@@ -4,6 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
+from . import _i18n as i18n
+
 CALLBACK_PATTERN = r"^ec:"
 
 WELCOME_FRESH_MARKER = "👋 **Welcome to Your English Coach!**"
@@ -39,7 +41,8 @@ ACTION_PROMPTS: dict[str, str] = {
 }
 
 
-def build_welcome_text(profile: dict[str, Any] | None = None) -> str:
+def build_welcome_text(profile: dict[str, Any] | None = None, lang: str = "") -> str:
+    loc = i18n.resolve_lang(lang)
     data = profile if isinstance(profile, dict) else {}
     name = str(data.get("name") or "").strip()
     dialect_label = str(data.get("dialect_label") or "").strip()
@@ -48,55 +51,51 @@ def build_welcome_text(profile: dict[str, Any] | None = None) -> str:
 
     if name and dialect_label and level:
         level_str = f"{level} ({level_label})" if level_label else level
-        return (
-            f"{WELCOME_BACK_MARKER} **{name}**! 🌟\n\n"
-            f"You're set to **{dialect_label}** at **{level_str}**.\n"
-            "Send a message or voice note anytime, or pick a quick start below:"
-        )
+        return i18n.t("welcome_back", loc).format(name=name, dialect_label=dialect_label, level_str=level_str)
 
-    return (
-        f"{WELCOME_FRESH_MARKER} 🌟\n\n"
-        "Write to me or send a voice note anytime. I always reply in English, matched to your level.\n\n"
-        "Pick British or American English below, or jump straight into a quick start:"
-    )
+    return i18n.t("welcome_fresh", loc)
 
 
-def welcome_rows(profile: dict[str, Any] | None = None) -> list[list[dict[str, str]]]:
+def welcome_rows(profile: dict[str, Any] | None = None, lang: str = "") -> list[list[dict[str, str]]]:
+    loc = i18n.resolve_lang(lang)
     data = profile if isinstance(profile, dict) else {}
     has_setup = bool(data.get("dialect") and data.get("level"))
     if has_setup:
         return [
             [
-                {"text": "🗣️ Quick Practice", "callback_data": "ec:act:practice"},
-                {"text": "📝 5-Question Quiz", "callback_data": "ec:act:quiz"},
+                {"text": i18n.t("btn_practice", loc), "callback_data": "ec:act:practice"},
+                {"text": i18n.t("btn_quiz", loc), "callback_data": "ec:act:quiz"},
             ],
             [
-                {"text": "📚 5 New Words", "callback_data": "ec:act:words"},
-                {"text": "📊 My Progress", "callback_data": "ec:act:progress"},
+                {"text": i18n.t("btn_words", loc), "callback_data": "ec:act:words"},
+                {"text": i18n.t("btn_progress", loc), "callback_data": "ec:act:progress"},
             ],
         ]
     return [
         [
-            {"text": "🇬🇧 British English", "callback_data": "ec:act:dialect_uk"},
-            {"text": "🇺🇸 American English", "callback_data": "ec:act:dialect_us"},
+            {"text": i18n.t("btn_uk", loc), "callback_data": "ec:act:dialect_uk"},
+            {"text": i18n.t("btn_us", loc), "callback_data": "ec:act:dialect_us"},
         ],
         [
-            {"text": "🎯 Test My Level", "callback_data": "ec:act:test_level"},
-            {"text": "🗣️ Quick Practice", "callback_data": "ec:act:practice"},
+            {"text": i18n.t("btn_test_level", loc), "callback_data": "ec:act:test_level"},
+            {"text": i18n.t("btn_practice", loc), "callback_data": "ec:act:practice"},
         ],
         [
-            {"text": "📝 5-Question Quiz", "callback_data": "ec:act:quiz"},
-            {"text": "📚 5 New Words", "callback_data": "ec:act:words"},
+            {"text": i18n.t("btn_quiz", loc), "callback_data": "ec:act:quiz"},
+            {"text": i18n.t("btn_words", loc), "callback_data": "ec:act:words"},
         ],
     ]
 
 
-def curated_rows_for(text: str, profile: dict[str, Any] | None = None) -> list[list[dict[str, str]]] | None:
+def curated_rows_for(text: str, profile: dict[str, Any] | None = None, lang: str = "") -> list[list[dict[str, str]]] | None:
     stripped = (text or "").strip()
     if not stripped:
         return None
-    if stripped.startswith(WELCOME_FRESH_MARKER):
-        return welcome_rows(profile)
-    if stripped.startswith(WELCOME_BACK_MARKER) and "quick start below:" in stripped.lower():
-        return welcome_rows(profile)
+    low = stripped.lower()
+    if any(low.startswith(m) for m in i18n.all_markers_for("welcome_fresh")):
+        return welcome_rows(profile, lang=lang)
+    if stripped.startswith("👋") and any(
+        cue in low for cue in ("quick start below:", "acceso rápido abajo:", "raccourci ci-dessous", "atalho abaixo:")
+    ):
+        return welcome_rows(profile, lang=lang)
     return None

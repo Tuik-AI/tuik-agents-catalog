@@ -8,6 +8,7 @@ import os
 from typing import Any
 
 from li_config import cron_jobs_file
+import li_i18n
 from li_rules import MAX_USER_CRONS, is_active_cron, is_system_cron
 
 _CRON_DOW_NAMES = {
@@ -116,23 +117,19 @@ def mutate_user_reminder(action: str, job_id: str) -> tuple[bool, str]:
     return True, msg
 
 
-def format_reminders_message() -> tuple[str, list[dict[str, Any]]]:
+def format_reminders_message(*, lang: str | None = None) -> tuple[str, list[dict[str, Any]]]:
     reminders = list_user_reminders()
     active_count = sum(1 for reminder in reminders if is_active_cron(reminder))
     if not reminders:
-        return (
-            f"⏰ **Your LinkedIn Reminders (0/{MAX_USER_CRONS} active)**\n\n"
-            "You don't have any posting reminders yet.\n\n"
-            "Just ask in plain English. For example:\n"
-            '• "Send me 3 post ideas every Monday at 8:30 AM"\n'
-            '• "Remind me every Thursday at 9 AM to draft next week\'s post"'
-        ), []
-    lines = [f"⏰ **Your LinkedIn Reminders ({active_count}/{MAX_USER_CRONS} active)**\n"]
+        return li_i18n.t("reminders_empty", lang=lang, max_crons=MAX_USER_CRONS), []
+    lines = [li_i18n.t("reminders_header", lang=lang, active=active_count, max_crons=MAX_USER_CRONS)]
+    active_badge = li_i18n.t("reminders_active", lang=lang)
+    paused_badge = li_i18n.t("reminders_paused", lang=lang)
     for idx, reminder in enumerate(reminders[:10], start=1):
         name = str(reminder.get("name") or "Posting reminder").strip()
         sched = format_schedule_display(reminder.get("schedule_display") or reminder.get("schedule") or "")
-        badge = "🟢 Active" if is_active_cron(reminder) else "⏸ Paused"
+        badge = active_badge if is_active_cron(reminder) else paused_badge
         sched_part = f" · {sched}" if sched else ""
         lines.append(f"{idx}. **{name}**{sched_part} · {badge}")
-    lines.append("\nTap a button below, or use `/reminders pause 1` / `/reminders remove 1`.")
+    lines.append(li_i18n.t("reminders_tap_hint", lang=lang))
     return "\n".join(lines), reminders[:10]

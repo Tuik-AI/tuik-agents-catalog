@@ -8,6 +8,7 @@ import inspect
 from typing import Any
 import weakref
 
+from . import _i18n as i18n
 from . import _runtime as runtime
 from ._cards import ACTION_PROMPTS, CALLBACK_PATTERN
 from ._status import clear_slow_status, start_slow_status
@@ -19,7 +20,7 @@ async def _answer_callback(query: Any, text: str = "") -> None:
 
 
 async def _notify_undelivered(adapter: Any, chat_id: str) -> None:
-    msg = "I couldn't start that just now. Please send it as a message instead."
+    msg = i18n.t("cb_undelivered")
     sender = getattr(adapter, "send_notification", None)
     if callable(sender):
         with contextlib.suppress(Exception):
@@ -51,7 +52,7 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
     if not data.startswith("ec:"):
         return False
     if not is_authorized_callback(update, adapter):
-        await _answer_callback(query, "Not authorized.")
+        await _answer_callback(query, i18n.t("cb_unauthorized"))
         return True
 
     message = getattr(query, "message", None)
@@ -73,11 +74,11 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
     if callable(send_action) and chat_id:
         target: Any = int(chat_id) if chat_id.lstrip("-").isdigit() else chat_id
         await asyncio.gather(
-            _answer_callback(query, "Got it!"),
+            _answer_callback(query, i18n.t("cb_got_it")),
             _safe_typing(send_action, target),
         )
     else:
-        await _answer_callback(query, "Got it!")
+        await _answer_callback(query, i18n.t("cb_got_it"))
 
     if not prompt:
         return True

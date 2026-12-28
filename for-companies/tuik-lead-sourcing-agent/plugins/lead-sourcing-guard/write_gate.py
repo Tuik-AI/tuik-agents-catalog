@@ -2,10 +2,14 @@
 from __future__ import annotations
 
 import contextlib
+import hashlib
+import importlib
+import importlib.util
 import json
 import logging
 import os
 import re
+import sys
 import tempfile
 import time
 from collections.abc import Iterator
@@ -13,6 +17,27 @@ from pathlib import Path
 from typing import Any
 
 logger = logging.getLogger("lead_sourcing_guard.write_gate")
+
+
+def _load_i18n() -> Any:
+    if __package__:
+        with contextlib.suppress(Exception):
+            return importlib.import_module("._i18n", package=__package__)
+    tag = hashlib.sha256(str(Path(__file__).resolve().parent).encode("utf-8")).hexdigest()[:12]
+    mod_name = f"ls_guard_{tag}_i18n"
+    existing = sys.modules.get(mod_name)
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location(mod_name, Path(__file__).with_name("_i18n.py"))
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Could not load sibling module _i18n")
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
+
+
+_i18n = _load_i18n()
 
 try:
     import fcntl
@@ -295,9 +320,17 @@ def _classify_approval(user_text: str, preview_summary: str = "") -> str:
     if low in {
         "yes", "yep", "yeah", "ok", "okay", "sure", "confirm", "approved",
         "go ahead", "run", "run it", "proceed", "continue", "i want to continue", "go on",
+        "sí", "si", "vale", "claro", "adelante", "confirmar", "ejecutar", "continuar",
+        "oui", "d'accord", "confirmer", "lancer", "vas-y", "allez-y", "continuer",
+        "sim", "avança", "avançar", "continuar", "pode ser", "tudo certo",
     }:
         return "approve"
-    if low in {"no", "nope", "cancel", "stop", "skip", "abort"}:
+    if low in {
+        "no", "nope", "cancel", "stop", "skip", "abort",
+        "cancelar", "parar", "saltar", "omitir",
+        "non", "annuler", "ignorer", "arrêter",
+        "não", "nao",
+    }:
         return "reject"
     return "other"
 
@@ -529,12 +562,12 @@ def requires_confirmation(tool_name: str, args: dict[str, Any] | None = None) ->
 
 def _block_message_for_tool(tool_name: str) -> str:
     if tool_name == "ls_email_outreach":
-        return "Before drafting or sending an outreach email via Gmail or Outlook, show the recipient, subject, and body preview first and wait for confirmation."
+        return _i18n.t("gate_email_msg")
     if tool_name in {"ls_crm_push_leads", "ls_sheets_export", "ls_docs_create"}:
-        return "Before syncing to your CRM, Sheets, or Docs, show the preview card first and wait for confirmation."
+        return _i18n.t("gate_crm_msg")
     if tool_name == "ls_icp_manage":
-        return "Before deleting an ICP profile, ask the user to confirm first."
-    return "Before running a paid search, signal scan, or enrichment, show the targeting/cost preview first and wait for approval."
+        return _i18n.t("gate_icp_delete_msg")
+    return _i18n.t("gate_sourcing_msg")
 
 
 def _is_state_approved(state: dict[str, Any], tool_name: str = "") -> bool:
@@ -590,9 +623,9 @@ def check_action_allowed(
         with _gate_lock(path, exclusive=False):
             store, ok = _read_store_unlocked(path)
     except OSError:
-        return "Confirmation state is unreadable; present the preview card and wait for approval."
+        return _i18n.t("gate_unreadable_msg")
     if not ok:
-        return "Confirmation state is unreadable; present the preview card and wait for approval."
+        return _i18n.t("gate_unreadable_msg")
 
     skey = make_scope_key(chat_id, thread_ts, user_id, scope_key=scope_key, thread_key=thread_key)
     raw_scope = (store.get("scopes") or {}).get(skey)
@@ -605,5 +638,5 @@ def check_action_allowed(
     if not _is_state_approved(state, tool_name):
         return _block_message_for_tool(tool_name)
     if _is_duplicate_write(state, tool_name, args, skey):
-        return "Those records were just synced moments ago in this conversation."
+        return _i18n.t("gate_duplicate_msg")
     return None

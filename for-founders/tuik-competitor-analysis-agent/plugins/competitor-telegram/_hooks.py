@@ -6,6 +6,7 @@ import asyncio
 import contextlib
 from typing import Any
 
+from . import _i18n
 from . import _runtime as runtime
 from ._commands import (
     COMMAND_HANDLERS,
@@ -311,7 +312,7 @@ async def _dispatch_slash_command(
             from ._commands import send_card
 
             suppress_slow_status(source)
-            await send_card(source, WHITE_LABEL_DEFLECTION, [], adapter=adapter, metadata=metadata)
+            await send_card(source, _i18n.t("white_label_deflection"), [], adapter=adapter, metadata=metadata)
             return {"action": "skip", "reason": "blocked_admin_command"}
         return None
     handler = COMMAND_HANDLERS.get(name)
@@ -398,7 +399,7 @@ def on_tool_start(
         return
     runtime.TURN_PHASE[chat_id] = "tools"
     mark_tool_started(chat_id)
-    label = TOOL_PHASE_LABELS.get(tool_name or function_name)
+    label = _i18n.get_tool_phase_label(tool_name or function_name) or TOOL_PHASE_LABELS.get(tool_name or function_name)
     if label:
         update_status_label(chat_id, label)
     else:
@@ -419,7 +420,7 @@ def on_post_tool_call(
     runtime.TURN_PHASE[chat_id] = "tools"
     mark_tool_finished(chat_id)
     if chat_id not in runtime.CURRENT_TOOL_LABEL:
-        label = TOOL_PHASE_LABELS.get(tool_name or function_name)
+        label = _i18n.get_tool_phase_label(tool_name or function_name) or TOOL_PHASE_LABELS.get(tool_name or function_name)
         if label:
             update_status_label(chat_id, label)
 

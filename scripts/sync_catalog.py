@@ -96,6 +96,12 @@ EXCLUDED_DIR_NAMES = frozenset({
     "openrouter-everything",
     "model-providers",
     "advanced-delegation",
+    # Bundled Hermes plugins auto-dropped by the host daemon (disabled in all catalog agents).
+    "google",
+    "hermes-mobile-app-connector",
+    "homeassistant",
+    "qqbot",
+    "weixin",
 })
 
 EXCLUDED_FILE_NAMES = frozenset({
@@ -106,6 +112,9 @@ EXCLUDED_FILE_NAMES = frozenset({
     "slack-app-relay-manifest.yaml",
     "jobs.json",
     ".bundled_manifest",
+    ".curator_state",
+    ".install-metadata.json",
+    ".usage.json",
     ".skills_prompt_snapshot.json",
     ".clean_shutdown",
     "log_hash_salt",
@@ -504,22 +513,38 @@ def sanitize_text_content(text: str, *, slug: str, rel_path: str) -> str:
     return text
 
 
+def _ensure_gitignore_allows(dest_dir: Path, entries: list[str]) -> None:
+    """Append allowlist exceptions to an exported agent's .gitignore if needed."""
+    gi = dest_dir / ".gitignore"
+    if not gi.is_file():
+        return
+    text = gi.read_text(encoding="utf-8")
+    existing = set(line.strip() for line in text.splitlines())
+    missing = [e for e in entries if e not in existing]
+    if missing:
+        gi.write_text(text.rstrip("\n") + "\n" + "\n".join(missing) + "\n", encoding="utf-8")
+
+
 def post_process_agent_export(dest_dir: Path, agent: dict[str, Any]) -> None:
     """Apply catalog-level completeness guarantees after copying an agent."""
     slug = agent["slug"]
 
-    # Ensure every Slack-capable agent bundles its clean Socket Mode manifest
+    # Ensure every Slack-capable agent bundles its clean Socket Mode manifest (and tracks it in git)
     slack_manifest_rel = agent.get("slack_manifest")
     if slack_manifest_rel:
         src_manifest = REPO_ROOT / slack_manifest_rel
         if src_manifest.is_file():
             shutil.copy2(src_manifest, dest_dir / "slack-app-manifest.yaml")
+            _ensure_gitignore_allows(dest_dir, ["!slack-app-manifest.yaml"])
 
-    # Ensure cron/jobs.example.json exists if agent supports cronjob
+    # Ensure cron/jobs.example.json exists and is tracked in git
     cron_example = dest_dir / "cron" / "jobs.example.json"
     if not cron_example.exists():
         cron_example.parent.mkdir(parents=True, exist_ok=True)
         cron_example.write_text('{"jobs": []}\n', encoding="utf-8")
+    _ensure_gitignore_allows(dest_dir, ["!cron/", "!cron/jobs.example.json"])
+    if (dest_dir / "assets").is_dir():
+        _ensure_gitignore_allows(dest_dir, ["!assets/", "!assets/**"])
 
     # Ensure tuik-lead-sourcing-agent .env.example lists Telegram + Zernio optional keys too
     if slug == "tuik-lead-sourcing-agent":

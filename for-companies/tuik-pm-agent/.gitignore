@@ -36,3 +36,6 @@
 .pytest_cache/
 .ruff_cache/
 tests/
+!slack-app-manifest.yaml
+!assets/
+!assets/**

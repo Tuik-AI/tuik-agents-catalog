@@ -333,7 +333,8 @@ def on_tool_start(
         return
     runtime.TURN_PHASE[chat_id] = "tools"
     mark_tool_started(chat_id)
-    label = TOOL_PHASE_LABELS.get(tool_name or function_name)
+    tname = tool_name or function_name
+    label = i18n.tool_phase_label(tname, runtime.CHAT_LANG_HINT.get(chat_id, "")) or TOOL_PHASE_LABELS.get(tname)
     if label:
         update_status_label(chat_id, label)
     else:
@@ -353,7 +354,8 @@ def on_post_tool_call(
     runtime.TURN_PHASE[chat_id] = "tools"
     mark_tool_finished(chat_id)
     if chat_id not in runtime.CURRENT_TOOL_LABEL:
-        label = TOOL_PHASE_LABELS.get(tool_name or function_name)
+        tname = tool_name or function_name
+        label = i18n.tool_phase_label(tname, runtime.CHAT_LANG_HINT.get(chat_id, "")) or TOOL_PHASE_LABELS.get(tname)
         if label:
             update_status_label(chat_id, label)
 
@@ -397,7 +399,8 @@ def on_transform_llm_output(
         return None
     cid = chat_for_session(session_id, session_key) or runtime.LAST_ACTIVE_CHAT_ID
     umsg = user_message or (runtime.LAST_USER_MSG.get(cid, "") if cid else "")
-    cleaned = sanitize_outbound_text(text, user_message=umsg)
+    lang = runtime.CHAT_LANG_HINT.get(cid, "") if cid else ""
+    cleaned = sanitize_outbound_text(text, user_message=umsg, lang=lang)
     return cleaned if cleaned != text else None
 
 

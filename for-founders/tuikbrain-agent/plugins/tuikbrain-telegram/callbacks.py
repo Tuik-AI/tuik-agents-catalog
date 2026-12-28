@@ -34,6 +34,7 @@ def _load_sibling(name: str) -> Any:
 
 
 _providers = _load_sibling("providers")
+_i18n = _load_sibling("_i18n")
 _text_utils = _load_sibling("text_utils")
 _reminders = _load_sibling("reminders")
 _state = _load_sibling("state")
@@ -107,7 +108,7 @@ async def _is_callback_authorized(adapter: Any, cq: Any, user_id: str) -> bool:
             return False
     if is_allowed_telegram_user(user_id):
         return True
-    await _safe_answer_cb(cq, "Not authorized.", show_alert=True)
+    await _safe_answer_cb(cq, _i18n.t("cb_not_authorized"), show_alert=True)
     return False
 
 
@@ -282,13 +283,13 @@ async def _handle_removal_approval_callback(cq: Any, adapter: Any, chat_id: str,
     token = data.split(":", 2)[2].strip() if data.count(":") >= 2 else ""
     entry = _remove_approval().pop_pending_removal(PROFILE_DIR, token, chat_id=chat_id)
     if entry is None:
-        await _safe_answer_cb(cq, "Confirmation expired. Ask again if you still want to proceed.", show_alert=True)
+        await _safe_answer_cb(cq, _i18n.t("cb_expired_confirm"), show_alert=True)
         await _safe_clear_markup(cq)
         return True
 
     from_reminders_ui = bool((entry.get("args") or {}).get("from_reminders_ui"))
     if not approve:
-        await _safe_answer_cb(cq, "Cancelled.")
+        await _safe_answer_cb(cq, _i18n.t("cb_cancelled"))
         _state.record_recent_button_outcome(
             chat_id,
             f"User tapped Cancel on removal button: {entry.get('summary') or entry.get('kind') or 'removal'} (nothing removed).",
@@ -301,7 +302,7 @@ async def _handle_removal_approval_callback(cq: Any, adapter: Any, chat_id: str,
         await _safe_clear_markup(cq)
         if adapter is not None:
             _status_ticker.suppress_slow_status(chat_id)
-            await adapter.send(chat_id, "👍 Cancelled, nothing was removed.", metadata={"notify": True, "skip_buttons": True})
+            await adapter.send(chat_id, _i18n.t("cb_cancelled_removal"), metadata={"notify": True, "skip_buttons": True})
         return True
 
     ok, note = await _execute_approved_removal(entry)
@@ -329,41 +330,41 @@ async def _handle_external_action_approval_callback(cq: Any, adapter: Any, chat_
     approve = data.startswith("tb:act_ok:")
     token = data.split(":", 2)[2].strip() if data.count(":") >= 2 else ""
     if not token:
-        await _safe_answer_cb(cq, "Confirmation expired. Ask again if you still want to proceed.", show_alert=True)
+        await _safe_answer_cb(cq, _i18n.t("cb_expired_confirm"), show_alert=True)
         await _safe_clear_markup(cq)
         return True
 
     if not approve:
         res = await _commands.call_tb(["action", "cancel", token], timeout_s=20)
-        await _safe_answer_cb(cq, "Cancelled.")
+        await _safe_answer_cb(cq, _i18n.t("cb_cancelled"))
         await _safe_clear_markup(cq)
         summary = str((res or {}).get("summary") or "staged external action").strip() if isinstance(res, dict) else "staged external action"
         _state.record_recent_button_outcome(chat_id, f"User tapped Cancel on external action: {summary} (not executed).")
         if adapter is not None:
             _status_ticker.suppress_slow_status(chat_id)
-            msg = "👍 Cancelled, nothing was sent or changed."
+            msg = _i18n.t("cb_cancelled_action")
             if isinstance(res, dict) and res.get("status") == "not_found":
-                msg = "👍 Already expired or cancelled, nothing was changed."
+                msg = _i18n.t("cb_already_expired")
             await adapter.send(chat_id, msg, metadata={"notify": True, "skip_buttons": True})
         return True
 
-    await _safe_answer_cb(cq, "Executing approved action…")
+    await _safe_answer_cb(cq, _i18n.t("cb_executing"))
     await _safe_clear_markup(cq)
     res = await _commands.call_tb(["action", "approve", token], timeout_s=45)
     if not isinstance(res, dict) or res.get("status") != "executed":
-        raw_err = str((res or {}).get("error") or "That confirmation expired or couldn't complete.")
+        raw_err = str((res or {}).get("error") or _i18n.t("cb_expired_confirm"))
         err = _text_utils.friendly_cli_error(raw_err)
         _state.record_recent_button_outcome(chat_id, f"User tapped Approve on external action, but it failed: {err}")
         if adapter is not None:
             _status_ticker.suppress_slow_status(chat_id)
-            await adapter.send(chat_id, f"⚠️ Couldn't complete that action: {err}", metadata={"notify": True, "skip_buttons": True})
+            await adapter.send(chat_id, _i18n.t("cb_action_failed", err=err), metadata={"notify": True, "skip_buttons": True})
         return True
 
     summary = str(res.get("summary") or "Action completed").strip()
     result_url = str(res.get("result_url") or "").strip()
     url_part = f" (link: {result_url})" if result_url.startswith(("http://", "https://")) else ""
     _state.record_recent_button_outcome(chat_id, f"User tapped Approve and external action SUCCEEDED: {summary}{url_part}")
-    note = f"✅ Done: **{summary}**"
+    note = _i18n.t("cb_action_done", summary=summary)
     if result_url.startswith(("http://", "https://")):
         note += f"\n🔗 [Open in app]({result_url})"
     if adapter is not None:
@@ -498,10 +499,10 @@ async def _handle_starter_and_tz_callback(cq: Any, adapter: Any, chat_id: str, d
         return True
 
     if data == "tb:start:voice":
-        await _safe_answer_cb(cq, "Ready for your voice note!")
+        await _safe_answer_cb(cq, "")
         if adapter is not None:
             _status_ticker.suppress_slow_status(chat_id)
-            await adapter.send(chat_id, _providers.VOICE_STARTER_PROMPT, metadata={"notify": True, "skip_buttons": True})
+            await adapter.send(chat_id, _providers.get_voice_starter_prompt(), metadata={"notify": True, "skip_buttons": True})
         return True
 
     if data == "tb:start:tz":
@@ -517,18 +518,18 @@ async def _handle_starter_and_tz_callback(cq: Any, adapter: Any, chat_id: str, d
 
     if data == "tb:tz_cancel":
         _state.clear_pending_timezone(chat_id)
-        await _safe_answer_cb(cq, "Cancelled.")
+        await _safe_answer_cb(cq, _i18n.t("cb_cancelled"))
         await _safe_clear_markup(cq)
         if adapter is not None:
             _status_ticker.suppress_slow_status(chat_id)
-            await adapter.send(chat_id, "👍 Cancelled, timezone unchanged.", metadata={"notify": True, "skip_buttons": True})
+            await adapter.send(chat_id, _i18n.t("tz_cancelled"), metadata={"notify": True, "skip_buttons": True})
         return True
 
     if data == "tb:tz:custom":
         _state.set_pending_timezone(chat_id)
-        await _safe_answer_cb(cq, "Send your city or UTC offset.")
+        await _safe_answer_cb(cq, "")
         rendered = _commands.render_custom_timezone_prompt()
-        markup = await _build_markup([[{"text": "✖️ Cancel", "callback_data": "tb:tz_cancel"}]])
+        markup = await _build_markup([[{"text": _i18n.t("btn_cancel"), "callback_data": "tb:tz_cancel"}]])
         if getattr(cq, "message", None) is not None:
             await _edit_reminder_message(cq, adapter, rendered, markup)
         elif adapter is not None:
@@ -543,16 +544,16 @@ async def _handle_starter_and_tz_callback(cq: Any, adapter: Any, chat_id: str, d
             await _safe_answer_cb(cq, tz_or_err[:180], show_alert=True)
             return True
         _state.clear_pending_timezone(chat_id)
-        await _safe_answer_cb(cq, f"Timezone set to {tz_or_err}")
+        await _safe_answer_cb(cq, f"{tz_or_err}")
         sched_note = (
-            f"Updated {count} schedule(s) to follow **{tz_or_err}**."
+            _i18n.t("tz_updated_count", count=count, tz=tz_or_err)
             if count
-            else f"Saved **{tz_or_err}** for your schedules."
+            else _i18n.t("tz_updated_saved", tz=tz_or_err)
         )
         rendered = (
-            "✅ **Timezone Updated**\n\n"
+            f"{_i18n.t('tz_updated_header')}\n\n"
             f"{sched_note}\n"
-            "Your daily summary and scheduled reminders will now arrive in your local time."
+            f"{_i18n.t('tz_updated_tail')}"
         )
         if getattr(cq, "message", None) is not None:
             await _edit_reminder_message(cq, adapter, rendered, None)
@@ -651,7 +652,7 @@ def build_tb_callback_handler(
         chat_id = str(getattr(getattr(msg, "chat", None), "id", "") or user_id)
         try:
             if data == "tb:discard":
-                await _safe_answer_cb(cq, "Not saved.")
+                await _safe_answer_cb(cq, _i18n.t("cb_not_saved"))
                 await _safe_clear_markup(cq)
                 return
             if data == "tb:tts":
@@ -669,7 +670,7 @@ def build_tb_callback_handler(
             await _dispatch_prompt_callback(cq, adapter, target_app, gateway, chat_id, user_id, data, ux_module=ux_module)
         except Exception as exc:
             _LOG.warning("Telegram callback handler error (data=%s): %s: %s", data, type(exc).__name__, exc)
-            await _safe_answer_cb(cq, "Something went wrong. Please try again.")
+            await _safe_answer_cb(cq, _i18n.t("cb_error"))
 
     _handle_tb_callback._tb_cb_marker = True  # type: ignore[attr-defined]
     return _handle_tb_callback

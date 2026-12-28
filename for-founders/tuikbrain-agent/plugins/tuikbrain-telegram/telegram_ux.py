@@ -35,6 +35,7 @@ def _load_sibling(name: str) -> Any:
 
 
 _providers = _load_sibling("providers")
+_i18n = _load_sibling("_i18n")
 _text_utils = _load_sibling("text_utils")
 _media_utils = _load_sibling("media_utils")
 _reminders = _load_sibling("reminders")
@@ -138,6 +139,17 @@ def is_static_bypass_message(text: str) -> bool:
             "🌍 **Choose Your Timezone**",
             "🌍 **Enter Your Timezone**",
             "✅ **Timezone Updated**",
+            *_i18n.all_prefixes("reminders_header_prefix"),
+            *_i18n.all_prefixes("new_session_prefix"),
+            *_i18n.all_prefixes("search_no_match_prefix"),
+            *_i18n.all_prefixes("sync_issues_prefix"),
+            *_i18n.all_prefixes("loops_header_prefix"),
+            *_i18n.all_prefixes("welcome_starter"),
+            *_i18n.all_prefixes("welcome_back"),
+            *_i18n.all_prefixes("help_text"),
+            *_i18n.all_prefixes("tz_picker"),
+            *_i18n.all_prefixes("tz_custom_prompt"),
+            *_i18n.all_prefixes("tz_updated_header"),
         )
     )
 
@@ -471,7 +483,9 @@ def _wrap_adapter_methods(adapter: Any) -> None:
             umsg = _state.peek_user_message(cid)
             sanitized = await asyncio.to_thread(_text_utils.sanitize_outbound_text, text, umsg)
             if (
-                sanitized == _text_utils.WHITE_LABEL_DEFLECTION
+                sanitized in _i18n.all_prefixes("white_label_deflection")
+                or sanitized == _text_utils.WHITE_LABEL_DEFLECTION
+                or sanitized in _i18n.all_prefixes("snag_temp")
                 or sanitized.startswith("Something hit a temporary snag on my side")
             ) and text.strip() != sanitized:
                 return SimpleNamespace(success=True, message_id=None, error=None)
