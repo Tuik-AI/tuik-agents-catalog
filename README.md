@@ -1,20 +1,16 @@
-<h1 align="center">🧰 Tuik Free Agents Catalog</h1>
+<h1 align="center">🧰 Tuik Agents Catalog</h1>
 
 <p align="center">
-  <strong>Free self-hosted AI agents for founders, companies, and everyday life.</strong><br/>
+  <strong>Free self-hosted AI agents that run on Telegram and Slack.</strong><br/>
   Installed in one command on your own computer or a $9/month Linux server, with new agents added regularly.
 </p>
 
 <p align="center">
-  <a href="https://github.com/Tuik-AI/tuik-free-agents-catalog/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Tuik-AI/tuik-free-agents-catalog/ci.yml?branch=main&label=CI%20Security%20Audit&style=flat-square" alt="CI Security Audit" /></a>
+  <a href="https://github.com/Tuik-AI/tuik-agents-catalog/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/Tuik-AI/tuik-agents-catalog/ci.yml?branch=main&label=CI%20Security%20Audit&style=flat-square" alt="CI Security Audit" /></a>
   <a href="LICENSE"><img src="https://img.shields.io/badge/License-MIT-313131?style=flat-square" alt="MIT License" /></a>
-  <a href="#-speaks-4-languages-out-of-the-box"><img src="https://img.shields.io/badge/Languages-en--US%20%7C%20es--ES%20%7C%20fr--FR%20%7C%20pt--PT-9e3b30?style=flat-square" alt="4 Languages" /></a>
   <a href="SECURITY.md"><img src="https://img.shields.io/badge/Telemetry-Zero-2e7d32?style=flat-square" alt="Zero Telemetry" /></a>
   <a href="https://tuik.ai"><img src="https://img.shields.io/badge/Built%20by-tuik.ai-313131?style=flat-square" alt="Visit tuik.ai" /></a>
 </p>
-
-> **Using Claude Code, Cursor, Codex, or Hermes?**
-> Tell your agent: `Read https://tuik.ai/SKILL.md and install a Tuik agent for me.`
 
 ---
 
@@ -40,96 +36,13 @@ curl -fsSL https://tuik.ai/install.sh | bash -s -- --agent tuik-linkedin-agent -
 curl -fsSL https://tuik.ai/install.sh -o install.sh && less install.sh
 ```
 
-*(Prefer GitHub raw directly for forks or mirrors? Use `https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh`. Using Claude Code, Cursor, or Skills CLI? Run `npx skills add Tuik-AI/tuik-free-agents-catalog` or see [INSTALL_WITH_AI.md](INSTALL_WITH_AI.md).)*
-
-### Preview of the interactive picker (`install.sh --list`)
-
-```text
-Tuik Free Agents Catalog (self-hosted agents)
-
-  For Founders - Daily personal agents for solo founders and executives on Telegram.
-    - tuikbrain-agent (Telegram)
-    - tuik-linkedin-agent (Telegram)
-    - tuik-competitor-analysis-agent (Telegram)
-
-  For Companies - Team-ready agents for product, sales, and hiring on Slack or Telegram.
-    - tuik-pm-agent (Slack)
-    - tuik-lead-sourcing-agent (Telegram + Slack)
-    - tuik-recruiter-agent (Telegram + Slack)
-
-  For Everyone - Private everyday companions on Telegram.
-    - tuik-parenting-agent (Telegram)
-    - tuik-astrology-agent (Telegram)
-    - tuik-english-coach-agent (Telegram)
-```
-
----
-
-## 💬 What It Actually Looks Like in Chat
-
-### 1. LinkedIn Agent (Telegram: 60-second voice note to approved post)
-
-```text
-You: [Voice note, 0:54] "Just got off a call with a founder paying $1,100/mo across three
-     lead tools and still getting bounced emails. Let's write about why owning your own
-     stack beats per-seat markups."
-
-LinkedIn Agent:
-  Pick an opening hook:
-  [Hook 1] "A founder showed me his $1,100/month sales stack today. Half the emails bounced."
-  [Hook 2] "Most teams do not have a lead problem. They have a per-seat subscription problem."
-  [Hook 3] "We replaced a $1,100/month outreach stack with a $9 server and pay-as-you-go data."
-  [3 Fresh Hooks]
-
-You: [Tap Hook 1]
-
-LinkedIn Agent:
-  > A founder showed me his $1,100/month sales stack today.
-  > Half the emails still bounced.
-  > ... (finished post in your own writing voice, zero AI filler)
-
-  [Publish Now]  [Schedule Best Slot]  [Add Visual]  [Edit]
-```
-
-### 2. Project Manager Agent (Slack: bug screenshot to Notion ticket with approval)
-
-```text
-You (in #product-bugs): @Project Manager Agent [uploads screenshot] Checkout button freezes
-     on mobile Safari after applying a coupon code.
-
-Project Manager Agent:
-  Ready to create this Notion bug ticket (requested by @Alex):
-  - Title: Mobile Safari checkout freezes after coupon code applied
-  - Priority: High
-  - Steps & screenshot summary extracted cleanly
-  - Suggested owner: @Sara
-
-  [Create in Notion]  [Edit Fields]  [Cancel]
-```
-
-### 3. Parenting Agent (Telegram: milk expiry and first-foods safety)
-
-```text
-You: [Photo of cut grapes on a toddler plate] Safe for Leo (10 months)? Also check my milk stash.
-
-Parenting Agent:
-  Quick safety heads-up before you serve that plate: those grapes are cut in halves,
-  which is still a choking hazard at 10 months. Quarter them lengthwise into thin strips first.
-
-  Milk stash check (4 bags in fridge):
-  - 1 bag (120 mL, pumped 3 days ago): Use by tomorrow morning!
-  - 3 bags in freezer: Safe through next month.
-
-  [Print 7-Day Milk Plan PDF]  [Log Today's Feed]
-```
-
 ---
 
 ## 💰 What This Replaces (Monthly Cost Math)
 
 You pay the underlying providers directly for what you actually use, and **$0 to Tuik**:
 
-| Typical monthly software stack | Typical cost | With Tuik Free Agents Catalog |
+| Typical monthly software stack | Typical cost | With Tuik Agents Catalog |
 |---|---|---|
 | LinkedIn ghostwriter tools (Taplio, AuthoredUp) | $49 to $149/month | **$9/mo VPS + ~$5 to $15/mo** pay-as-you-go APIs |
 | B2B lead databases (Apollo, Clay, Lusha seats) | $59 to $1,000/month | **$9/mo VPS + ~$20 to $80/mo** pay-as-you-go lookups |
@@ -165,7 +78,7 @@ Team-ready agents with approval previews, spend limits, and live `/access` teamm
 
 ### 💛 For Everyone
 
-Warm, private everyday companions on Telegram that need just one OpenRouter account.
+Warm, private everyday companions on Telegram.
 
 | Agent | Channel | What it does | Accounts needed | 1-command install |
 |---|---|---|---|---|
@@ -219,20 +132,6 @@ Every agent here is MIT-licensed and free forever. If your company needs private
 | **Ownership & privacy** | Runs on your server, your keys, your data | Runs on your infrastructure, full code ownership |
 | **Integrations** | Built-in Telegram, Slack, Notion, CRM, Gmail, Outlook | Custom internal ERPs, Postgres/BigQuery, Stripe, billing, and proprietary APIs |
 | **Workflows & guardrails** | Proven out-of-the-box templates | Tailored to your team's exact roles, approval chains, and compliance rules |
-| **Setup & rollout** | 1-command self-install (or ask your AI assistant) | Built, QA-tested, and handed over live to your team in days |
+| **Setup & rollout** | 1-command self-install | Built, QA-tested, and handed over live to your team in days |
 
 Want to talk through a custom build for your team? [Visit tuik.ai](https://tuik.ai) or [book a quick discovery call](https://calendar.app.google/SGfZy7pituzWKgFP9).
-
----
-
-## 🛡️ Built for Privacy and Safety
-
-Every agent ships with strict safety defaults verified on every push by GitHub Actions CI (read [SECURITY.md](SECURITY.md) for the full threat model and outbound host disclosure):
-
-- **Your machine, your data:** Notes, voice memos, resumes, leads, and family logs stay strictly on your computer or server, with **zero telemetry** to Tuik.
-- **Isolated profiles:** Each agent runs in `~/.hermes/profiles/<agent-name>` and never touches your `default` profile or unrelated files.
-- **Fail-closed safety guards:** Shell commands, arbitrary file access, code execution, and private network requests are blocked by default.
-- **Approval before external actions:** Publishing posts, editing Notion, syncing a CRM, or running paid lead lookups always previews first and waits for your tap.
-- **Safe in-place upgrades:** `--upgrade` updates templates, hooks, and skills while keeping `.env`, `config.yaml`, databases, and `workspace/` untouched.
-
-Interested in contributing a fix, translation, or new agent? Read [CONTRIBUTING.md](CONTRIBUTING.md) and [PLAN.md](PLAN.md).

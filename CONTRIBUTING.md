@@ -1,4 +1,4 @@
-# Contributing to Tuik Free Agents Catalog
+# Contributing to Tuik Agents Catalog
 
 Thank you for helping improve this self-hosted agent catalog! Contributions are welcome for bug fixes, clearer documentation, new language translations, installer improvements, and new agent templates.
 
@@ -8,7 +8,7 @@ Thank you for helping improve this self-hosted agent catalog! Contributions are 
 
 - **Bug fixes and UX polish:** Cleaner Telegram or Slack interactions, clearer error messages, or tighter guardrails.
 - **Language improvements:** Better native phrasing for `en-US`, `es-ES`, `fr-FR`, and authentic European Portuguese (`pt-PT`), or proposals for additional locales.
-- **Installer and docs improvements:** Better OS compatibility, clearer troubleshooting notes, or cleaner AI-agent skill instructions.
+- **Installer and docs improvements:** Better OS compatibility, clearer troubleshooting notes, or cleaner setup instructions.
 - **New self-hosted agent templates:** Open an **Agent Request** issue first so we can align on scope, guardrails, and category (`for-founders`, `for-companies`, or `for-everyone`).
 
 ---

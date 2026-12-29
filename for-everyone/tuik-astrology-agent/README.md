@@ -105,13 +105,11 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-astrology-agent
 ```
 
-Using **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**? Tell your agent: `Read https://tuik.ai/SKILL.md and install tuik-astrology-agent for me.` (See [INSTALL_WITH_AI.md](../../INSTALL_WITH_AI.md).)
-
 ### Manual clone option
 
 ```bash
-git clone https://github.com/Tuik-AI/tuik-free-agents-catalog.git
-cd tuik-free-agents-catalog
+git clone https://github.com/Tuik-AI/tuik-agents-catalog.git
+cd tuik-agents-catalog
 bash install.sh --agent tuik-astrology-agent
 ```
 

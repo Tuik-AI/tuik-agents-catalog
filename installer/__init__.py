@@ -1,1 +1,1 @@
-"""Tuik Free Agents Catalog installer package."""
+"""Tuik Agents Catalog installer package."""

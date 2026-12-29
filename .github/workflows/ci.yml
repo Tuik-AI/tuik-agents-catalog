@@ -50,21 +50,10 @@ jobs:
           print(f"Compiled {len(files)} Python files cleanly.")
           PY
 
-      - name: Validate catalog.json, marketplace manifests, and YAML templates
+      - name: Validate catalog.json and YAML templates
         run: |
           python3 - <<'PY'
           import json, pathlib, yaml
-
-          for jf in (
-              "catalog.json",
-              "skills.sh.json",
-              ".claude-plugin/marketplace.json",
-              ".claude-plugin/plugin.json",
-              ".cursor-plugin/marketplace.json",
-              ".cursor-plugin/plugin.json",
-          ):
-              data = json.loads(pathlib.Path(jf).read_text(encoding="utf-8"))
-              assert data, f"Empty JSON in {jf}"
 
           cat = json.loads(pathlib.Path("catalog.json").read_text(encoding="utf-8"))
           assert cat["languages"] == ["en-US", "es-ES", "fr-FR", "pt-PT"]
@@ -76,7 +65,7 @@ jobs:
           yaml_files = [p for p in sorted(pathlib.Path(".").rglob("*.y*ml")) if ".git" not in p.parts]
           for yf in yaml_files:
               yaml.safe_load(yf.read_text(encoding="utf-8"))
-          print(f"Validated catalog.json, marketplace manifests, and {len(yaml_files)} YAML files.")
+          print(f"Validated catalog.json and {len(yaml_files)} YAML files.")
           PY
 
       - name: Run catalog sanitizer audit gate

@@ -7,5 +7,5 @@ contact_links:
     url: https://calendar.app.google/SGfZy7pituzWKgFP9
     about: Talk through a custom company agent build directly with Marco.
   - name: Security Vulnerability (Private Report)
-    url: https://github.com/Tuik-AI/tuik-free-agents-catalog/security/advisories/new
+    url: https://github.com/Tuik-AI/tuik-agents-catalog/security/advisories/new
     about: Report security issues privately instead of opening a public issue.

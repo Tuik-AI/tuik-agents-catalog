@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Tuik Free Agents Catalog interactive and targeted installer wizard.
+"""Tuik Agents Catalog interactive and targeted installer wizard.
 
 Stdlib-only Python 3.10+ installer inspired by Tiny Fish's clean 1-command UX:
   Step 0: 24/7 VPS vs local machine check (with Marco's verified Contabo links)
@@ -203,7 +203,7 @@ def resolve_agent(catalog: dict[str, Any], raw_query: str) -> dict[str, Any] | N
 
 def print_agent_list(catalog: dict[str, Any]) -> None:
     count = len(catalog.get("agents", []))
-    print(bold(f"\nTuik Free Agents Catalog ({count} self-hosted agents)\n"))
+    print(bold(f"\nTuik Agents Catalog ({count} self-hosted agents)\n"))
     by_cat: dict[str, list[dict[str, Any]]] = {}
     for ag in catalog["agents"]:
         by_cat.setdefault(ag["category"], []).append(ag)
@@ -1118,7 +1118,7 @@ def step_5_channel_and_launch(
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="install.sh",
-        description="Install any self-hosted agent from the Tuik Free Agents Catalog.",
+        description="Install any self-hosted agent from the Tuik Agents Catalog.",
     )
     parser.add_argument("positional_agent", nargs="?", default=None, help="Agent slug or alias (e.g. tuik-linkedin-agent, linkedin)")
     parser.add_argument("--agent", "-a", dest="agent_flag", default=None, help="Agent slug or alias")

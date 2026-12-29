@@ -1,6 +1,6 @@
 # Security Policy
 
-Security and privacy are core to the Tuik Free Agents Catalog. Every agent runs on hardware you control, with your own API keys, and zero telemetry or cloud custody by Tuik.
+Security and privacy are core to the Tuik Agents Catalog. Every agent runs on hardware you control, with your own API keys, and zero telemetry or cloud custody by Tuik.
 
 ---
 
@@ -44,7 +44,7 @@ Please **do not** open a public GitHub issue for security vulnerabilities.
 
 Instead, report vulnerabilities privately via either channel:
 
-1. **GitHub Private Vulnerability Reporting:** Open the **Security** tab on `Tuik-AI/tuik-free-agents-catalog` and click **Report a vulnerability**.
+1. **GitHub Private Vulnerability Reporting:** Open the **Security** tab on `Tuik-AI/tuik-agents-catalog` and click **Report a vulnerability**.
 2. **Email:** Send details and reproduction steps to **marco@tuik.ai** with `[SECURITY]` in the subject line.
 
 We acknowledge reports within 48 hours and work with reporters on a verified fix before public disclosure.

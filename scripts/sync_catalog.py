@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Idempotent sanitizer and sync script for Tuik Free Agents Catalog.
+"""Idempotent sanitizer and sync script for Tuik Agents Catalog.
 
 Syncs clean allowlisted template files from local Hermes profiles
 ($HOME/.hermes/profiles/<slug>) and shared plugins ($HOME/tuik/shared-plugins)
@@ -204,7 +204,7 @@ BLOCKED_TOKEN_SHA256: dict[str, str] = {
 
 CANDIDATE_ID_RE = re.compile(r"\b(?:[0-9]{8,12}|U[A-Z0-9]{8,12}|[A-Za-z][A-Za-z0-9_-]{4,40})\b")
 PRIVATE_SINGLE_REPO_CLONE_RE = re.compile(
-    r"git\s+clone\s+https://github\.com/Tuik-AI/(?!tuik-free-agents-catalog(?:\.git)?(?:\s|$)|tuikbrain(?:\.git)?(?:\s|$))[A-Za-z0-9._-]+(?:\.git)?[^\n]*"
+    r"git\s+clone\s+https://github\.com/Tuik-AI/(?!tuik-agents-catalog(?:\.git)?(?:\s|$)|tuikbrain(?:\.git)?(?:\s|$))[A-Za-z0-9._-]+(?:\.git)?[^\n]*"
 )
 LEGACY_ONBOARD_HEADING_RE = re.compile(r"Option A:\s+Guided free setup on tuik\.ai", re.IGNORECASE)
 
@@ -433,8 +433,8 @@ def sanitize_text_content(text: str, *, slug: str, rel_path: str) -> str:
                 (
                     "### Manual clone option\n\n"
                     "```bash\n"
-                    "git clone https://github.com/Tuik-AI/tuik-free-agents-catalog.git\n"
-                    "cd tuik-free-agents-catalog\n"
+                    "git clone https://github.com/Tuik-AI/tuik-agents-catalog.git\n"
+                    "cd tuik-agents-catalog\n"
                     "bash install.sh --agent tuik-astrology-agent\n"
                     "```\n"
                 ),
@@ -442,11 +442,11 @@ def sanitize_text_content(text: str, *, slug: str, rel_path: str) -> str:
             )
         # Rewrite private single-agent git clone blocks to point to this catalog repo + install.sh
         text = re.sub(
-            r"```bash\n(?:mkdir -p ~/\.hermes/profiles\n)?git clone https://github\.com/Tuik-AI/(?!tuik-free-agents-catalog(?:\.git)?(?:\s|$)|tuikbrain(?:\.git)?(?:\s|$))[^\n]+\n(?:(?:cd |cp |chmod |bash )[^\n]*\n)*```",
+            r"```bash\n(?:mkdir -p ~/\.hermes/profiles\n)?git clone https://github\.com/Tuik-AI/(?!tuik-agents-catalog(?:\.git)?(?:\s|$)|tuikbrain(?:\.git)?(?:\s|$))[^\n]+\n(?:(?:cd |cp |chmod |bash )[^\n]*\n)*```",
             (
                 "```bash\n"
-                "git clone https://github.com/Tuik-AI/tuik-free-agents-catalog.git\n"
-                "cd tuik-free-agents-catalog\n"
+                "git clone https://github.com/Tuik-AI/tuik-agents-catalog.git\n"
+                "cd tuik-agents-catalog\n"
                 f"bash install.sh --agent {slug}\n"
                 "```"
             ),
@@ -461,9 +461,6 @@ def sanitize_text_content(text: str, *, slug: str, rel_path: str) -> str:
                 "```bash\n"
                 f"{one_cmd}\n"
                 "```\n\n"
-                "Using **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**? "
-                f"Tell your agent: `Read https://tuik.ai/SKILL.md and install {slug} for me.` "
-                "(See [INSTALL_WITH_AI.md](../../INSTALL_WITH_AI.md).)\n\n"
             )
             text = text.replace("## 🚀 Quick Setup\n\n", inject, 1)
 
@@ -773,7 +770,7 @@ def audit_repository(catalog: dict[str, Any], *, require_all_agents: bool = True
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="Sanitize and sync Tuik Free Agents Catalog.")
+    parser = argparse.ArgumentParser(description="Sanitize and sync Tuik Agents Catalog.")
     parser.add_argument("--profiles-root", type=Path, default=DEFAULT_PROFILES_ROOT, help="Source Hermes profiles directory")
     parser.add_argument("--shared-plugins-root", type=Path, default=DEFAULT_SHARED_PLUGINS_ROOT, help="Source shared-plugins directory")
     parser.add_argument("--only", action="append", default=[], help="Sync only specific agent slug(s)")

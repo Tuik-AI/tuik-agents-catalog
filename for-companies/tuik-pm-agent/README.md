@@ -109,14 +109,12 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-pm-agent
 ```
 
-Using **Claude Code**, **Cursor**, **Codex**, or **Hermes Agent**? Tell your agent: `Read https://tuik.ai/SKILL.md and install tuik-pm-agent for me.` (See [INSTALL_WITH_AI.md](../../INSTALL_WITH_AI.md).)
-
 ### Manual clone option
 Make sure [Hermes Agent](https://hermes-agent.nousresearch.com/docs) is installed on your Linux server, then run:
 
 ```bash
-git clone https://github.com/Tuik-AI/tuik-free-agents-catalog.git
-cd tuik-free-agents-catalog
+git clone https://github.com/Tuik-AI/tuik-agents-catalog.git
+cd tuik-agents-catalog
 bash install.sh --agent tuik-pm-agent
 ```
 

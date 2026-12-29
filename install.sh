@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tuik Free Agents Catalog - 1-command self-hosted installer
+# Tuik Agents Catalog - 1-command self-hosted installer
 #
 # Inspect before running:
 #   curl -fsSL https://tuik.ai/install.sh -o install.sh && less install.sh
@@ -19,7 +19,7 @@
 set -euo pipefail
 
 TUIK_REPO_OWNER="${TUIK_REPO_OWNER:-Tuik-AI}"
-TUIK_REPO_NAME="${TUIK_REPO_NAME:-tuik-free-agents-catalog}"
+TUIK_REPO_NAME="${TUIK_REPO_NAME:-tuik-agents-catalog}"
 TUIK_REPO_REF="${TUIK_REPO_REF:-main}"
 TUIK_REPO_URL="${TUIK_REPO_URL:-https://github.com/${TUIK_REPO_OWNER}/${TUIK_REPO_NAME}.git}"
 TUIK_TARBALL_URL="${TUIK_TARBALL_URL:-https://github.com/${TUIK_REPO_OWNER}/${TUIK_REPO_NAME}/archive/refs/heads/${TUIK_REPO_REF}.tar.gz}"
@@ -96,8 +96,8 @@ fetch_remote_catalog() {
     fi
   fi
 
-  echo "Error: Could not download the Tuik Free Agents Catalog from ${TUIK_REPO_URL}." >&2
-  echo "If you have a local copy, run: bash /path/to/tuik-free-agents-catalog/install.sh" >&2
+  echo "Error: Could not download the Tuik Agents Catalog from ${TUIK_REPO_URL}." >&2
+  echo "If you have a local copy, run: bash /path/to/tuik-agents-catalog/install.sh" >&2
   return 1
 }
 

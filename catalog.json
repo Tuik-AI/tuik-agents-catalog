@@ -1,13 +1,12 @@
 {
   "schema_version": 1,
-  "name": "Tuik Free Agents Catalog",
-  "repository": "https://github.com/Tuik-AI/tuik-free-agents-catalog",
-  "raw_base_url": "https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main",
+  "name": "Tuik Agents Catalog",
+  "repository": "https://github.com/Tuik-AI/tuik-agents-catalog",
+  "raw_base_url": "https://raw.githubusercontent.com/Tuik-AI/tuik-agents-catalog/main",
   "website": "https://tuik.ai",
   "custom_agents_url": "https://tuik.ai/#contact",
   "install_command": "curl -fsSL https://tuik.ai/install.sh | bash",
-  "raw_install_command": "curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-free-agents-catalog/main/install.sh | bash",
-  "skill_url": "https://tuik.ai/SKILL.md",
+  "raw_install_command": "curl -fsSL https://raw.githubusercontent.com/Tuik-AI/tuik-agents-catalog/main/install.sh | bash",
   "languages": ["en-US", "es-ES", "fr-FR", "pt-PT"],
   "language_labels": {
     "en-US": "English (United States)",

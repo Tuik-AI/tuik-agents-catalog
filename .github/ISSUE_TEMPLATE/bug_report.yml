@@ -21,7 +21,7 @@ body:
         - Parenting Agent (tuik-parenting-agent)
         - Astrology Agent (tuik-astrology-agent)
         - English Coach Agent (tuik-english-coach-agent)
-        - Documentation / AI skill
+        - Documentation
     validations:
       required: true
   - type: input

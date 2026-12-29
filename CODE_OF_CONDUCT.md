@@ -2,7 +2,7 @@
 
 ## Our Pledge
 
-We want everyone contributing to or using the Tuik Free Agents Catalog to have a respectful, welcoming, and harassment-free experience regardless of background, identity, language, or technical experience.
+We want everyone contributing to or using the Tuik Agents Catalog to have a respectful, welcoming, and harassment-free experience regardless of background, identity, language, or technical experience.
 
 ## Expected Behavior
 
