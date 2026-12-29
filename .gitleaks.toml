@@ -1,0 +1,15 @@
+title = "Tuik Agents Catalog Gitleaks configuration"
+
+[extend]
+useDefault = true
+
+# Tightly scoped stopwords for verified UI-string false positives inside plugin locale JSON files:
+# - keys_prompt_body_1: JSON key name matched across lines after "Paste your {label} key next"
+# - marketingkanaler: Danish word for "marketing channels" appearing after "LinkedIn-" in da-DK UI copy
+# All real secret patterns remain strictly enforced across the entire repository.
+[allowlist]
+description = "Verified non-secret UI tokens in plugin locale JSON files"
+stopwords = [
+  "keys_prompt_body_1",
+  "marketingkanaler",
+]
