@@ -72,8 +72,6 @@ curl -fsSL https://tuik.ai/install.sh -o install.sh && less install.sh
   </tr>
 </table>
 
-<p align="center"><em>Real screenshots from Telegram. Short video walkthroughs are coming soon.</em></p>
-
 ---
 
 ## 💰 How much do self-hosted AI agents cost compared to SaaS?
