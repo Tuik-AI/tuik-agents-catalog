@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Hodnotím kvalitu klienta a varovné znaky...",
     "up_send_email": "✉️ Připravuji váš e-mail...",
     "up_stop_report_server": "📊 Zavírám odkaz na přehled...",
+    "up_upwork_auth_complete": "🔐 Dokončuji tvé přihlášení k Upwork...",
+    "up_upwork_auth_start": "🔗 Připravuji tvůj přihlašovací odkaz pro Upwork...",
     "up_voice_manage": "✍️ Načítám váš styl psaní...",
     "upwork__boost_profile": "✨ Kontroluji vaši viditelnost na Upworku...",
     "upwork__confirm_preview": "✅ Provádím schválenou úpravu na Upworku...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Připomínky",
   "btn_resume": "▶️ Pokračovat",
   "btn_setup_treg": "🔗 Nastavit hledání kontaktů",
+  "btn_signin_upwork": "🔗 Přihlásit se k Upwork",
   "btn_topup_composio": "💳 Dobít kredity aplikací",
   "btn_topup_openrouter": "💳 Dobít AI kredity",
   "btn_topup_treg": "💳 Dobít kredity kontaktů",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Nový chat byl spuštěn!**\n\nVšechny vaše ukázky stylu, kontakty a přehledy jsou v bezpečí. Na čem dnes chcete na Upworku pracovat?",
   "snag": "Při dokončování požadavku došlo k drobné chybě. Pošlete prosím zprávu ještě jednou.\n\nVšechny vaše ukázky stylu, kontakty a přehledy jsou v bezpečí.",
   "stop_reply": "Tady pozastaveno. Napište mi, až budete chtít pokračovat.",
+  "upwork_connect_failed_msg": "S tímto odkazem se nepodařilo dokončit přihlášení k Upwork. Vlož prosím celou webovou adresu z řádku prohlížeče nebo si vyžádej nový přihlašovací odkaz pro Upwork.",
+  "upwork_connected_msg": "✓ Upwork je teď připojený! Napiš třeba 'Zkontroluj moji stránku na Upworku' a můžeme začít.",
   "welcome_fresh": "👋 **Ahoj! Jsem váš Upwork Agent.**\n\nPomáhám vám získat více pohovorů a lepších klientů na Upworku, aniž byste zněli jako robot.\n\nTady je, co spolu zvládneme:\n• Vylepšit vaši stránku na Upworku, 20 dovedností a portfolio\n• Najít čerstvé zakázky s jasným skóre klienta od 0 do 100\n• Psát nabídky vaším skutečným hlasem (a vždy se zeptat před odesláním)\n• Otevřít váš živý interaktivní přehled Upwork s grafy\n• Propojit kontakty, kalendář, e-mail a poznámky ze schůzek s oblíbenými aplikacemi\n\nKlepněte na tlačítko níže nebo mi rovnou napište, čím chcete začít!"
 }

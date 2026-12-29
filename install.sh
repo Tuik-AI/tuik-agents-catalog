@@ -134,8 +134,14 @@ main() {
     catalog_dir="$(fetch_remote_catalog "$TMP_CATALOG_DIR")"
   fi
 
-  # Run without exec so trap cleanup EXIT always removes TMP_CATALOG_DIR
-  "$py_bin" "${catalog_dir}/installer/wizard.py" --catalog-dir "$catalog_dir" "$@"
+  # Run without exec so trap cleanup EXIT always removes TMP_CATALOG_DIR.
+  # Under `curl ... | bash`, fd 0 is the curl pipe; reattach /dev/tty when available
+  # so wizard.py and any interactive child processes read cleanly from the terminal.
+  if [[ ! -t 0 && -r /dev/tty ]] && ( : </dev/tty ) 2>/dev/null; then
+    "$py_bin" "${catalog_dir}/installer/wizard.py" --catalog-dir "$catalog_dir" "$@" </dev/tty
+  else
+    "$py_bin" "${catalog_dir}/installer/wizard.py" --catalog-dir "$catalog_dir" "$@"
+  fi
 }
 
 main "$@"

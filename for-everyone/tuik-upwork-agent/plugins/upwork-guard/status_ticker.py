@@ -67,6 +67,22 @@ DEFAULT_FALLBACK_STEPS: tuple[str, ...] = (
     "✨ Almost ready...",
 )
 
+DEFAULT_TOOL_LABELS: dict[str, str] = {
+    "up_upwork_auth_start": "🔗 Preparing your Upwork sign-in link...",
+    "up_upwork_auth_complete": "🔐 Finishing your Upwork sign-in...",
+    "up_connect_app": "🔗 Preparing your app connection link...",
+    "up_list_connections": "🔗 Checking your connected apps...",
+}
+
+
+def tool_label_for(tool_name: str, chat_id: str = "") -> str:
+    """Return localized tool phase label, falling back to DEFAULT_TOOL_LABELS."""
+    if _i18n is not None:
+        lbl = _i18n.tool_phase_label(tool_name, CHAT_LANG_HINT.get(chat_id, ""))
+        if lbl:
+            return str(lbl)
+    return DEFAULT_TOOL_LABELS.get(str(tool_name or "").strip(), "")
+
 
 def format_elapsed(seconds: float) -> str:
     sec = max(0, int(seconds))

@@ -9,6 +9,7 @@ version: 1.0.0
 Use this skill whenever working directly with the user's connected Upwork account (Freelancer, Agency, or Client). Always translate every result into warm, plain everyday English for the user, and never mention internal tool names, connection acronyms, or technical details in chat.
 
 ## Step 1: Always Identify the Account First
+0. **If Upwork is not connected yet (or sign-in expired):** Call `up_connect_app(app="upwork")` or `up_upwork_auth_start()` immediately to give the user a 1-tap Upwork sign-in button right inside Telegram (users never need a server terminal to sign in or reconnect). Explain simply to tap the button, allow access on Upwork, and paste the resulting browser address back into chat (sign-in completes automatically, or via `up_upwork_auth_complete`).
 1. Call `upwork__list_accounts` first (no arguments) to discover available `org_uid` values and roles (`Freelancer` / `TALENT`, `Agency`, `Client`).
 2. Every other Upwork call requires `org_uid`. When the user has both a Freelancer and an Agency or Client account, pick the matching `org_uid` (or ask in one short line if unclear).
 3. If you ever need the exact parameter schema for a specific action before calling it, call `upwork__get_tool_help(tool_name="<name_without_upwork__prefix>")` (for example `tool_name="update_profile"`).

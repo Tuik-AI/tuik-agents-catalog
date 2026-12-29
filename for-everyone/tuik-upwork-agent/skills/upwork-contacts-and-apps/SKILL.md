@@ -9,7 +9,8 @@ version: 1.0.0
 Use this skill when the user taps `/enrich` or `/connect`, asks to look up a client or company, wants to connect an app, sync clients to a CRM or spreadsheet, check or book calendar meetings, pull meeting notes, or send an email. Keep all explanations simple and plain English with zero technical jargon.
 
 ## Supported Connected Apps (1-Click Sign-In)
-Always check live status first with `up_list_connections`. If an app is not connected yet, call `up_connect_app(app=...)` and share the clean clickable 1-click sign-in link right in chat.
+Always check live status first with `up_list_connections` (Upwork status appears right at the top). If Upwork is not connected yet or its session expired, call `up_connect_app(app="upwork")` or `up_upwork_auth_start()` to give the user a 1-tap Upwork sign-in button right inside Telegram (no SSH terminal needed). Tell them in simple plain English to tap the button, allow access on Upwork, and paste the resulting browser address back into chat (it finishes automatically, or you can call `up_upwork_auth_complete(redirect_url=...)` if needed). If any other app is not connected yet, call `up_connect_app(app=...)` and share the clean clickable 1-click sign-in link right in chat.
+- **Upwork Account:** Upwork (`upwork`)
 - **Email:** Gmail (`gmail`), Outlook (`outlook`)
 - **CRMs, Spreadsheets and Docs:** HubSpot (`hubspot`), Pipedrive (`pipedrive`), Attio (`attio`), Salesforce (`salesforce`), Zoho (`zoho`), Notion (`notion`), Airtable (`airtable`), Google Sheets (`googlesheets`), Google Docs (`googledocs`)
 - **Calendars and Scheduling:** Google Calendar (`googlecalendar`), Outlook Calendar (`outlook`), Calendly (`calendly`), Cal.com (`cal`)

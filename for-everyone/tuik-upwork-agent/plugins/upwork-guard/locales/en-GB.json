@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Scoring client quality and red flags...",
     "up_send_email": "✉️ Preparing your email...",
     "up_stop_report_server": "📊 Closing your report link...",
+    "up_upwork_auth_complete": "🔐 Finishing your Upwork sign-in...",
+    "up_upwork_auth_start": "🔗 Preparing your Upwork sign-in link...",
     "up_voice_manage": "✍️ Loading your writing voice...",
     "upwork__boost_profile": "✨ Checking your Upwork visibility...",
     "upwork__confirm_preview": "✅ Applying your approved Upwork update...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Reminders",
   "btn_resume": "▶️ Resume",
   "btn_setup_treg": "🔗 Set Up Contact Lookup",
+  "btn_signin_upwork": "🔗 Sign in to Upwork",
   "btn_topup_composio": "💳 Top Up App Credits",
   "btn_topup_openrouter": "💳 Top Up AI Credits",
   "btn_topup_treg": "💳 Top Up Contact Credits",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Started a fresh chat!**\n\nAll your saved writing samples, contacts, and reports are safe. What would you like to work on for Upwork today?",
   "snag": "I hit a quick snag finishing that request. Please send your message one more time.\n\nAll your saved writing samples, contacts, and reports are safe.",
   "stop_reply": "Paused right here. Message me whenever you are ready to carry on.",
+  "upwork_connect_failed_msg": "I could not finish your Upwork sign-in with that link. Please paste the full web address from your browser bar, or ask me for a fresh Upwork sign-in link.",
+  "upwork_connected_msg": "✓ Upwork is now connected! Send a message like 'Check my Upwork page' to get started.",
   "welcome_fresh": "👋 **Hi! I am your Upwork Agent.**\n\nI help you win more interviews and better clients on Upwork, without sounding robotic.\n\nHere is what we can do together:\n• Upgrade your Upwork page, 20 skills, and portfolio\n• Find fresh jobs with clear 0 to 100 client quality scores\n• Draft proposals in your real voice (and always ask before sending)\n• Open your live interactive Upwork report with charts\n• Sync contacts, calendars, email, and meeting notes with your favourite apps\n\nTap a button below or simply tell me what you would like to work on first!"
 }

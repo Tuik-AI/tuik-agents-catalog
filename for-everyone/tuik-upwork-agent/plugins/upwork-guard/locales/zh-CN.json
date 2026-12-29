@@ -27,6 +27,8 @@
     "up_score_job": "🔍 正在评估客户质量与风险信号...",
     "up_send_email": "✉️ 正在准备你的邮件...",
     "up_stop_report_server": "📊 正在关闭报告链接...",
+    "up_upwork_auth_complete": "🔐 正在完成你的 Upwork 登录...",
+    "up_upwork_auth_start": "🔗 正在准备你的 Upwork 登录链接...",
     "up_voice_manage": "✍️ 正在读取你的写作风格...",
     "upwork__boost_profile": "✨ 正在检查你的 Upwork 曝光状态...",
     "upwork__confirm_preview": "✅ 正在应用你已确认的 Upwork 更新...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 提醒管理",
   "btn_resume": "▶️ 恢复",
   "btn_setup_treg": "🔗 设置联系人查找",
+  "btn_signin_upwork": "🔗 登录 Upwork",
   "btn_topup_composio": "💳 充值应用额度",
   "btn_topup_openrouter": "💳 充值 AI 额度",
   "btn_topup_treg": "💳 充值联系人额度",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **已开启全新对话！**\n\n你的写作范例、联系人和报告都很安全。今天想在 Upwork 上先做什么？",
   "snag": "刚才完成请求时遇到一点小状况，请再发一次消息。\n\n你保存的写作范例、联系人和报告都安全无恙。",
   "stop_reply": "已经暂停。准备好继续时随时发消息给我。",
+  "upwork_connect_failed_msg": "未能使用该链接完成 Upwork 登录。请粘贴浏览器地址栏中的完整网址，或让我重新生成一个新的 Upwork 登录链接。",
+  "upwork_connected_msg": "✓ Upwork 已连接成功！发送像“检查我的 Upwork 主页”这样的消息即可开始。",
   "welcome_fresh": "👋 **你好！我是你的 Upwork 助手。**\n\n我帮你用自然真实的表达拿到更多面试和更优质的 Upwork 客户。\n\n我们可以一起完成这些事：\n• 升级你的 Upwork 主页、20 项技能与作品集\n• 筛选带 0 到 100 客户质量评分的新项目\n• 按你的真实语气起草投标（发送前一定会先请你确认）\n• 打开带图表的 Upwork 实时互动报告\n• 将联系人、日历、邮件和会议纪要同步到你常用的应用\n\n点击下方按钮，或者直接告诉我你想先从哪件事开始！"
 }

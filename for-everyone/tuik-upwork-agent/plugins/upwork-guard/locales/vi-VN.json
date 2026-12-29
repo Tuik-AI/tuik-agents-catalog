@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Đang chấm điểm khách hàng và kiểm tra rủi ro...",
     "up_send_email": "✉️ Đang chuẩn bị email của bạn...",
     "up_stop_report_server": "📊 Đang đóng liên kết báo cáo...",
+    "up_upwork_auth_complete": "🔐 Đang hoàn tất đăng nhập Upwork...",
+    "up_upwork_auth_start": "🔗 Đang chuẩn bị liên kết đăng nhập Upwork...",
     "up_voice_manage": "✍️ Đang tải phong cách viết của bạn...",
     "upwork__boost_profile": "✨ Đang kiểm tra mức hiển thị Upwork của bạn...",
     "upwork__confirm_preview": "✅ Đang áp dụng cập nhật Upwork đã phê duyệt...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Nhắc việc",
   "btn_resume": "▶️ Tiếp tục",
   "btn_setup_treg": "🔗 Thiết lập tra cứu liên hệ",
+  "btn_signin_upwork": "🔗 Đăng nhập Upwork",
   "btn_topup_composio": "💳 Nạp thêm lượt ứng dụng",
   "btn_topup_openrouter": "💳 Nạp thêm tín dụng AI",
   "btn_topup_treg": "💳 Nạp thêm tín dụng liên hệ",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Đã mở đoạn chat mới!**\n\nMọi mẫu viết, liên hệ và báo cáo của bạn đều an toàn. Hôm nay bạn muốn làm gì trên Upwork?",
   "snag": "Có chút trục trặc nhỏ khi hoàn tất yêu cầu đó. Bạn gửi lại tin nhắn một lần nữa nhé.\n\nMọi mẫu viết, liên hệ và báo cáo của bạn đều an toàn.",
   "stop_reply": "Đã tạm dừng tại đây. Khi nào sẵn sàng tiếp tục bạn cứ nhắn cho tôi.",
+  "upwork_connect_failed_msg": "Không thể hoàn tất đăng nhập Upwork bằng liên kết đó. Hãy dán toàn bộ địa chỉ web từ thanh trình duyệt, hoặc yêu cầu tôi tạo một liên kết đăng nhập Upwork mới.",
+  "upwork_connected_msg": "✓ Đã kết nối Upwork! Hãy nhắn như 'Kiểm tra trang Upwork của tôi' để bắt đầu.",
   "welcome_fresh": "👋 **Chào bạn! Tôi là Upwork Agent của bạn.**\n\nTôi giúp bạn có nhiều buổi phỏng vấn hơn và tìm được khách hàng tốt hơn trên Upwork mà không bị cứng nhắc như máy.\n\nChúng ta có thể làm những việc này cùng nhau:\n• Nâng cấp trang Upwork, 20 kỹ năng và hồ sơ dự án của bạn\n• Tìm việc mới kèm điểm chất lượng khách hàng rõ ràng từ 0 đến 100\n• Soạn đề xuất theo đúng giọng văn thật của bạn (và luôn hỏi trước khi gửi)\n• Mở báo cáo Upwork tương tác trực tiếp có biểu đồ\n• Đồng bộ liên hệ, lịch, email và ghi chú cuộc họp với các ứng dụng bạn yêu thích\n\nChạm một nút bên dưới hoặc nhắn ngay việc bạn muốn bắt đầu trước!"
 }

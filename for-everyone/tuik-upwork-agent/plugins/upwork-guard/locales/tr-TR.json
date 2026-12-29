@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Müşteri kalitesi ve risk işaretleri değerlendiriliyor...",
     "up_send_email": "✉️ E-postanız hazırlanıyor...",
     "up_stop_report_server": "📊 Rapor bağlantınız kapatılıyor...",
+    "up_upwork_auth_complete": "🔐 Upwork girişiniz tamamlanıyor...",
+    "up_upwork_auth_start": "🔗 Upwork giriş bağlantınız hazırlanıyor...",
     "up_voice_manage": "✍️ Yazım tarzınız yükleniyor...",
     "upwork__boost_profile": "✨ Upwork görünürlüğünüz kontrol ediliyor...",
     "upwork__confirm_preview": "✅ Onayladığınız Upwork güncellemesi uygulanıyor...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Hatırlatıcılar",
   "btn_resume": "▶️ Devam Et",
   "btn_setup_treg": "🔗 Kişi Aramasını Ayarla",
+  "btn_signin_upwork": "🔗 Upwork ile giriş yap",
   "btn_topup_composio": "💳 Uygulama Kredisi Yükle",
   "btn_topup_openrouter": "💳 Yapay Zeka Kredisi Yükle",
   "btn_topup_treg": "💳 Kişi Arama Kredisi Yükle",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Yeni bir sohbet başlatıldı!**\n\nTüm yazım örnekleriniz, kişileriniz ve raporlarınız güvende. Bugün Upwork'te ne üzerinde çalışmak istersiniz?",
   "snag": "Bu isteği tamamlarken küçük bir aksaklık oldu. Lütfen mesajınızı bir kez daha gönderin.\n\nTüm yazım örnekleriniz, kişileriniz ve raporlarınız güvende.",
   "stop_reply": "Burada duraklatıldı. Devam etmeye hazır olduğunuzda bana yazabilirsiniz.",
+  "upwork_connect_failed_msg": "Bu bağlantı ile Upwork girişi tamamlanamadı. Lütfen tarayıcı adres çubuğundaki tam adresi yapıştırın veya yeni bir Upwork giriş bağlantısı isteyin.",
+  "upwork_connected_msg": "✓ Upwork artık bağlı! Başlamak için 'Upwork sayfamı kontrol et' gibi bir mesaj gönderin.",
   "welcome_fresh": "👋 **Merhaba! Ben Upwork Agent'ınızım.**\n\nRobotik görünmeden Upwork'te daha fazla görüşme ve daha iyi müşteriler kazanmanıza yardımcı oluyorum.\n\nBirlikte yapabileceklerimiz:\n• Upwork sayfanızı, 20 becerinizi ve portföyünüzü güçlendirmek\n• 0 ile 100 arası net müşteri puanlı yeni ilanlar bulmak\n• Gerçek üslubunuzla teklifler yazmak (ve göndermeden önce hep sormak)\n• Grafikli canlı etkileşimli Upwork raporunuzu açmak\n• Kişileri, takvimi, e-postayı ve toplantı notlarını favori uygulamalarınızla eşitlemek\n\nAşağıdan bir düğmeye dokunun ya da ilk ne yapmak istediğinizi doğrudan yazın!"
 }

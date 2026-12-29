@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Évaluation du client et des signaux d'alerte...",
     "up_send_email": "✉️ Préparation de votre e-mail...",
     "up_stop_report_server": "📊 Fermeture du lien de rapport...",
+    "up_upwork_auth_complete": "🔐 Finalisation de votre connexion Upwork...",
+    "up_upwork_auth_start": "🔗 Préparation de votre lien de connexion Upwork...",
     "up_voice_manage": "✍️ Chargement de votre style rédactionnel...",
     "upwork__boost_profile": "✨ Vérification de votre visibilité Upwork...",
     "upwork__confirm_preview": "✅ Application de votre mise à jour approuvée...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Rappels",
   "btn_resume": "▶️ Reprendre",
   "btn_setup_treg": "🔗 Configurer la recherche de contacts",
+  "btn_signin_upwork": "🔗 Se connecter à Upwork",
   "btn_topup_composio": "💳 Recharger les crédits d'apps",
   "btn_topup_openrouter": "💳 Recharger les crédits IA",
   "btn_topup_treg": "💳 Recharger les crédits contacts",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Nouveau chat démarré !**\n\nTous vos exemples de texte, contacts et rapports sont en sécurité. Sur quoi voulez-vous travailler sur Upwork aujourd'hui ?",
   "snag": "J'ai rencontré un petit souci pour terminer cette demande. Merci de renvoyer votre message une fois de plus.\n\nVos exemples de texte, contacts et rapports sont en sécurité.",
   "stop_reply": "Mis en pause ici. Écrivez-moi quand vous serez prêt à reprendre.",
+  "upwork_connect_failed_msg": "Impossible de finaliser votre connexion Upwork avec ce lien. Collez l'adresse web complète depuis la barre de votre navigateur ou demandez-moi un nouveau lien de connexion Upwork.",
+  "upwork_connected_msg": "✓ Upwork est maintenant connecté ! Envoyez un message comme 'Vérifie ma page Upwork' pour commencer.",
   "welcome_fresh": "👋 **Bonjour ! Je suis votre Upwork Agent.**\n\nJe vous aide à décrocher plus d'entretiens et de meilleurs clients sur Upwork, sans ton robotique.\n\nVoici ce que nous pouvons faire ensemble :\n• Améliorer votre page Upwork, vos 20 compétences et votre portfolio\n• Trouver des missions récentes avec un score client clair de 0 à 100\n• Rédiger des propositions dans votre vraie voix (en demandant toujours avant d'envoyer)\n• Ouvrir votre rapport Upwork interactif avec graphiques en direct\n• Synchroniser contacts, agendas, e-mails et notes de réunion avec vos apps préférées\n\nAppuyez sur un bouton ci-dessous ou dites-moi simplement par quoi commencer !"
 }

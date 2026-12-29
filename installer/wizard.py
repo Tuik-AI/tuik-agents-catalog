@@ -32,6 +32,11 @@ from pathlib import Path
 from typing import Any
 
 try:
+    from . import oauth_helper
+except ImportError:  # pragma: no cover - direct script execution
+    import oauth_helper  # type: ignore[no-redef]
+
+try:
     import termios
 except ImportError:  # pragma: no cover - Windows fallback
     termios = None  # type: ignore[assignment]
@@ -1503,6 +1508,7 @@ UPGRADE_PROTECTED_DIRS = frozenset({
     "backups",
     "plugin-data",
     "pairing",
+    "mcp-tokens",
 })
 
 
@@ -2503,6 +2509,15 @@ def step_2_engine_check(
                 print(green(f"  {ok_sym} Live report links are ready."))
             else:
                 print(yellow("  Could not finish setting up live report links right now. Your reports will still work as saved files, and you can re-run setup anytime to retry."))
+    elif (
+        agent.get("needs_notion_oauth")
+        and not dry_run
+        and not io.non_interactive
+        and oauth_helper.is_remote_or_headless()
+        and not find_report_tunnel_binary(home_dir)
+    ):
+        # Silently ensure cloudflared on remote SSH servers so Notion gets 1-click zero-paste sign-in.
+        _install_report_tunnel(home_dir)
 
     return hermes_bin
 
@@ -2837,6 +2852,7 @@ def step_5_channel_and_launch(
     *,
     catalog_dir: Path,
     profile_dir: Path,
+    home_dir: Path | None = None,
     hermes_bin: str | None,
     channel_override: str | None,
     existing_env: dict[str, str],
@@ -2844,6 +2860,7 @@ def step_5_channel_and_launch(
     write_files: bool,
 ) -> dict[str, Any]:
     slug = agent["slug"]
+    effective_home = home_dir if home_dir is not None else profile_dir.parent.parent.parent
     channels: list[str] = list(agent["channels"])
     ch_title = " or ".join(c.title() for c in channels)
     print_step(5, 5, f"Connect {ch_title} and start your agent")
@@ -2902,24 +2919,36 @@ def step_5_channel_and_launch(
         print(bold("\n  Notion 1-click sign-in:"))
         if dry_run or io.non_interactive:
             print(dim("    [preview] Will open Notion 1-click sign-in so your agent can access your workspace."))
-        elif hermes_bin:
-            if io.confirm("    Sign in to your Notion workspace now?", default=True):
-                subprocess.run([hermes_bin, "--profile", slug, "mcp", "login", "notion"], check=False)
-        else:
-            print(yellow("    Finish installing the agent engine first, then re-run setup to sign in to Notion."))
+        elif io.confirm("    Sign in to your Notion workspace now?", default=True):
+            oauth_helper.run_mcp_oauth_signin(
+                provider_label="Notion",
+                server_name="notion",
+                server_url="https://mcp.notion.com/mcp",
+                profile_dir=profile_dir,
+                home_dir=effective_home,
+                io=io,
+                dry_run=dry_run,
+                skip_hint="finish this later",
+            )
 
     # 1-click Upwork sign-in for Upwork Agent
     if agent.get("needs_upwork_oauth"):
         print(bold("\n  Upwork 1-click sign-in:"))
         if dry_run or io.non_interactive:
             print(dim("    [preview] Will open Upwork 1-click sign-in so your agent can access your Upwork account."))
-        elif hermes_bin:
-            print("    Sign in to Upwork once so your agent can check your Upwork page, jobs, messages, and stats.")
-            print(dim("    (On a remote server, open the link on your laptop or phone, click Approve, and paste the resulting browser URL back here.)"))
-            if io.confirm("    Sign in to your Upwork account now?", default=True):
-                subprocess.run([hermes_bin, "--profile", slug, "mcp", "login", "upwork"], check=False)
         else:
-            print(yellow("    Finish installing the agent engine first, then re-run setup to sign in to Upwork."))
+            print("    Sign in to Upwork once so your agent can check your Upwork page, jobs, messages, and stats.")
+            if io.confirm("    Sign in to your Upwork account now?", default=True):
+                oauth_helper.run_mcp_oauth_signin(
+                    provider_label="Upwork",
+                    server_name="upwork",
+                    server_url="https://mcp.upwork.com/mcp",
+                    profile_dir=profile_dir,
+                    home_dir=effective_home,
+                    io=io,
+                    dry_run=dry_run,
+                    skip_hint="do this later inside Telegram",
+                )
 
     # Start and verify agent
     print(bold("\n  Start your agent:"))
@@ -3253,6 +3282,7 @@ def main(argv: list[str] | None = None) -> int:
             io,
             catalog_dir=catalog_dir,
             profile_dir=profile_dir,
+            home_dir=home_dir,
             hermes_bin=hermes_bin,
             channel_override=args.channel,
             existing_env=existing_env,

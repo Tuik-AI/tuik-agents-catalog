@@ -27,6 +27,8 @@
     "up_score_job": "🔍 正在評估客戶品質與警訊...",
     "up_send_email": "✉️ 正在準備你的電子郵件...",
     "up_stop_report_server": "📊 正在關閉報告連結...",
+    "up_upwork_auth_complete": "🔐 正在完成你的 Upwork 登入...",
+    "up_upwork_auth_start": "🔗 正在準備你的 Upwork 登入連結...",
     "up_voice_manage": "✍️ 正在載入你的寫作風格...",
     "upwork__boost_profile": "✨ 正在檢查你的 Upwork 曝光狀態...",
     "upwork__confirm_preview": "✅ 正在套用你已核准的 Upwork 更新...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 提醒管理",
   "btn_resume": "▶️ 恢復",
   "btn_setup_treg": "🔗 設定聯絡人查找",
+  "btn_signin_upwork": "🔗 登入 Upwork",
   "btn_topup_composio": "💳 儲值應用額度",
   "btn_topup_openrouter": "💳 儲值 AI 額度",
   "btn_topup_treg": "💳 儲值聯絡人額度",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **已開啟全新對話！**\n\n你的寫作範例、聯絡人與報告都很安全。今天想在 Upwork 上先處理什麼？",
   "snag": "完成這次請求時遇到一點小狀況，請再傳送一次訊息。\n\n你儲存的寫作範例、聯絡人與報告都安全無虞。",
   "stop_reply": "先暫停在這裡。準備好繼續時隨時傳訊息給我。",
+  "upwork_connect_failed_msg": "無法使用該連結完成 Upwork 登入。請貼上瀏覽器網址列中的完整網址，或請我重新產生一個新的 Upwork 登入連結。",
+  "upwork_connected_msg": "✓ Upwork 已連線成功！傳送像是「檢查我的 Upwork 頁面」的訊息即可開始。",
   "welcome_fresh": "👋 **嗨！我是你的 Upwork 助手。**\n\n我幫你用自然真實的表達贏得更多面試與更優質的 Upwork 客戶。\n\n我們可以一起做這些事：\n• 升級你的 Upwork 頁面、20 項技能與作品集\n• 篩選附帶 0 到 100 客戶品質評分的新專案\n• 用你的真實語氣撰寫提案（寄出前一定會先問你）\n• 開啟附有圖表的 Upwork 即時互動報告\n• 將聯絡人、行事曆、郵件與會議紀錄同步到你常用的應用\n\n點擊下方按鈕，或直接告訴我你想先從哪一項開始！"
 }

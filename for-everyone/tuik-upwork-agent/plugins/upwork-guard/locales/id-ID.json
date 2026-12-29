@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Menilai kualitas klien dan tanda bahaya...",
     "up_send_email": "✉️ Menyiapkan email Anda...",
     "up_stop_report_server": "📊 Menutup tautan laporan Anda...",
+    "up_upwork_auth_complete": "🔐 Menyelesaikan proses masuk Upwork Anda...",
+    "up_upwork_auth_start": "🔗 Menyiapkan tautan masuk Upwork Anda...",
     "up_voice_manage": "✍️ Memuat gaya tulisan Anda...",
     "upwork__boost_profile": "✨ Memeriksa visibilitas Upwork Anda...",
     "upwork__confirm_preview": "✅ Menerapkan pembaruan Upwork yang disetujui...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Pengingat",
   "btn_resume": "▶️ Lanjutkan",
   "btn_setup_treg": "🔗 Atur Pencarian Kontak",
+  "btn_signin_upwork": "🔗 Masuk ke Upwork",
   "btn_topup_composio": "💳 Isi Kredit Aplikasi",
   "btn_topup_openrouter": "💳 Isi Kredit AI",
   "btn_topup_treg": "💳 Isi Kredit Kontak",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Chat baru dimulai!**\n\nSemua contoh tulisan, kontak, dan laporan Anda aman. Apa yang ingin Anda kerjakan di Upwork hari ini?",
   "snag": "Terjadi kendala kecil saat menyelesaikan permintaan itu. Silakan kirim pesan Anda sekali lagi.\n\nSemua contoh tulisan, kontak, dan laporan Anda aman.",
   "stop_reply": "Dijeda di sini. Kirim pesan kapan pun Anda siap melanjutkan.",
+  "upwork_connect_failed_msg": "Saya belum bisa menyelesaikan proses masuk Upwork dengan tautan itu. Tempelkan alamat web lengkap dari bilah browser Anda, atau minta tautan masuk Upwork yang baru.",
+  "upwork_connected_msg": "✓ Upwork sekarang sudah terhubung! Kirim pesan seperti 'Cek halaman Upwork saya' untuk mulai.",
   "welcome_fresh": "👋 **Halo! Saya Upwork Agent Anda.**\n\nSaya membantu Anda mendapat lebih banyak wawancara dan klien lebih baik di Upwork, tanpa terdengar seperti robot.\n\nIni yang bisa kita lakukan bersama:\n• Meningkatkan halaman Upwork, 20 keahlian, dan portofolio Anda\n• Menemukan proyek baru dengan skor kualitas klien 0 sampai 100\n• Menyusun proposal dengan suara asli Anda (dan selalu bertanya sebelum mengirim)\n• Membuka laporan Upwork interaktif langsung dengan grafik\n• Menyinkronkan kontak, kalender, email, dan catatan rapat dengan aplikasi favorit Anda\n\nKetuk tombol di bawah atau langsung beri tahu apa yang ingin Anda mulai lebih dulu!"
 }

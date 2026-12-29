@@ -142,6 +142,8 @@ UPWORK_MULTI_ACTION_READ_SUBACTIONS: dict[str, frozenset[str]] = {
 REPORT_TOOLS_NO_HITL = frozenset({
     "up_generate_report",
     "up_stop_report_server",
+    "up_upwork_auth_start",
+    "up_upwork_auth_complete",
 })
 
 CALENDAR_READ_ACTIONS = frozenset({

@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Bewerte Kundenqualität und Warnsignale...",
     "up_send_email": "✉️ Bereite deine E-Mail vor...",
     "up_stop_report_server": "📊 Schließe deinen Berichtslink...",
+    "up_upwork_auth_complete": "🔐 Schließe deine Upwork-Anmeldung ab...",
+    "up_upwork_auth_start": "🔗 Bereite deinen Upwork-Anmeldelink vor...",
     "up_voice_manage": "✍️ Lade deinen Schreibstil...",
     "upwork__boost_profile": "✨ Prüfe deine Sichtbarkeit auf Upwork...",
     "upwork__confirm_preview": "✅ Wende deine bestätigte Upwork-Änderung an...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Erinnerungen",
   "btn_resume": "▶️ Fortsetzen",
   "btn_setup_treg": "🔗 Kontaktsuche einrichten",
+  "btn_signin_upwork": "🔗 Bei Upwork anmelden",
   "btn_topup_composio": "💳 App-Guthaben aufladen",
   "btn_topup_openrouter": "💳 KI-Guthaben aufladen",
   "btn_topup_treg": "💳 Kontakt-Guthaben aufladen",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Neuer Chat gestartet!**\n\nAlle deine Schreibproben, Kontakte und Berichte sind sicher. Woran möchtest du heute auf Upwork arbeiten?",
   "snag": "Beim Abschließen dieser Anfrage gab es ein kurzes Problem. Bitte sende deine Nachricht noch einmal.\n\nDeine Schreibproben, Kontakte und Berichte sind sicher.",
   "stop_reply": "Hier pausiert. Schreib mir einfach, sobald du weitermachen möchtest.",
+  "upwork_connect_failed_msg": "Deine Upwork-Anmeldung konnte mit diesem Link nicht abgeschlossen werden. Bitte füge die vollständige Webadresse aus deiner Browserzeile ein oder frag mich nach einem neuen Upwork-Anmeldelink.",
+  "upwork_connected_msg": "✓ Upwork ist jetzt verbunden! Schreib einfach 'Prüfe meine Upwork-Seite', um loszulegen.",
   "welcome_fresh": "👋 **Hi! Ich bin dein Upwork Agent.**\n\nIch helfe dir, mehr Interviews und bessere Kunden auf Upwork zu gewinnen, ohne robotisch zu klingen.\n\nDas können wir zusammen tun:\n• Deine Upwork-Seite, 20 Skills und dein Portfolio verbessern\n• Frische Jobs mit klarem Kunden-Score von 0 bis 100 finden\n• Angebote in deiner echten Stimme entwerfen (und vor dem Senden immer fragen)\n• Deinen interaktiven Live-Bericht mit Diagrammen öffnen\n• Kontakte, Kalender, E-Mails und Meeting-Notizen mit deinen Lieblings-Apps verbinden\n\nTippe unten auf einen Button oder sag mir einfach, womit wir starten sollen!"
 }

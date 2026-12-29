@@ -11,16 +11,10 @@ provides_hooks:
   - post_llm_call
   - transform_llm_output
 provides_commands:
-  - start
   - jobs
   - proposals
-  - profile
   - competitors
-  - voice
   - enrich
   - stats
   - connect
   - reminders
-  - new
-  - stop
-  - help

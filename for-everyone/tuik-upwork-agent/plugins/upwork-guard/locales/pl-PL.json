@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Oceniam jakość klienta i sygnały ostrzegawcze...",
     "up_send_email": "✉️ Przygotowuję wiadomość e-mail...",
     "up_stop_report_server": "📊 Zamykam link do raportu...",
+    "up_upwork_auth_complete": "🔐 Kończę logowanie do Upwork...",
+    "up_upwork_auth_start": "🔗 Przygotowuję Twój link logowania do Upwork...",
     "up_voice_manage": "✍️ Wczytuję Twój styl pisania...",
     "upwork__boost_profile": "✨ Sprawdzam Twoją widoczność na Upwork...",
     "upwork__confirm_preview": "✅ Wprowadzam zatwierdzoną zmianę na Upwork...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Przypomnienia",
   "btn_resume": "▶️ Wznów",
   "btn_setup_treg": "🔗 Skonfiguruj wyszukiwanie kontaktów",
+  "btn_signin_upwork": "🔗 Zaloguj się do Upwork",
   "btn_topup_composio": "💳 Doładuj kredyty aplikacji",
   "btn_topup_openrouter": "💳 Doładuj kredyty AI",
   "btn_topup_treg": "💳 Doładuj kredyty kontaktów",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Rozpoczęto nowy czat!**\n\nWszystkie Twoje próbki stylu, kontakty i raporty są bezpieczne. Nad czym chcesz dziś popracować na Upwork?",
   "snag": "Wystąpił drobny problem przy kończeniu tej prośby. Wyślij wiadomość jeszcze raz.\n\nWszystkie Twoje próbki stylu, kontakty i raporty są bezpieczne.",
   "stop_reply": "Wstrzymane. Napisz do mnie, gdy będziesz gotowy kontynuować.",
+  "upwork_connect_failed_msg": "Nie udało się dokończyć logowania do Upwork z tego linku. Wklej pełny adres z paska przeglądarki albo poproś mnie o nowy link logowania do Upwork.",
+  "upwork_connected_msg": "✓ Upwork jest już połączony! Napisz na przykład 'Sprawdź moją stronę na Upwork', aby zacząć.",
   "welcome_fresh": "👋 **Cześć! Jestem Twoim Upwork Agentem.**\n\nPomagam zdobywać więcej rozmów i lepszych klientów na Upwork bez sztucznego tonu.\n\nOto co możemy zrobić razem:\n• Ulepszyć Twoją stronę na Upwork, 20 umiejętności i portfolio\n• Znaleźć świeże zlecenia z czytelną oceną klienta od 0 do 100\n• Pisać oferty w Twoim naturalnym stylu (zawsze pytając przed wysłaniem)\n• Otworzyć interaktywny raport Upwork na żywo z wykresami\n• Połączyć kontakty, kalendarz, pocztę i notatki ze spotkań z ulubionymi aplikacjami\n\nKliknij przycisk poniżej lub po prostu napisz, od czego chcesz zacząć!"
 }

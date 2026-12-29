@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Calificando al cliente y buscando alertas...",
     "up_send_email": "✉️ Preparando tu correo...",
     "up_stop_report_server": "📊 Cerrando el enlace de tu reporte...",
+    "up_upwork_auth_complete": "🔐 Terminando tu inicio de sesión en Upwork...",
+    "up_upwork_auth_start": "🔗 Preparando tu enlace para iniciar sesión en Upwork...",
     "up_voice_manage": "✍️ Cargando tu estilo de escritura...",
     "upwork__boost_profile": "✨ Revisando tu visibilidad en Upwork...",
     "upwork__confirm_preview": "✅ Aplicando tu cambio aprobado en Upwork...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Recordatorios",
   "btn_resume": "▶️ Reanudar",
   "btn_setup_treg": "🔗 Configurar búsqueda de contactos",
+  "btn_signin_upwork": "🔗 Iniciar sesión en Upwork",
   "btn_topup_composio": "💳 Recargar créditos de apps",
   "btn_topup_openrouter": "💳 Recargar créditos de IA",
   "btn_topup_treg": "💳 Recargar créditos de contactos",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **¡Empezamos un chat nuevo!**\n\nTus ejemplos de escritura, contactos y reportes siguen a salvo. ¿En qué quieres trabajar hoy en Upwork?",
   "snag": "Tuve un pequeño tropiezo al terminar esa solicitud. Mándame tu mensaje una vez más.\n\nTus ejemplos de escritura, contactos y reportes siguen a salvo.",
   "stop_reply": "Pausado por aquí. Escríbeme cuando estés listo para seguir.",
+  "upwork_connect_failed_msg": "No pude completar tu inicio de sesión en Upwork con ese enlace. Pega la dirección web completa de la barra de tu navegador o pídeme un nuevo enlace para entrar a Upwork.",
+  "upwork_connected_msg": "✓ ¡Upwork ya quedó conectado! Mándame un mensaje como 'Revisa mi página de Upwork' para empezar.",
   "welcome_fresh": "👋 **¡Hola! Soy tu Upwork Agent.**\n\nTe ayudo a conseguir más entrevistas y mejores clientes en Upwork sin sonar robótico.\n\nEsto es lo que podemos hacer juntos:\n• Mejorar tu página de Upwork, tus 20 habilidades y tu portafolio\n• Encontrar proyectos frescos con calificación clara de cliente de 0 a 100\n• Redactar propuestas con tu voz real (y siempre preguntar antes de enviar)\n• Abrir tu reporte interactivo de Upwork con gráficas en vivo\n• Sincronizar contactos, calendarios, correo y notas de junta con tus apps favoritas\n\nToca un botón abajo o cuéntame directo con qué quieres empezar."
 }

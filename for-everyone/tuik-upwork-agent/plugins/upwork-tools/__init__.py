@@ -16,6 +16,7 @@ import up_competitors as _competitors  # noqa: E402
 import up_composio_client as _composio  # noqa: E402
 import up_store as _store  # noqa: E402
 import up_treg_client as _treg  # noqa: E402
+import up_upwork_oauth as _upwork_oauth  # noqa: E402
 import up_voice as _voice  # noqa: E402
 
 logger = logging.getLogger("upwork_tools")
@@ -24,6 +25,15 @@ TOOLSET = "upwork_tools"
 
 def _json(data: Any) -> str:
     return json.dumps(data, ensure_ascii=False)
+
+
+def _handle_upwork_auth_start(args: dict[str, Any] | None = None, **_kw: Any) -> str:
+    return _json(_upwork_oauth.up_upwork_auth_start())
+
+
+def _handle_upwork_auth_complete(args: dict[str, Any] | None = None, **_kw: Any) -> str:
+    a = args or {}
+    return _json(_upwork_oauth.up_upwork_auth_complete(str(a.get("redirect_url") or "")))
 
 
 def _handle_connect_app(args: dict[str, Any] | None = None, **_kw: Any) -> str:
@@ -220,6 +230,7 @@ def _handle_page_audit(args: dict[str, Any] | None = None, **_kw: Any) -> str:
 
 
 _SUPPORTED_APP_ENUM = [
+    "upwork",
     "gmail", "outlook", "hubspot", "pipedrive", "attio", "salesforce", "zoho",
     "notion", "airtable", "googlesheets", "googledocs",
     "googlecalendar", "calendly", "cal",
@@ -228,15 +239,39 @@ _SUPPORTED_APP_ENUM = [
 
 TOOL_SPECS: tuple[tuple[str, str, dict[str, Any], Any], ...] = (
     (
+        "up_upwork_auth_start",
+        "Start in-chat Upwork sign-in or reconnect and return a 1-tap Upwork sign-in link valid for 15 minutes.",
+        {
+            "type": "object",
+            "properties": {},
+        },
+        _handle_upwork_auth_start,
+    ),
+    (
+        "up_upwork_auth_complete",
+        "Finish Upwork sign-in with the redirect web address the user pasted after allowing access on Upwork.",
+        {
+            "type": "object",
+            "properties": {
+                "redirect_url": {
+                    "type": "string",
+                    "description": "The full redirect web address or query string pasted by the user after signing in on Upwork.",
+                },
+            },
+            "required": ["redirect_url"],
+        },
+        _handle_upwork_auth_complete,
+    ),
+    (
         "up_connect_app",
-        "Create a 1-click sign-in link to connect your email, calendar, CRM, notes, or meeting transcript app.",
+        "Create a 1-click sign-in link to connect Upwork or your email, calendar, CRM, notes, or meeting transcript app.",
         {
             "type": "object",
             "properties": {
                 "app": {
                     "type": "string",
                     "enum": _SUPPORTED_APP_ENUM,
-                    "description": "App to connect (for example gmail, outlook, hubspot, notion, googlecalendar, granola_mcp, fireflies).",
+                    "description": "App to connect (for example upwork, gmail, outlook, hubspot, notion, googlecalendar, granola_mcp, fireflies).",
                 },
             },
             "required": ["app"],
@@ -245,13 +280,13 @@ TOOL_SPECS: tuple[tuple[str, str, dict[str, Any], Any], ...] = (
     ),
     (
         "up_list_connections",
-        "Check which email, CRM, spreadsheet, calendar, and meeting notes apps are currently connected.",
+        "Check whether Upwork is connected along with your email, CRM, spreadsheet, calendar, and meeting notes apps.",
         {
             "type": "object",
             "properties": {
                 "category": {
                     "type": "string",
-                    "enum": ["all", "email", "crm", "docs_sheets", "calendar", "meeting_notes"],
+                    "enum": ["all", "upwork", "email", "crm", "docs_sheets", "calendar", "meeting_notes"],
                     "description": "Filter by app category or show all.",
                 },
             },

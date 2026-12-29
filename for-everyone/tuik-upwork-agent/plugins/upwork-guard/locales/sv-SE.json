@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Bedömer kundkvalitet och varningssignaler...",
     "up_send_email": "✉️ Förbereder ditt mejl...",
     "up_stop_report_server": "📊 Stänger din rapportlänk...",
+    "up_upwork_auth_complete": "🔐 Slutför din inloggning på Upwork...",
+    "up_upwork_auth_start": "🔗 Förbereder din inloggningslänk för Upwork...",
     "up_voice_manage": "✍️ Laddar din skrivstil...",
     "upwork__boost_profile": "✨ Kollar din synlighet på Upwork...",
     "upwork__confirm_preview": "✅ Tillämpar din godkända Upwork-uppdatering...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Påminnelser",
   "btn_resume": "▶️ Återuppta",
   "btn_setup_treg": "🔗 Ställ in kontaktsökning",
+  "btn_signin_upwork": "🔗 Logga in på Upwork",
   "btn_topup_composio": "💳 Fyll på appkrediter",
   "btn_topup_openrouter": "💳 Fyll på AI-krediter",
   "btn_topup_treg": "💳 Fyll på kontaktkrediter",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Startade en ny chatt!**\n\nAlla dina skrivexempel, kontakter och rapporter är säkra. Vad vill du jobba med på Upwork idag?",
   "snag": "Något hakade upp sig när jag skulle slutföra din förfrågan. Skicka gärna meddelandet en gång till.\n\nAlla dina skrivexempel, kontakter och rapporter är säkra.",
   "stop_reply": "Pausat här. Skriv till mig när du vill fortsätta.",
+  "upwork_connect_failed_msg": "Jag kunde inte slutföra din Upwork-inloggning med den länken. Klistra in hela webbadressen från webbläsarens adressfält eller be mig om en ny inloggningslänk för Upwork.",
+  "upwork_connected_msg": "✓ Upwork är nu kopplat! Skicka ett meddelande som 'Kolla min Upwork-sida' för att komma igång.",
   "welcome_fresh": "👋 **Hej! Jag är din Upwork Agent.**\n\nJag hjälper dig att få fler intervjuer och bättre kunder på Upwork utan att låta robotaktig.\n\nDet här kan vi göra tillsammans:\n• Förbättra din Upwork-sida, dina 20 färdigheter och din portfölj\n• Hitta färska uppdrag med tydliga kundpoäng från 0 till 100\n• Skriva ansökningar i din riktiga röst (och alltid fråga före utskick)\n• Öppna din interaktiva liverapport med diagram\n• Synka kontakter, kalender, mejl och mötesanteckningar med dina favoritappar\n\nTryck på en knapp nedan eller berätta direkt vad du vill börja med!"
 }

@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Vurderer kundekvalitet og advarselstegn...",
     "up_send_email": "✉️ Klargør din e-mail...",
     "up_stop_report_server": "📊 Lukker dit rapportlink...",
+    "up_upwork_auth_complete": "🔐 Afslutter dit Upwork-login...",
+    "up_upwork_auth_start": "🔗 Klargør dit Upwork-loginlink...",
     "up_voice_manage": "✍️ Indlæser din skrivestil...",
     "upwork__boost_profile": "✨ Tjekker din synlighed på Upwork...",
     "upwork__confirm_preview": "✅ Anvender din godkendte Upwork-opdatering...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Påmindelser",
   "btn_resume": "▶️ Genoptag",
   "btn_setup_treg": "🔗 Opsæt kontaktopsøgning",
+  "btn_signin_upwork": "🔗 Log ind på Upwork",
   "btn_topup_composio": "💳 Tank app-kreditter op",
   "btn_topup_openrouter": "💳 Tank AI-kreditter op",
   "btn_topup_treg": "💳 Tank kontaktkreditter op",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Startede en ny chat!**\n\nAlle dine skriveeksempler, kontakter og rapporter er sikre. Hvad vil du arbejde med på Upwork i dag?",
   "snag": "Der opstod et lille problem med at afslutte forespørgslen. Send gerne din besked én gang til.\n\nAlle dine skriveeksempler, kontakter og rapporter er sikre.",
   "stop_reply": "Sat på pause her. Skriv til mig, når du er klar til at fortsætte.",
+  "upwork_connect_failed_msg": "Jeg kunne ikke gennemføre dit Upwork-login med det link. Indsæt hele webadressen fra din browsers adresselinje, eller bed mig om et nyt Upwork-loginlink.",
+  "upwork_connected_msg": "✓ Upwork er nu forbundet! Send en besked som 'Tjek min Upwork-side' for at komme i gang.",
   "welcome_fresh": "👋 **Hej! Jeg er din Upwork Agent.**\n\nJeg hjælper dig med at få flere samtaler og bedre kunder på Upwork uden at lyde robotagtig.\n\nDet kan vi gøre sammen:\n• Opgradere din Upwork-side, dine 20 kompetencer og din portfolio\n• Finde friske opgaver med tydelige kundescorer fra 0 til 100\n• Skrive ansøgninger i din ægte stemme (og altid spørge før afsendelse)\n• Åbne din interaktive live-rapport med grafer\n• Synkronisere kontakter, kalender, e-mail og mødenoter med dine foretrukne apps\n\nTryk på en knap nedenfor eller fortæl bare, hvad du vil starte med!"
 }

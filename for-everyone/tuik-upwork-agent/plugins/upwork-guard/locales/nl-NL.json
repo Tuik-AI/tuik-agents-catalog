@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Klantkwaliteit en waarschuwingssignalen beoordelen...",
     "up_send_email": "✉️ Je e-mail voorbereiden...",
     "up_stop_report_server": "📊 Je rapportlink sluiten...",
+    "up_upwork_auth_complete": "🔐 Je Upwork-aanmelding afronden...",
+    "up_upwork_auth_start": "🔗 Je Upwork-inloglink voorbereiden...",
     "up_voice_manage": "✍️ Je schrijfstijl laden...",
     "upwork__boost_profile": "✨ Je zichtbaarheid op Upwork bekijken...",
     "upwork__confirm_preview": "✅ Je goedgekeurde Upwork-update toepassen...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Herinneringen",
   "btn_resume": "▶️ Hervatten",
   "btn_setup_treg": "🔗 Contacten opzoeken instellen",
+  "btn_signin_upwork": "🔗 Inloggen bij Upwork",
   "btn_topup_composio": "💳 App-tegoed opwaarderen",
   "btn_topup_openrouter": "💳 AI-tegoed opwaarderen",
   "btn_topup_treg": "💳 Contact-tegoed opwaarderen",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Nieuwe chat gestart!**\n\nAl je tekstvoorbeelden, contacten en rapporten zijn veilig. Waar wil je vandaag aan werken op Upwork?",
   "snag": "Er ging even iets mis bij het afronden van je verzoek. Stuur je bericht nog een keer.\n\nAl je tekstvoorbeelden, contacten en rapporten zijn veilig.",
   "stop_reply": "Hier gepauzeerd. Stuur me een bericht zodra je verder wilt gaan.",
+  "upwork_connect_failed_msg": "Het lukte niet om je Upwork-aanmelding met die link af te ronden. Plak het volledige webadres uit je browserbalk of vraag me om een nieuwe Upwork-inloglink.",
+  "upwork_connected_msg": "✓ Upwork is nu gekoppeld! Stuur een bericht zoals 'Controleer mijn Upwork-pagina' om te starten.",
   "welcome_fresh": "👋 **Hoi! Ik ben je Upwork Agent.**\n\nIk help je meer gesprekken en betere klanten op Upwork te krijgen, zonder robotisch te klinken.\n\nDit kunnen we samen doen:\n• Je Upwork-pagina, 20 vaardigheden en portfolio verbeteren\n• Verse opdrachten vinden met duidelijke klantscores van 0 tot 100\n• Voorstellen schrijven in jouw echte stem (en altijd vragen voor verzending)\n• Je live interactieve Upwork-rapport met grafieken openen\n• Contacten, agenda's, e-mail en vergadernotities koppelen aan je favoriete apps\n\nTik op een knop hieronder of vertel gewoon waar je als eerste aan wilt werken!"
 }

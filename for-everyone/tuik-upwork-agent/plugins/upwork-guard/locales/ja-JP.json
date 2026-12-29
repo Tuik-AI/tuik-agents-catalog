@@ -27,6 +27,8 @@
     "up_score_job": "🔍 クライアントの質と注意点を評価しています...",
     "up_send_email": "✉️ メールを準備しています...",
     "up_stop_report_server": "📊 レポートリンクを閉じています...",
+    "up_upwork_auth_complete": "🔐 Upwork のサインインを完了しています...",
+    "up_upwork_auth_start": "🔗 Upwork のサインインリンクを準備しています...",
     "up_voice_manage": "✍️ あなたの文章スタイルを読み込んでいます...",
     "upwork__boost_profile": "✨ Upworkでの露出状況を確認しています...",
     "upwork__confirm_preview": "✅ 承認されたUpworkの更新を反映しています...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 リマインダー",
   "btn_resume": "▶️ 再開",
   "btn_setup_treg": "🔗 連絡先検索を設定",
+  "btn_signin_upwork": "🔗 Upwork にサインイン",
   "btn_topup_composio": "💳 アプリ残高を追加",
   "btn_topup_openrouter": "💳 AIクレジットを追加",
   "btn_topup_treg": "💳 連絡先検索クレジットを追加",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **新しいチャットを開始しました！**\n\n文章サンプル、連絡先、レポートはすべて安全です。今日はUpworkで何を進めましょうか？",
   "snag": "リクエストの完了時に小さなエラーが起きました。もう一度メッセージを送ってください。\n\n文章サンプル、連絡先、レポートはすべて安全です。",
   "stop_reply": "ここで一時停止しました。再開したいときにいつでもメッセージを送ってください。",
+  "upwork_connect_failed_msg": "そのリンクでは Upwork のサインインを完了できませんでした。ブラウザのアドレスバーにある完全なURLを貼り付けるか、新しい Upwork サインインリンクを依頼してください。",
+  "upwork_connected_msg": "✓ Upwork の接続が完了しました！「自分の Upwork ページを確認して」などと送って始めましょう。",
   "welcome_fresh": "👋 **こんにちは！Upwork Agentです。**\n\n機械的な文章にならずに、Upworkでより多くの面談と良いクライアントを獲得するお手伝いをします。\n\n一緒にできること：\n• Upworkページ、20スキル、ポートフォリオの改善\n• 0〜100のクライアント評価付きで最新案件を発掘\n• あなたの自然な文体で応募文を作成（送信前に必ず確認）\n• グラフ付きのライブUpworkレポートを開く\n• 連絡先・カレンダー・メール・議事録を普段のアプリと連携\n\n下のボタンをタップするか、最初に取り組みたいことをそのまま教えてください！"
 }

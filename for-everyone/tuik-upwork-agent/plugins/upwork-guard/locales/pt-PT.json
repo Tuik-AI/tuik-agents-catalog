@@ -27,6 +27,8 @@
     "up_score_job": "🔍 A avaliar a qualidade do cliente e sinais de alerta...",
     "up_send_email": "✉️ A preparar o teu email...",
     "up_stop_report_server": "📊 A fechar o link do teu relatório...",
+    "up_upwork_auth_complete": "🔐 A concluir o teu início de sessão na Upwork...",
+    "up_upwork_auth_start": "🔗 A preparar o teu link de início de sessão na Upwork...",
     "up_voice_manage": "✍️ A carregar o teu estilo de escrita...",
     "upwork__boost_profile": "✨ A verificar a tua visibilidade na Upwork...",
     "upwork__confirm_preview": "✅ A aplicar a atualização aprovada na Upwork...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Lembretes",
   "btn_resume": "▶️ Retomar",
   "btn_setup_treg": "🔗 Configurar pesquisa de contactos",
+  "btn_signin_upwork": "🔗 Iniciar sessão na Upwork",
   "btn_topup_composio": "💳 Carregar créditos de apps",
   "btn_topup_openrouter": "💳 Carregar créditos de IA",
   "btn_topup_treg": "💳 Carregar créditos de contactos",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Novo chat iniciado!**\n\nTodos os teus exemplos de escrita, contactos e relatórios estão seguros. No que queres trabalhar hoje na Upwork?",
   "snag": "Encontrei um pequeno percalço ao concluir esse pedido. Envia a tua mensagem mais uma vez.\n\nOs teus exemplos de escrita, contactos e relatórios estão seguros.",
   "stop_reply": "Pausado por aqui. Escreve-me quando estiveres pronto para continuar.",
+  "upwork_connect_failed_msg": "Não foi possível concluir o início de sessão na Upwork com esse link. Cola o endereço completo da barra do navegador ou pede-me um novo link de acesso à Upwork.",
+  "upwork_connected_msg": "✓ A Upwork já está ligada! Envia uma mensagem como 'Analisa a minha página da Upwork' para começar.",
   "welcome_fresh": "👋 **Olá! Sou o teu Upwork Agent.**\n\nAjudo-te a conseguir mais entrevistas e melhores clientes na Upwork sem parecer um robô.\n\nEis o que podemos fazer juntos:\n• Melhorar a tua página da Upwork, as 20 competências e o portefólio\n• Encontrar projetos recentes com pontuação clara de cliente de 0 a 100\n• Redigir propostas na tua voz real (perguntando sempre antes de enviar)\n• Abrir o teu relatório interativo da Upwork com gráficos ao vivo\n• Sincronizar contactos, calendários, email e notas de reunião com as tuas apps favoritas\n\nCarrega num botão abaixo ou diz-me simplesmente por onde queres começar!"
 }

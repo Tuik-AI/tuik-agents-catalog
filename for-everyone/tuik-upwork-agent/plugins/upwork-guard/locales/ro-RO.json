@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Evaluez calitatea clientului și semnalele de alarmă...",
     "up_send_email": "✉️ Pregătesc e-mailul tău...",
     "up_stop_report_server": "📊 Închid linkul raportului...",
+    "up_upwork_auth_complete": "🔐 Finalizez conectarea ta la Upwork...",
+    "up_upwork_auth_start": "🔗 Pregătesc linkul tău de conectare la Upwork...",
     "up_voice_manage": "✍️ Încarc stilul tău de scriere...",
     "upwork__boost_profile": "✨ Verific vizibilitatea ta pe Upwork...",
     "upwork__confirm_preview": "✅ Aplic actualizarea aprobată pe Upwork...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Mementouri",
   "btn_resume": "▶️ Reia",
   "btn_setup_treg": "🔗 Configurează căutarea de contacte",
+  "btn_signin_upwork": "🔗 Conectează-te la Upwork",
   "btn_topup_composio": "💳 Reîncarcă credite aplicații",
   "btn_topup_openrouter": "💳 Reîncarcă credite AI",
   "btn_topup_treg": "💳 Reîncarcă credite contacte",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Am început un chat nou!**\n\nToate exemplele tale de scriere, contactele și rapoartele sunt în siguranță. La ce vrei să lucrăm azi pe Upwork?",
   "snag": "Am întâmpinat o mică problemă la finalizarea cererii. Te rog trimite mesajul încă o dată.\n\nToate exemplele tale de scriere, contactele și rapoartele sunt în siguranță.",
   "stop_reply": "Pus pe pauză aici. Scrie-mi când ești gata să continuăm.",
+  "upwork_connect_failed_msg": "Nu am putut finaliza conectarea la Upwork cu acel link. Te rog să lipești adresa web completă din bara browserului sau să îmi ceri un nou link de conectare la Upwork.",
+  "upwork_connected_msg": "✓ Upwork este acum conectat! Trimite un mesaj precum 'Verifică pagina mea de Upwork' ca să începem.",
   "welcome_fresh": "👋 **Salut! Sunt Upwork Agentul tău.**\n\nTe ajut să obții mai multe interviuri și clienți mai buni pe Upwork, fără să suni robotic.\n\nIată ce putem face împreună:\n• Îmbunătățim pagina ta de Upwork, cele 20 de abilități și portofoliul\n• Găsim proiecte proaspete cu scoruri clare ale clienților de la 0 la 100\n• Scriem propuneri în vocea ta reală (și întrebăm mereu înainte de trimitere)\n• Deschidem raportul tău interactiv Upwork cu grafice live\n• Sincronizăm contacte, calendare, e-mail și notițe de întâlnire cu aplicațiile tale preferate\n\nApasă un buton de mai jos sau spune-mi direct cu ce vrei să începem!"
 }

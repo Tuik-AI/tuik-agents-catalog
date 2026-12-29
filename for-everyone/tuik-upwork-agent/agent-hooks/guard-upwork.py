@@ -43,9 +43,11 @@ MAX_TOOL_CALL_DEPTH = 3
 DUPLICATE_WINDOW_SEC = 10 * 60
 DEFAULT_SCOPE = "default"
 
-# ── Custom Upwork Tools (16) ─────────────────────────────────────────────────────────────────
+# ── Custom Upwork Tools (18) ─────────────────────────────────────────────────────────────────
 
 UPWORK_CUSTOM_TOOLS = frozenset({
+    "up_upwork_auth_start",
+    "up_upwork_auth_complete",
     "up_generate_report",
     "up_stop_report_server",
     "up_connect_app",
@@ -67,6 +69,8 @@ UPWORK_CUSTOM_TOOLS = frozenset({
 REPORT_TOOLS_NO_HITL = frozenset({
     "up_generate_report",
     "up_stop_report_server",
+    "up_upwork_auth_start",
+    "up_upwork_auth_complete",
 })
 
 # ── Upwork MCP Tools (canonicalized to upwork__* / mcp__upwork__*_resource*) ────────────────
@@ -298,6 +302,7 @@ _SELF_DISCLOSURE_OUT_RE = re.compile(
 _WHITELISTED_URL_RE = re.compile(
     r"https://(?:[a-z0-9-]+\.trycloudflare\.com/r/[A-Za-z0-9_-]+|"
     r"connect\.composio\.dev/[^\s<>)\]]+|"
+    r"www\.upwork\.com/ab/account-security/oauth2/authorize[^\s<>)\]]*|"
     r"openrouter\.ai/settings/credits|treg\.to/dashboard/billing|go\.treg\.to/marco|app\.composio\.dev/settings/billing)",
     re.IGNORECASE,
 )

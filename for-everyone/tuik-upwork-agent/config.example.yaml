@@ -3,7 +3,6 @@ name: tuik-upwork-agent
 model:
   default: meta/muse-ember-1.1
   provider: openrouter-everything
-  context_length: 1048576
 providers:
   openrouter:
     api_key: ${OPENROUTER_API_KEY}

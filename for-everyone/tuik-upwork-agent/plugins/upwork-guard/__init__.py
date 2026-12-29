@@ -105,7 +105,7 @@ ACTION_PROMPTS: dict[str, str] = {
         "and open my live interactive report."
     ),
     "up:connect": (
-        "Check which apps are connected (CRM, Calendar, Email, and Meeting Notes) "
+        "Check whether Upwork and my other apps are connected (Upwork, CRM, Calendar, Email, and Meeting Notes) "
         "and show quick 1-click connect links for anything I want to link."
     ),
     "up:rem_jobs": (
@@ -135,6 +135,54 @@ _TELEGRAM_COMMANDS: tuple[tuple[str, str], ...] = (
     ("stop", "Pause the current reply"),
     ("help", "See everything Upwork Agent can help with"),
 )
+
+# Only register non-builtin commands via ctx.register_command(); built-in slash commands
+# (/start, /profile, /voice, /new, /stop, /help) are intercepted in pre_gateway_dispatch
+# before Hermes built-in handlers run, avoiding startup conflict warnings.
+_REGISTER_PLUGIN_COMMANDS: frozenset[str] = frozenset({
+    "jobs",
+    "proposals",
+    "competitors",
+    "enrich",
+    "stats",
+    "connect",
+    "reminders",
+})
+
+_UPWORK_OAUTH_CACHE: dict[str, Any] = {}
+
+
+def _load_upwork_oauth() -> Any:
+    """Lazily load sibling upwork-tools/up_upwork_oauth.py for in-Telegram callback interception."""
+    tools_dir = (PROFILE_DIR / "plugins" / "upwork-tools").resolve()
+    oauth_path = tools_dir / "up_upwork_oauth.py"
+    if not oauth_path.is_file():
+        return None
+    cache_key = str(oauth_path)
+    cached = _UPWORK_OAUTH_CACHE.get(cache_key)
+    if cached is not None:
+        return cached
+    tools_dir_str = str(tools_dir)
+    if tools_dir_str not in sys.path:
+        sys.path.insert(0, tools_dir_str)
+    tag = hashlib.sha256(cache_key.encode("utf-8")).hexdigest()[:12]
+    mod_name = f"upwork_tools_{tag}_up_upwork_oauth"
+    existing = sys.modules.get(mod_name)
+    if existing is not None:
+        _UPWORK_OAUTH_CACHE[cache_key] = existing
+        return existing
+    spec = importlib.util.spec_from_file_location(mod_name, oauth_path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    try:
+        spec.loader.exec_module(mod)
+    except Exception:
+        sys.modules.pop(mod_name, None)
+        return None
+    _UPWORK_OAUTH_CACHE[cache_key] = mod
+    return mod
 
 
 # ── Profile, auth, and session helpers ───────────────────────────────────────────────────────
@@ -568,10 +616,14 @@ def _event_text(event: Any) -> str:
 
 def _command_name(event: Any) -> str:
     txt = _event_text(event)
-    if not txt.startswith("/"):
-        return ""
-    head = txt.split(None, 1)[0][1:]
-    return head.split("@", 1)[0].strip().lower()
+    if txt.startswith("/") and len(txt) > 1:
+        head = txt.split(None, 1)[0][1:]
+        return head.split("@", 1)[0].strip().lower()
+    get_cmd = getattr(event, "get_command", None)
+    if callable(get_cmd):
+        with contextlib.suppress(Exception):
+            return str(get_cmd() or "").strip().lstrip("/").split("@", 1)[0].strip().lower()
+    return ""
 
 
 def _command_arg(event: Any) -> str:
@@ -591,21 +643,24 @@ def _lang_for(source: Any, event: Any = None) -> str:
 async def _cmd_start(gateway: Any, event: Any, source: Any, *, adapter: Any, metadata: Any = None) -> dict[str, Any]:
     lang = _lang_for(source, event)
     text, rows = _ui.format_welcome_card(lang=lang)
-    await _send_instant_card(adapter, chat_id_for(source), text, rows, metadata=metadata)
+    if adapter is not None:
+        await _send_instant_card(adapter, chat_id_for(source), text, rows, metadata=metadata)
     return {"action": "skip", "reason": "handled_by_upwork_command"}
 
 
 async def _cmd_help(gateway: Any, event: Any, source: Any, *, adapter: Any, metadata: Any = None) -> dict[str, Any]:
     lang = _lang_for(source, event)
     text, rows = _ui.format_help_card(lang=lang)
-    await _send_instant_card(adapter, chat_id_for(source), text, rows, metadata=metadata)
+    if adapter is not None:
+        await _send_instant_card(adapter, chat_id_for(source), text, rows, metadata=metadata)
     return {"action": "skip", "reason": "handled_by_upwork_command"}
 
 
 async def _cmd_reminders(gateway: Any, event: Any, source: Any, *, adapter: Any, metadata: Any = None) -> dict[str, Any]:
     lang = _lang_for(source, event)
     text, rows = _ui.format_reminders_card(lang=lang)
-    await _send_instant_card(adapter, chat_id_for(source), text, rows, metadata=metadata)
+    if adapter is not None:
+        await _send_instant_card(adapter, chat_id_for(source), text, rows, metadata=metadata)
     return {"action": "skip", "reason": "handled_by_upwork_command"}
 
 
@@ -631,7 +686,8 @@ async def _cmd_new(gateway: Any, event: Any, source: Any, *, adapter: Any, metad
             lines.append(_i18n.t("new_topic", lang=lang, title=title))
         lines.extend(["", _i18n.t("new_success_body", lang=lang)])
         text = "\n".join(lines)
-    await _send_instant_card(adapter, chat_id_for(source), text, [], metadata=metadata)
+    if adapter is not None:
+        await _send_instant_card(adapter, chat_id_for(source), text, [], metadata=metadata)
     return {"action": "skip", "reason": "handled_by_upwork_command"}
 
 
@@ -644,7 +700,8 @@ async def _cmd_stop(gateway: Any, event: Any, source: Any, *, adapter: Any, meta
                 await res
     _status.suppress_slow_status(source)
     lang = _lang_for(source, event)
-    await _send_instant_card(adapter, chat_id_for(source), _i18n.t("stop_reply", lang=lang), [], metadata=metadata)
+    if adapter is not None:
+        await _send_instant_card(adapter, chat_id_for(source), _i18n.t("stop_reply", lang=lang), [], metadata=metadata)
     return {"action": "skip", "reason": "handled_by_upwork_command"}
 
 
@@ -1154,6 +1211,25 @@ async def on_pre_gateway_dispatch(
     if _leak.is_stt_transcript_echo(text):
         return None
 
+    # Intercept pasted Upwork OAuth callback URLs BEFORE the LLM ever sees the auth code
+    if not text.startswith("/") and (
+        "code=" in text
+        or ("error=" in text and "127.0.0.1" in text and "/callback" in text)
+    ):
+        oauth_mod = _load_upwork_oauth()
+        if oauth_mod is not None and oauth_mod.has_active_pending_oauth(profile_dir=PROFILE_DIR):
+            _status.suppress_slow_status(source)
+            lang = _lang_for(source, event)
+            res = await asyncio.to_thread(oauth_mod.up_upwork_auth_complete, text, profile_dir=PROFILE_DIR)
+            if isinstance(res, dict) and res.get("ok"):
+                reply = _i18n.t("upwork_connected_msg", lang=lang)
+            else:
+                err_msg = str((res or {}).get("message") or "").strip()
+                reply = err_msg or _i18n.t("upwork_connect_failed_msg", lang=lang)
+            if adapter is not None:
+                await _send_instant_card(adapter, chat_id, reply, [], metadata=metadata)
+            return {"action": "skip", "reason": "handled_by_upwork_oauth_callback"}
+
     if not text.startswith("/"):
         skey_gate = scope_key_for(source)
         busy_now, busy_phase, busy_elapsed = _status.get_active_busy_status(chat_id, gateway=gateway, source=source)
@@ -1195,7 +1271,7 @@ async def on_pre_gateway_dispatch(
         return None
 
     handler = COMMAND_HANDLERS.get(cmd)
-    if handler is None or adapter is None:
+    if handler is None:
         return None
 
     _begin_turn_tracking(source, gateway=gateway)
@@ -1267,7 +1343,7 @@ def on_tool_start(
     tname = tool_name or function_name
     if tname:
         TURN_TOOLS.setdefault(chat_id, []).append(_gate.canonical_tool_name(tname))
-        label = _i18n.tool_phase_label(tname, _status.CHAT_LANG_HINT.get(chat_id, ""))
+        label = _status.tool_label_for(tname, chat_id)
         if label:
             _status.update_status_label(chat_id, label)
         else:
@@ -1321,7 +1397,7 @@ def on_post_llm_call(
             for tc in last_msg.get("tool_calls") or []:
                 fn_obj = tc.get("function") if isinstance(tc, dict) else None
                 if isinstance(fn_obj, dict) and fn_obj.get("name"):
-                    lbl = _i18n.tool_phase_label(str(fn_obj["name"]), _status.CHAT_LANG_HINT.get(chat_id, ""))
+                    lbl = _status.tool_label_for(str(fn_obj["name"]), chat_id)
                     if lbl:
                         _status.update_status_label(chat_id, lbl)
             return
@@ -1378,7 +1454,7 @@ def register(ctx: Any) -> None:
     reg_cmd = getattr(ctx, "register_command", None)
     if callable(reg_cmd):
         for cmd_name, desc in _TELEGRAM_COMMANDS:
-            if cmd_name in {"credits", "keys"}:
+            if cmd_name not in _REGISTER_PLUGIN_COMMANDS:
                 continue
             with contextlib.suppress(Exception):
                 reg_cmd(cmd_name, _reg_cmd_stub(desc), description=desc)

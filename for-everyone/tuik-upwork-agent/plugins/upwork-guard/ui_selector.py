@@ -58,6 +58,10 @@ _STANDALONE_PREFIX_RE = re.compile(
 
 _REPORT_URL_RE = re.compile(r"^https://[a-z0-9-]+\.trycloudflare\.com/r/[A-Za-z0-9_-]+", re.IGNORECASE)
 _COMPOSIO_CONNECT_RE = re.compile(r"^https://connect\.composio\.dev/", re.IGNORECASE)
+_UPWORK_OAUTH_RE = re.compile(
+    r"^https://www\.upwork\.com/ab/account-security/oauth2/authorize(?:\?|$)",
+    re.IGNORECASE,
+)
 
 _KNOWN_APP_NAMES: tuple[tuple[str, str], ...] = (
     ("googlecalendar", "Google Calendar"),
@@ -180,6 +184,9 @@ def _button_label_for_url(url: str, raw_label: str = "", line_ctx: str = "", lan
 
     if _REPORT_URL_RE.match(url):
         return _t("btn_open_report", lang)
+
+    if _UPWORK_OAUTH_RE.match(url):
+        return _t("btn_signin_upwork", lang)
 
     if _COMPOSIO_CONNECT_RE.match(url):
         app = _detect_app_name(raw_label, line_ctx)
@@ -538,6 +545,18 @@ def select_buttons_for_reply(
 
     text = (reply_text or "").strip()
     if not text or len(text) < 20:
+        return cap_rows(extracted_urls, MAX_INLINE_BUTTONS), None
+
+    # Sign-in / connect URL cards never need HITL Approve/Cancel buttons when no write gate fired.
+    has_signin_url = any(
+        isinstance(btn, dict)
+        and isinstance(btn.get("url"), str)
+        and (_UPWORK_OAUTH_RE.match(btn["url"]) or _COMPOSIO_CONNECT_RE.match(btn["url"]))
+        for row in extracted_urls
+        if isinstance(row, list)
+        for btn in row
+    )
+    if has_signin_url and not gate_blocked:
         return cap_rows(extracted_urls, MAX_INLINE_BUTTONS), None
 
     # If a live report, connect-app, or credit top-up URL button is already attached and no write gate fired,

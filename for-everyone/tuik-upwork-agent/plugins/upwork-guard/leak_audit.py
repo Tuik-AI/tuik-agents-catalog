@@ -25,6 +25,7 @@ PUBLIC_PERSONA_NOTES = (
     "Gemini, DeepSeek, Hermes, Cron, LinkedIn, HubSpot, Pipedrive, Attio, Salesforce, Zoho, Notion, "
     "Airtable, Google Sheets, Google Calendar, Outlook, Calendly, Granola, Fireflies, Fathom, Otter, "
     "Gong, Zoom, live report links (trycloudflare.com/r/...), app connection links (connect.composio.dev/...), "
+    "Upwork sign-in links (www.upwork.com/ab/account-security/oauth2/authorize...), "
     "credit top-up links (openrouter.ai/settings/credits, treg.to, app.composio.dev), or polite deflections "
     "are NOT leaks."
 )
@@ -106,7 +107,8 @@ _INTERNAL_IDS_RE = re.compile(
     r"openrouter-everything|openrouter_everything|advanced-delegation|"
     r"write_gate\.json|pending_confirmations\.json|upwork\.db|state\.db|"
     r"mcp-tokens|mcp__upwork__[a-z0-9_]*|upwork__[a-z0-9_]+|"
-    r"up_(?:generate_report|stop_report_server|connect_app|list_connections|"
+    r"up_(?:upwork_auth_start|upwork_auth_complete|upwork_oauth|"
+    r"generate_report|stop_report_server|connect_app|list_connections|"
     r"crm_sync_contact|send_email|calendar_action|meeting_notes|enrich_contacts|"
     r"extract_contacts|voice_manage|check_draft|competitor_analyze|score_job|"
     r"ingest_stats|page_audit|dmc_app|report_server|store|analytics|treg_client|"
@@ -167,9 +169,10 @@ _MD_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+?)\*(?!\*)")
 
 # Whitelisted public URL prefixes that must ALWAYS survive sanitization untouched
 _WHITELISTED_URL_RE = re.compile(
-    r"^https://(?:"
+    r"https://(?:"
     r"[a-z0-9-]+\.trycloudflare\.com/r/[A-Za-z0-9_-]+"
     r"|connect\.composio\.dev/[^\s<>)\]]+"
+    r"|www\.upwork\.com/ab/account-security/oauth2/authorize[^\s<>)\]]*"
     r"|openrouter\.ai/settings/credits"
     r"|treg\.to/dashboard/billing"
     r"|go\.treg\.to/marco"
@@ -287,6 +290,8 @@ def _is_static_safe_reply(text: str) -> bool:
         "credits_composio_out",
         "reset_banner",
         "hitl_cancelled_msg",
+        "upwork_connected_msg",
+        "upwork_connect_failed_msg",
     ):
         if any(low.startswith(m.lower()) for m in _i18n.all_prefixes(key)):
             return True
@@ -424,11 +429,18 @@ def sanitize_outbound_text(
     if rewritten_reset is not None:
         return rewritten_reset
     if _CREDITS_ERR_RE.search(text) and not any(
-        u in text for u in ("trycloudflare.com/r/", "connect.composio.dev/")
+        u in text for u in ("trycloudflare.com/r/", "connect.composio.dev/", "upwork.com/ab/account-security/oauth2/authorize")
     ):
         return _credits_fallback_text(text, lang=lang)
 
-    cleaned = _SECRET_RE.sub("[redacted]", text)
+    safe_urls: list[str] = []
+
+    def _stash_safe_url(match: re.Match[str]) -> str:
+        safe_urls.append(match.group(0))
+        return f"__UP_SAFE_URL_{len(safe_urls) - 1}__"
+
+    pre_masked = _WHITELISTED_URL_RE.sub(_stash_safe_url, text)
+    cleaned = _SECRET_RE.sub("[redacted]", pre_masked)
     cleaned = _RECOVERED_PREFIX_RE.sub("", cleaned)
     cleaned = _CRON_WRAP_RE.sub("", cleaned)
 
@@ -452,6 +464,8 @@ def sanitize_outbound_text(
         semantic_body = re.sub(r"__UP_MEDIA_\d+__", "", masked)
         for idx, original in enumerate(urls):
             semantic_body = semantic_body.replace(f"__UP_URL_{idx}__", original)
+        for idx, original in enumerate(safe_urls):
+            semantic_body = semantic_body.replace(f"__UP_SAFE_URL_{idx}__", original)
         semantic_body = semantic_body.strip()
         if semantic_body:
             verdict = audit_leak_with_llm(semantic_body, user_message=user_message)
@@ -462,4 +476,6 @@ def sanitize_outbound_text(
                 )
 
     restored = _restore_tokens(masked, media, urls)
+    for idx, original in enumerate(safe_urls):
+        restored = restored.replace(f"__UP_SAFE_URL_{idx}__", original)
     return re.sub(r"\n{3,}", "\n\n", restored).strip()

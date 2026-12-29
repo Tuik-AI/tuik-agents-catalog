@@ -17,6 +17,7 @@ from up_http_utils import (
     sanitize_untrusted_text,
 )
 from up_store import list_contacts, mark_contact_crm_synced, upsert_contact
+import up_upwork_oauth as _upwork_oauth
 
 COMPOSIO_BASE_URL = "https://backend.composio.dev/api/v3"
 COMPOSIO_CONNECT_URL = "https://connect.composio.dev/mcp"
@@ -51,6 +52,9 @@ ALLOWED_APPS: dict[str, dict[str, str]] = {
 }
 
 _APP_ALIASES: dict[str, str] = {
+    "upwork_account": "upwork",
+    "upwork_mcp": "upwork",
+    "my_upwork": "upwork",
     "google_mail": "gmail",
     "google mail": "gmail",
     "microsoft_outlook": "outlook",
@@ -327,12 +331,24 @@ def _list_connected_accounts() -> dict[str, dict[str, Any]]:
 
 
 def list_connections(*, category: str = "all") -> dict[str, Any]:
-    """List connection status across all supported Email, CRM, Docs/Sheets, Calendar, and Meeting apps."""
+    """List Upwork status plus all supported Email, CRM, Docs/Sheets, Calendar, and Meeting apps."""
     cat_filter = (category or "all").strip().lower()
+    upwork_status = _upwork_oauth.upwork_connection_status()
     configured = bool(get_env_var("COMPOSIO_API_KEY"))
     accounts = _list_connected_accounts() if configured else {}
     apps: list[dict[str, Any]] = []
+    if cat_filter in ("", "all", "upwork"):
+        apps.append({
+            "app": "upwork",
+            "label": "Upwork",
+            "category": "upwork",
+            "connected": bool(upwork_status.get("connected")),
+            "state": str(upwork_status.get("state") or "needs_signin"),
+            "status": str(upwork_status.get("status") or "Not connected"),
+        })
     for slug, meta in ALLOWED_APPS.items():
+        if cat_filter == "upwork":
+            continue
         if cat_filter not in ("", "all"):
             if cat_filter == "email" and slug not in _EMAIL_APPS:
                 continue
@@ -355,6 +371,7 @@ def list_connections(*, category: str = "all") -> dict[str, Any]:
     connected_count = sum(1 for a in apps if a["connected"])
     return {
         "ok": True,
+        "upwork": upwork_status,
         "configured": configured,
         "connected_count": connected_count,
         "total_supported": len(apps),
@@ -364,10 +381,12 @@ def list_connections(*, category: str = "all") -> dict[str, Any]:
 
 
 def connect_app(app: str) -> dict[str, Any]:
-    """Generate a 1-click sign-in link for any supported app."""
+    """Generate a 1-click sign-in link for Upwork or any supported app."""
     slug = normalize_app_slug(app)
+    if slug == "upwork":
+        return _upwork_oauth.up_upwork_auth_start()
     if slug not in ALLOWED_APPS:
-        names = ", ".join(v["label"] for v in ALLOWED_APPS.values())
+        names = ", ".join(["Upwork", *(v["label"] for v in ALLOWED_APPS.values())])
         return {"ok": False, "error": f"'{app}' is not supported. Supported apps: {names}."}
     label = ALLOWED_APPS[slug]["label"]
     api_key = get_env_var("COMPOSIO_API_KEY")

@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Vurderer kundekvalitet og varselsignaler...",
     "up_send_email": "✉️ Klargjør e-posten din...",
     "up_stop_report_server": "📊 Lukker rapportlenken din...",
+    "up_upwork_auth_complete": "🔐 Fullfører innloggingen din på Upwork...",
+    "up_upwork_auth_start": "🔗 Klargjør innloggingslenken din for Upwork...",
     "up_voice_manage": "✍️ Laster skrivestilen din...",
     "upwork__boost_profile": "✨ Sjekker synligheten din på Upwork...",
     "upwork__confirm_preview": "✅ Bruker din godkjente Upwork-oppdatering...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Påminnelser",
   "btn_resume": "▶️ Gjenoppta",
   "btn_setup_treg": "🔗 Sett opp kontaktsøk",
+  "btn_signin_upwork": "🔗 Logg inn på Upwork",
   "btn_topup_composio": "💳 Fyll på app-kreditt",
   "btn_topup_openrouter": "💳 Fyll på KI-kreditt",
   "btn_topup_treg": "💳 Fyll på kontaktkreditt",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Startet en ny chat!**\n\nAlle teksteksempler, kontakter og rapporter er trygge. Hva vil du jobbe med på Upwork i dag?",
   "snag": "Det oppsto et lite problem da jeg skulle fullføre forespørselen. Send gjerne meldingen din en gang til.\n\nAlle teksteksempler, kontakter og rapporter er trygge.",
   "stop_reply": "Satt på pause her. Send en melding når du er klar til å fortsette.",
+  "upwork_connect_failed_msg": "Jeg klarte ikke å fullføre Upwork-innloggingen med den lenken. Lim inn hele nettadressen fra adressefeltet i nettleseren, eller be meg om en ny Upwork-innloggingslenke.",
+  "upwork_connected_msg": "✓ Upwork er nå koblet til! Send en melding som 'Sjekk Upwork-siden min' for å komme i gang.",
   "welcome_fresh": "👋 **Hei! Jeg er din Upwork Agent.**\n\nJeg hjelper deg med å få flere intervjuer og bedre kunder på Upwork uten å høres robotaktig ut.\n\nDette kan vi gjøre sammen:\n• Oppgradere Upwork-siden din, de 20 ferdighetene og porteføljen\n• Finne ferske oppdrag med tydelige kundescorer fra 0 til 100\n• Skrive søknader i din ekte stemme (og alltid spørre før noe sendes)\n• Åpne din interaktive live-rapport med grafer\n• Synkronisere kontakter, kalender, e-post og møtenotater med favorittappene dine\n\nTrykk på en knapp under eller fortell meg bare hva du vil starte med!"
 }

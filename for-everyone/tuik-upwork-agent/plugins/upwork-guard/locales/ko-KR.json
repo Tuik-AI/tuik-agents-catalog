@@ -27,6 +27,8 @@
     "up_score_job": "🔍 클라이언트 점수와 주의 신호를 분석하고 있어요...",
     "up_send_email": "✉️ 이메일을 준비하고 있어요...",
     "up_stop_report_server": "📊 리포트 링크를 닫고 있어요...",
+    "up_upwork_auth_complete": "🔐 Upwork 로그인을 마무리하고 있어요...",
+    "up_upwork_auth_start": "🔗 Upwork 로그인 링크를 준비하고 있어요...",
     "up_voice_manage": "✍️ 글쓰기 스타일을 불러오고 있어요...",
     "upwork__boost_profile": "✨ Upwork 노출 상태를 확인하고 있어요...",
     "upwork__confirm_preview": "✅ 승인된 Upwork 변경사항을 적용하고 있어요...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 알림",
   "btn_resume": "▶️ 다시 시작",
   "btn_setup_treg": "🔗 연락처 검색 설정",
+  "btn_signin_upwork": "🔗 Upwork 로그인",
   "btn_topup_composio": "💳 앱 크레딧 충전",
   "btn_topup_openrouter": "💳 AI 크레딧 충전",
   "btn_topup_treg": "💳 연락처 크레딧 충전",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **새 대화를 시작했어요!**\n\n글쓰기 예시, 연락처, 리포트는 모두 안전해요. 오늘 Upwork에서 무엇을 해볼까요?",
   "snag": "요청을 마무리하다가 잠깐 문제가 생겼어요. 메시지를 한 번만 다시 보내 주세요.\n\n글쓰기 예시, 연락처, 리포트는 모두 안전해요.",
   "stop_reply": "여기서 잠시 멈췄어요. 계속할 준비가 되면 언제든 메시지를 보내 주세요.",
+  "upwork_connect_failed_msg": "해당 링크로는 Upwork 로그인을 완료하지 못했어요. 브라우저 주소창의 전체 주소를 붙여넣거나 새로운 Upwork 로그인 링크를 요청해 주세요.",
+  "upwork_connected_msg": "✓ Upwork 연결이 완료되었어요! '내 Upwork 페이지 확인해 줘'처럼 메시지를 보내 시작해 보세요.",
   "welcome_fresh": "👋 **안녕하세요! Upwork Agent예요.**\n\n기계적인 느낌 없이 Upwork에서 더 많은 인터뷰와 좋은 클라이언트를 만날 수 있도록 도와드려요.\n\n함께 할 수 있는 일:\n• Upwork 페이지, 20개 스킬, 포트폴리오 업그레이드\n• 0~100 클라이언트 점수로 좋은 최신 프로젝트 찾기\n• 사용자님 실제 말투로 제안서 초안 작성 (전송 전 항상 확인)\n• 차트가 담긴 실시간 Upwork 리포트 열기\n• 연락처, 캘린더, 이메일, 회의록을 자주 쓰는 앱과 연동\n\n아래 버튼을 누르거나 지금 먼저 하고 싶은 일을 편하게 말씀해 주세요!"
 }

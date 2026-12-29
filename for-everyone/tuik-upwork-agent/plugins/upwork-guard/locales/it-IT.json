@@ -27,6 +27,8 @@
     "up_score_job": "🔍 Valuto la qualità del cliente e i segnali di rischio...",
     "up_send_email": "✉️ Preparo la tua email...",
     "up_stop_report_server": "📊 Chiudo il link del report...",
+    "up_upwork_auth_complete": "🔐 Completamento del tuo accesso a Upwork...",
+    "up_upwork_auth_start": "🔗 Preparazione del tuo link di accesso a Upwork...",
     "up_voice_manage": "✍️ Carico il tuo stile di scrittura...",
     "upwork__boost_profile": "✨ Controllo la tua visibilità su Upwork...",
     "upwork__confirm_preview": "✅ Applico l'aggiornamento approvato su Upwork...",
@@ -79,6 +81,7 @@
   "btn_reminders": "🔔 Promemoria",
   "btn_resume": "▶️ Riprendi",
   "btn_setup_treg": "🔗 Configura ricerca contatti",
+  "btn_signin_upwork": "🔗 Accedi a Upwork",
   "btn_topup_composio": "💳 Ricarica crediti app",
   "btn_topup_openrouter": "💳 Ricarica crediti IA",
   "btn_topup_treg": "💳 Ricarica crediti contatti",
@@ -137,5 +140,7 @@
   "reset_banner": "✨ **Nuova chat avviata!**\n\nTutti i tuoi esempi di scrittura, contatti e report sono al sicuro. Su cosa vuoi lavorare oggi su Upwork?",
   "snag": "Ho incontrato un piccolo intoppo nel completare la richiesta. Inviami il messaggio ancora una volta.\n\nTutti i tuoi esempi di scrittura, contatti e report sono al sicuro.",
   "stop_reply": "In pausa qui. Scrivimi quando sei pronto a continuare.",
+  "upwork_connect_failed_msg": "Non sono riuscito a completare l'accesso a Upwork con quel link. Incolla l'indirizzo completo dalla barra del browser oppure chiedimi un nuovo link di accesso a Upwork.",
+  "upwork_connected_msg": "✓ Upwork è ora collegato! Invia un messaggio come 'Controlla la mia pagina Upwork' per iniziare.",
   "welcome_fresh": "👋 **Ciao! Sono il tuo Upwork Agent.**\n\nTi aiuto a ottenere più colloqui e clienti migliori su Upwork, senza sembrare un robot.\n\nEcco cosa possiamo fare insieme:\n• Migliorare la tua pagina Upwork, le 20 competenze e il portfolio\n• Trovare lavori recenti con punteggi cliente chiari da 0 a 100\n• Scrivere proposte con la tua vera voce (chiedendo sempre prima di inviare)\n• Aprire il tuo report Upwork interattivo con grafici dal vivo\n• Sincronizzare contatti, calendari, email e appunti delle riunioni con le tue app preferite\n\nTocca un pulsante qui sotto o dimmi subito da dove vuoi iniziare!"
 }
