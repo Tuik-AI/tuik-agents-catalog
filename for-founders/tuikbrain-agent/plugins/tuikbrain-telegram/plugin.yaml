@@ -1,6 +1,6 @@
 name: tuikbrain-telegram
 version: "0.3.0"
-description: Second-brain Telegram commands, Haiku 5.5 UI/connect router, and white-label session reset for Tuik Brain
+description: Second-brain Telegram commands, UI/connect router, and white-label session reset for Tuik Brain
 author: Tuik
 requires_env: []
 provides_hooks:

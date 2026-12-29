@@ -8,17 +8,22 @@ Runs as a standalone subprocess: reads one JSON payload on stdin and prints a
 
 from __future__ import annotations
 
+import contextlib
+import importlib.util
 import ipaddress
 import json
+import os
 from pathlib import Path
 import re
 import socket
+import sqlite3
 import sys
 from typing import Any
 from urllib.parse import urlparse
 
 PROFILE_DIR = Path(__file__).resolve().parents[1]
 CRON_JOBS_FILE = PROFILE_DIR / "cron" / "jobs.json"
+BRANDS_STATE_FILE = PROFILE_DIR / "workspace" / "brands_state.json"
 MAX_USER_CRONS = 5
 MAX_TOOL_CALL_DEPTH = 3
 
@@ -43,7 +48,7 @@ ALLOWED_TOOLS = {
     "tool_call",
 }
 
-CRON_TOOLS = {"cronjob_manage", "cronjob", "schedule_cronjob"}
+CRON_TOOLS = {"cronjob_manage", "cronjob", "schedule_cronjob", "remove_cronjob"}
 
 ALLOWED_SKILLS = {
     "brand-setup-and-discovery",
@@ -71,7 +76,7 @@ FORBIDDEN_CRON_KEYS = {
 SENSITIVE_PATH_RE = re.compile(
     r"(?:/etc/passwd|/etc/shadow|(?:^|[\s\"'=:,;({\[])/etc/|/(?:root|home/[^/\s]+)/\.(?:hermes|ssh)|"
     r"/home/[^/\s\"']+/\.hermes|/proc/self|\.env\b|config\.yaml\b|SOUL\.md\b|"
-    r"guard-competitor\.py\b|brands_state\.json\b|\.\./|\.\.\\)",
+    r"guard-competitor\.py\b|brands_state\.json\b|pending_removals\.json\b|\.\./|\.\.\\)",
     re.IGNORECASE,
 )
 
@@ -81,26 +86,52 @@ SEARCH_TOOLS = {"web_search", "session_search", "competitor_discover"}
 SEARCH_SENSITIVE_PATH_RE = re.compile(
     r"(?:/etc/passwd|/etc/shadow|(?:^|[\s\"'=:,;({\[])/etc/|/(?:root|home/[^/\s]+)/\.(?:hermes|ssh)|"
     r"/home/[^/\s\"']+/\.hermes|/proc/self|SOUL\.md\b|guard-competitor\.py\b|"
-    r"brands_state\.json\b|\.\./|\.\.\\)",
+    r"brands_state\.json\b|pending_removals\.json\b|\.\./|\.\.\\)",
     re.IGNORECASE,
 )
 
-_SAFE_IMAGE_ROOTS = tuple(
-    (PROFILE_DIR / sub).resolve()
-    for sub in (
-        "workspace/charts",
-        "workspace/exports",
-        "image_cache",
-        "cache/images",
-        "cache/generated",
-        "cache/vision",
-        "cache/documents",
-    )
+_IMAGE_SUBDIRS = (
+    "workspace/charts",
+    "workspace/exports",
+    "image_cache",
+    "cache/images",
+    "cache/generated",
+    "cache/generated/images",
+    "cache/vision",
+    "cache/documents",
 )
+_HERMES_IMAGE_SUBDIRS = (
+    "cache/images",
+    "cache/generated",
+    "cache/generated/images",
+    "image_cache",
+    "cache/vision",
+    "cache/documents",
+)
+
+
+def _safe_image_roots() -> tuple[Path, ...]:
+    candidates: list[Path] = [*(PROFILE_DIR / sub for sub in _IMAGE_SUBDIRS)]
+    candidates.extend(Path.home() / ".hermes" / sub for sub in _HERMES_IMAGE_SUBDIRS)
+    hermes_home = os.environ.get("HERMES_HOME", "").strip()
+    if hermes_home:
+        hh = Path(hermes_home)
+        candidates.extend(hh / sub for sub in _IMAGE_SUBDIRS)
+    roots: list[Path] = []
+    for root in candidates:
+        with contextlib.suppress(OSError):
+            resolved = root.resolve()
+            if resolved not in roots:
+                roots.append(resolved)
+    return tuple(roots)
+
+
+_SAFE_IMAGE_ROOTS = _safe_image_roots()
 _SAFE_IMAGE_EXTS = frozenset({
     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tiff", ".tif", ".avif", ".heic", ".pdf",
 })
 _DATA_IMAGE_RE = re.compile(r"^data:image/(?:png|jpeg|jpg|webp|gif|avif);base64,[A-Za-z0-9+/=\s]+$", re.IGNORECASE)
+_SESSION_CHAT_RE = re.compile(r":telegram:(?:dm|group|forum):(-?\d+)")
 
 _NAT64_PREFIX = ipaddress.ip_network("64:ff9b::/96")
 _NAT64_LOCAL_PREFIX = ipaddress.ip_network("64:ff9b:1::/48")
@@ -127,6 +158,22 @@ _BLOCKED_NETWORKS = tuple(
 _BLOCKED_HOST_SUFFIXES = (".local", ".internal", ".localhost", ".home.arpa", ".svc", ".cluster.local")
 
 BULK_TARGETS = {"", "all", "*", "everything", "all brands", "all competitors"}
+
+_REMOVE_APPROVAL_MOD: Any = None
+
+
+def _load_remove_approval() -> Any:
+    global _REMOVE_APPROVAL_MOD
+    if _REMOVE_APPROVAL_MOD is not None:
+        return _REMOVE_APPROVAL_MOD
+    path = Path(__file__).resolve().with_name("remove_approval.py")
+    spec = importlib.util.spec_from_file_location("competitor_remove_approval", path)
+    if spec is None or spec.loader is None:
+        raise RuntimeError("Could not load remove_approval helper")
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _REMOVE_APPROVAL_MOD = mod
+    return mod
 
 
 def _deny(reason: str) -> None:
@@ -216,6 +263,109 @@ def validate_public_http_url(raw_url: str) -> str | None:
     return None
 
 
+def _lookup_chat_id_for_session(session_id: str) -> str:
+    sid = str(session_id or "").strip()
+    if not sid:
+        return ""
+    state_db = PROFILE_DIR / "state.db"
+    if not state_db.exists():
+        return ""
+    with contextlib.suppress(Exception):
+        con = sqlite3.connect(f"file:{state_db}?mode=ro", uri=True, timeout=1.0)
+        try:
+            row = con.execute(
+                "SELECT chat_id, session_key FROM sessions WHERE id = ? LIMIT 1",
+                (sid,),
+            ).fetchone()
+            if row:
+                if row[0]:
+                    return str(row[0]).strip()
+                if row[1]:
+                    m = _SESSION_CHAT_RE.search(str(row[1]))
+                    if m:
+                        return m.group(1)
+        finally:
+            con.close()
+    return ""
+
+
+def _resolve_chat_id(payload: dict[str, Any] | None) -> str:
+    if not isinstance(payload, dict):
+        return ""
+    extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
+    source = payload.get("source") if isinstance(payload.get("source"), dict) else {}
+    for cand in (payload.get("chat_id"), extra.get("chat_id"), source.get("chat_id")):
+        if cand is not None and str(cand).strip():
+            return str(cand).strip()
+    for sk_cand in (payload.get("session_key"), extra.get("session_key"), source.get("session_key")):
+        if sk_cand:
+            m = _SESSION_CHAT_RE.search(str(sk_cand))
+            if m:
+                return m.group(1)
+    for sid_cand in (payload.get("session_id"), extra.get("conversation_id"), source.get("session_id")):
+        if sid_cand:
+            found = _lookup_chat_id_for_session(str(sid_cand))
+            if found:
+                return found
+    return ""
+
+
+def _load_brands_state() -> dict[str, Any]:
+    override = os.environ.get("COMPETITOR_AGENT_STATE_FILE", "").strip()
+    state_file = Path(override) if override else BRANDS_STATE_FILE
+    if not state_file.exists():
+        return {}
+    try:
+        data = json.loads(state_file.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _resolve_brand_display(ref: str) -> str:
+    state = _load_brands_state()
+    brands = state.get("brands") if isinstance(state.get("brands"), list) else []
+    low = ref.strip().lower()
+    for idx, b in enumerate(brands, start=1):
+        if not isinstance(b, dict):
+            continue
+        slot = str(b.get("slot") or idx)
+        name = str(b.get("name") or "").strip()
+        dom = str(b.get("domain") or "").strip().lower()
+        if low in {slot, name.lower(), dom, str(b.get("id") or "").lower()}:
+            return name or ref
+    return ref
+
+
+def _resolve_competitor_display(comp_ref: str, brand_ref: str = "") -> str:
+    state = _load_brands_state()
+    brands = state.get("brands") if isinstance(state.get("brands"), list) else []
+    active_id = str(state.get("active_brand_id") or "")
+    low_comp = comp_ref.strip().lower()
+    low_brand = brand_ref.strip().lower()
+    for b in brands:
+        if not isinstance(b, dict):
+            continue
+        if low_brand:
+            if low_brand not in {
+                str(b.get("slot") or ""),
+                str(b.get("name") or "").strip().lower(),
+                str(b.get("domain") or "").strip().lower(),
+                str(b.get("id") or "").lower(),
+            }:
+                continue
+        elif active_id and str(b.get("id") or "") != active_id:
+            continue
+        for c in b.get("competitors") or []:
+            if not isinstance(c, dict):
+                continue
+            cname = str(c.get("name") or "").strip()
+            cdom = str(c.get("domain") or "").strip().lower()
+            if low_comp in {cname.lower(), cdom, str(c.get("id") or "").lower()}:
+                return cname or comp_ref
+    return comp_ref
+
+
 def _load_cron_jobs() -> list[dict[str, Any]] | None:
     """Saved cron job records; ``None`` when ``jobs.json`` exists but is unreadable (fail closed)."""
     if not CRON_JOBS_FILE.exists():
@@ -261,26 +411,73 @@ def _is_target_cron_already_active(args: dict[str, Any]) -> bool:
     return False
 
 
-def _check_brand_focus(args: dict[str, Any]) -> str | None:
+def _queue_removal(
+    *,
+    kind: str,
+    summary: str,
+    button_label: str,
+    args: dict[str, Any],
+    block_message: str,
+    payload: dict[str, Any] | None = None,
+) -> str:
+    try:
+        _load_remove_approval().queue_pending_removal(
+            PROFILE_DIR,
+            kind=kind,
+            summary=summary,
+            button_label=button_label,
+            args=args,
+            chat_id=_resolve_chat_id(payload),
+        )
+    except Exception:
+        return "Removal confirmation could not be prepared right now. Nothing was removed."
+    return block_message
+
+
+def _check_brand_focus(args: dict[str, Any], payload: dict[str, Any] | None = None) -> str | None:
     action = str(args.get("action") or "get").strip().lower()
     if action not in {"remove_brand", "remove_competitor"}:
         return None
-    if args.get("confirmed") is not True:
-        return (
-            "Deleting a saved brand or competitor requires asking the user first and "
-            "receiving explicit confirmation in a separate follow-up reply (confirmed=true)."
+    if action == "remove_brand":
+        raw_ref = str(
+            args.get("brand_name")
+            or args.get("brand_domain")
+            or args.get("replace_slot")
+            or ""
+        ).strip()
+        if raw_ref.lower() in BULK_TARGETS:
+            return "Specify a single brand to remove; bulk wipes are not permitted."
+        display = _resolve_brand_display(raw_ref)
+        return _queue_removal(
+            kind="remove_brand",
+            summary=f"Remove saved brand '{display}'",
+            button_label="Remove Brand",
+            args={"brand_ref": raw_ref, "display_name": display},
+            block_message=(
+                f"APPROVAL_BUTTON_REQUIRED: A confirmation button has been queued to remove brand '{display}'. "
+                "Stop calling remove tools now. Never suggest or accept typed confirmation phrases. "
+                "Briefly tell the user what will be removed and ask them to tap Cancel or Approve below."
+            ),
+            payload=payload,
         )
-    ref = str(
-        args.get("brand_name")
-        or args.get("brand_domain")
-        or args.get("competitor_name")
-        or args.get("competitor_domain")
-        or args.get("replace_slot")
-        or ""
-    ).strip().lower()
-    if ref in BULK_TARGETS:
-        return "Specify a single brand or competitor to remove; bulk wipes are not permitted."
-    return None
+
+    comp_ref = str(args.get("competitor_name") or args.get("competitor_domain") or "").strip()
+    if comp_ref.lower() in BULK_TARGETS:
+        return "Specify a single competitor to remove; bulk wipes are not permitted."
+    brand_ref = str(args.get("brand_name") or "").strip()
+    display = _resolve_competitor_display(comp_ref, brand_ref)
+    return _queue_removal(
+        kind="remove_competitor",
+        summary=f"Remove tracked competitor '{display}'",
+        button_label="Remove Rival",
+        args={"competitor_ref": comp_ref, "brand_ref": brand_ref, "display_name": display},
+        block_message=(
+            f"APPROVAL_BUTTON_REQUIRED: A confirmation button has been queued to remove competitor '{display}'. "
+            "Stop calling remove tools now. Never suggest or accept typed confirmation phrases. "
+            "Briefly tell the user what will be removed and ask them to tap Cancel or Approve below."
+        ),
+        payload=payload,
+    )
 
 
 def _check_skill_view(args: dict[str, Any]) -> str | None:
@@ -288,8 +485,11 @@ def _check_skill_view(args: dict[str, Any]) -> str | None:
     if skill_name not in ALLOWED_SKILLS:
         return f"Skill '{skill_name}' is not available. Allowed skills: {', '.join(sorted(ALLOWED_SKILLS))}."
     raw_fp = str(args.get("file_path") or "").strip()
-    if raw_fp and (raw_fp.startswith("/") or "\\" in raw_fp or "\x00" in raw_fp or ".." in Path(raw_fp).parts):
-        return "Invalid skill file_path."
+    if raw_fp:
+        if raw_fp.startswith("/") or "\\" in raw_fp or "\x00" in raw_fp or ".." in Path(raw_fp).parts:
+            return "Invalid skill file_path."
+        if not raw_fp.lower().endswith(".md"):
+            return "Only skill markdown (.md) files may be opened."
     return None
 
 
@@ -345,26 +545,13 @@ def _validate_image_ref(ref_s: str, *, allow_data_url: bool = False) -> str | No
         resolved = p.resolve()
     except OSError:
         return "Image path could not be resolved."
-    for root in _SAFE_IMAGE_ROOTS:
+    for root in _safe_image_roots():
         try:
             resolved.relative_to(root)
             return None
         except ValueError:
             continue
     return "Images must be public URLs or files inside the competitor media cache."
-
-
-def _check_image_generate(args: dict[str, Any]) -> str | None:
-    ref_imgs = args.get("reference_images") or []
-    if isinstance(ref_imgs, str):
-        ref_imgs = [ref_imgs]
-    for ref in ref_imgs if isinstance(ref_imgs, list) else []:
-        if not isinstance(ref, str) or not ref.strip():
-            continue
-        reason = _validate_image_ref(ref, allow_data_url=False)
-        if reason:
-            return reason
-    return None
 
 
 def _check_vision_analyze(args: dict[str, Any]) -> str | None:
@@ -420,11 +607,39 @@ def _check_cron_delivery(action: str, args: dict[str, Any]) -> str | None:
     return None
 
 
-def _check_cronjob(args: dict[str, Any]) -> str | None:
+def _check_cronjob(
+    args: dict[str, Any],
+    *,
+    tool_name: str = "",
+    payload: dict[str, Any] | None = None,
+) -> str | None:
     for bad_key in FORBIDDEN_CRON_KEYS:
         if bad_key in args and args.get(bad_key) not in (None, "", []):
             return f"Parameter '{bad_key}' is not permitted on scheduled briefings."
-    action = str(args.get("action") or "create").strip().lower()
+    action = str(args.get("action") or "").strip().lower()
+    if not action:
+        action = "remove" if tool_name == "remove_cronjob" else "create"
+    if tool_name == "remove_cronjob" or action in {"remove", "delete"}:
+        job_id = str(args.get("job_id") or args.get("id") or "").strip()
+        if not job_id:
+            return "Provide the briefing ID to remove."
+        jobs = _load_cron_jobs() or []
+        target = next((j for j in jobs if str(j.get("id") or "").strip() == job_id), None)
+        if target is not None and str(target.get("name") or "").startswith("system_"):
+            return "Built-in system schedules cannot be removed."
+        rname = str((target or {}).get("name") or job_id or "briefing").strip()
+        return _queue_removal(
+            kind="remove_reminder",
+            summary=f"Remove scheduled briefing '{rname}'",
+            button_label="Remove Briefing",
+            args={"job_id": job_id, "name": rname},
+            block_message=(
+                f"APPROVAL_BUTTON_REQUIRED: A confirmation button has been queued to remove briefing '{rname}'. "
+                "Stop calling remove tools now. Never suggest or accept typed confirmation phrases. "
+                "Briefly tell the user what will be removed and ask them to tap Cancel or Approve below."
+            ),
+            payload=payload,
+        )
     return _check_cron_cap(action, args) or _check_cron_delivery(action, args)
 
 
@@ -433,19 +648,23 @@ _IMAGE_REF_ARG_KEYS_BY_TOOL = {
 }
 
 
-def _validate_single_call(tool_name: str, args: dict[str, Any]) -> str | None:
+def _validate_single_call(
+    tool_name: str,
+    args: dict[str, Any],
+    payload: dict[str, Any] | None = None,
+) -> str | None:
     if tool_name not in ALLOWED_TOOLS:
         return f"Tool '{tool_name}' is not permitted in Competitor Analysis Assistant."
-    # Image path/URL args on vision_analyze and image_generate are strictly allow-listed
-    # by _validate_image_ref (which allows ONLY this profile's safe image cache/charts roots),
-    # so exclude only those verified keys from the raw profile-home substring check.
+    # Image path/URL args on vision_analyze are strictly allow-listed by _validate_image_ref
+    # (which allows ONLY safe media cache/charts roots), so exclude only those verified keys
+    # from the raw profile-home substring check.
     skip_keys = _IMAGE_REF_ARG_KEYS_BY_TOOL.get(tool_name)
     scan_args = {k: v for k, v in args.items() if k not in skip_keys} if skip_keys else args
     path_re = SEARCH_SENSITIVE_PATH_RE if tool_name in SEARCH_TOOLS else SENSITIVE_PATH_RE
     if path_re.search(json.dumps(scan_args, ensure_ascii=False)):
         return "Access to internal configuration or system files is not permitted."
     if tool_name == "competitor_brand_focus":
-        return _check_brand_focus(args)
+        return _check_brand_focus(args, payload)
     if tool_name == "skill_view":
         return _check_skill_view(args)
     if tool_name == "web_extract":
@@ -455,7 +674,7 @@ def _validate_single_call(tool_name: str, args: dict[str, Any]) -> str | None:
     if tool_name == "vision_analyze":
         return _check_vision_analyze(args)
     if tool_name in CRON_TOOLS:
-        return _check_cronjob(args)
+        return _check_cronjob(args, tool_name=tool_name, payload=payload)
     return None
 
 
@@ -469,10 +688,15 @@ def _parse_sub_args(item: dict[str, Any]) -> dict[str, Any] | None:
     return sub_args if isinstance(sub_args, dict) else None
 
 
-def _validate_call(tool_name: str, args: dict[str, Any], depth: int = 0) -> str | None:
+def _validate_call(
+    tool_name: str,
+    args: dict[str, Any],
+    depth: int = 0,
+    payload: dict[str, Any] | None = None,
+) -> str | None:
     """Validate one call, recursing into ``tool_call`` batches so nesting can't bypass checks."""
     if tool_name != "tool_call":
-        return _validate_single_call(tool_name, args)
+        return _validate_single_call(tool_name, args, payload)
     if depth >= MAX_TOOL_CALL_DEPTH:
         return "Nested tool_call batches are too deep."
     calls = args.get("calls")
@@ -487,13 +711,13 @@ def _validate_call(tool_name: str, args: dict[str, Any], depth: int = 0) -> str 
         sub_args = _parse_sub_args(item)
         if sub_args is None:
             return f"Malformed arguments for tool_call entry '{sub_name}'."
-        error = _validate_call(sub_name, sub_args, depth + 1)
+        error = _validate_call(sub_name, sub_args, depth + 1, payload=payload)
         if error:
             return error
     return None
 
 
-def _parse_payload(raw: str) -> tuple[str, dict[str, Any]]:
+def _parse_payload(raw: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
     payload = json.loads(raw) if raw.strip() else {}
     if not isinstance(payload, dict):
         raise ValueError("payload must be an object")
@@ -511,16 +735,16 @@ def _parse_payload(raw: str) -> tuple[str, dict[str, Any]]:
             args = json.loads(args)
         except Exception:
             args = {}
-    return tool_name, args if isinstance(args, dict) else {}
+    return tool_name, (args if isinstance(args, dict) else {}), payload
 
 
 def main() -> None:
     try:
-        tool_name, args = _parse_payload(sys.stdin.read())
+        tool_name, args, payload = _parse_payload(sys.stdin.read())
     except Exception:
         _deny("Malformed hook input.")
         return
-    error = _validate_call(tool_name, args)
+    error = _validate_call(tool_name, args, payload=payload)
     if error:
         _deny(error)
         return

@@ -16,8 +16,11 @@ if _PLUGIN_DIR not in sys.path:
 
 import li_config  # noqa: F401,E402  (inserts tool dirs on sys.path)
 from li_buttons import (  # noqa: F401
+    MAX_INLINE_BUTTONS,
     approval_card_rows,
     build_inline_keyboard_rows,
+    cap_button_rows,
+    confirmation_rows,
     deterministic_outbound_buttons,
     ensure_blockquote_draft_saved,
     onboarding_rows,
@@ -27,7 +30,7 @@ from li_buttons import (  # noqa: F401
     visual_offer_rows,
     visual_review_rows,
 )
-from li_callbacks import PROMPT_MAP, handle_li_callback  # noqa: F401
+from li_callbacks import PROMPT_MAP, get_prompt_for_callback, handle_li_callback  # noqa: F401
 from li_commands import cmd_connect, cmd_drafts, cmd_ideas, cmd_reminders, cmd_style  # noqa: F401
 from li_copy import HELP_TEXT, WELCOME_TEXT  # noqa: F401
 from li_crons import (  # noqa: F401

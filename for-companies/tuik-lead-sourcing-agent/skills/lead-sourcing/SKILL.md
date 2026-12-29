@@ -11,7 +11,7 @@ description: Use when finding B2B decision-makers, target companies, active X/Li
    - Before running `ls_social_search` (or any activity-based sourcing), NEVER guess the timeframe if the user didn't state it. Ask first with clean options: **Last 24 hours**, **Last 7 days** (recommended for niche intent), or **Last 30 days**.
 3. **Structured Brief & Intent Cluster Alignment:**
    - Load the Active ICP (`ls_icp_manage` `get_all`) including `intent_clusters`, `golden_examples`, `disqualifiers`, `geos`, and `learnings`.
-   - When the user describes multiple lead requirements in natural language (e.g. custom AI agents, Hermes setup, Grok bot limits, broken agents, freelancer/agency seekers, pipeline/PM/Second Brain pain), **never collapse them into one bloated OR string and never drop half of their topics**.
+   - When the user describes multiple lead requirements in natural language (e.g. CRM migration buyers, outbound pipeline bottlenecks, compliance audit prep, vendor switchers, revops reporting gaps), **never collapse them into one bloated OR string and never drop half of their topics**.
    - Decompose them into crisp named **Intent Clusters** (2–3 short platform-native queries per cluster) and persist them with `ls_icp_manage` (`action: "set_intent_clusters"`).
    - **Platform-Native Query Discipline:**
      - Pass `queries: [...]` (or `use_icp_clusters: true`) to `ls_social_search` so X and LinkedIn each run clean, focused sub-queries that merge, dedupe, pre-filter (dropping company pages, job ads, and vendor bait), and score automatically in ONE approved call!

@@ -7,6 +7,7 @@ if [[ -d "$PROFILE_DIR/.tuikbrain" ]]; then
   [[ -d "$PROFILE_DIR/brain" ]] && export TUIKBRAIN_VAULT="$PROFILE_DIR/brain"
   export TUIK_AGENT_ENV_PATH="$PROFILE_DIR/.env"
 fi
+export PATH="$HOME/.local/bin:/usr/local/bin:/usr/bin:/bin"
 out="$("${TUIKBRAIN_BIN:-$(command -v tuikbrain || echo "$HOME/.local/bin/tuikbrain")}" maintain)"
 if echo "$out" | grep -q '"healthy": true'; then
   exit 0

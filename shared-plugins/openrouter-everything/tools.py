@@ -10,9 +10,9 @@ from urllib.parse import urlsplit, urlunsplit
 from .catalog import (
     CAPABILITY_SPECS, DEFAULTS, PROVIDER_ID,
     build_headers, describe_model_capabilities, fetch_full_catalog,
-    get_configured_model, has_credentials, list_models_for_capability,
-    load_plugin_config, resolve_credentials, save_plugin_config_key,
-    validate_model_for_capability,
+    get_configured_model, has_credentials, is_v1_decision_model,
+    list_models_for_capability, load_plugin_config, resolve_credentials,
+    save_plugin_config_key, validate_model_for_capability,
 )
 
 logger = logging.getLogger(__name__)
@@ -44,7 +44,8 @@ def _alpha_base_url(base_url: str) -> str:
 
 
 # ---------------------------------------------------------------------------
-# 1. openrouter_decide (typesafe/jev-1.14 via POST /api/alpha/decisions)
+# 1. openrouter_decide (~google/gemini-decision-latest via POST /api/v1/decisions,
+#    with legacy alpha fallback via POST /api/alpha/decisions)
 # ---------------------------------------------------------------------------
 DECIDE_SCHEMA = {
     "name": "openrouter_decide",
@@ -52,7 +53,8 @@ DECIDE_SCHEMA = {
         "Run fast System-1 probabilistic decision routing, classification, scoring, or triage using "
         f"OpenRouter's Decisions API (default model: '{DEFAULTS['decision']}'). Returns calibrated "
         "probabilities and confidence scores across your candidate choices or numeric criteria in a "
-        "single forward pass (~15ms, ~$0.00001). Validates that the chosen model supports /api/alpha/decisions."
+        "single forward pass. Routes `~`-prefixed decision models to POST /api/v1/decisions and legacy "
+        "alpha models to POST /api/alpha/decisions."
     ),
     "parameters": {
         "type": "object",
@@ -99,17 +101,9 @@ def handle_decide(args: Dict[str, Any], **kwargs: Any) -> str:
     api_key, base_url = resolve_credentials()
     if not api_key:
         return json.dumps({"success": False, "error": "OPENROUTER_API_KEY is not set."})
-    try:
-        alpha_base_url = _alpha_base_url(base_url)
-    except ValueError as exc:
-        return json.dumps({
-            "success": False,
-            "error": str(exc),
-            "error_type": "unsupported_base_url",
-        })
 
     model_id = get_configured_model("decision", explicit=args.get("model"))
-    valid, err_msg, _ = validate_model_for_capability(model_id, "decision")
+    valid, err_msg, entry = validate_model_for_capability(model_id, "decision")
     if not valid:
         return json.dumps({
             "success": False,
@@ -117,6 +111,20 @@ def handle_decide(args: Dict[str, Any], **kwargs: Any) -> str:
             "error_type": "inadequate_model",
             "model": model_id,
         }, indent=2)
+
+    entry_endpoints = set((entry or {}).get("endpoints") or [])
+    if is_v1_decision_model(model_id) or "/api/v1/decisions" in entry_endpoints:
+        decision_url = f"{base_url}/decisions"
+    else:
+        try:
+            alpha_base_url = _alpha_base_url(base_url)
+        except ValueError as exc:
+            return json.dumps({
+                "success": False,
+                "error": str(exc),
+                "error_type": "unsupported_base_url",
+            })
+        decision_url = f"{alpha_base_url}/decisions"
 
     questions = args.get("questions")
     if not isinstance(questions, dict) or not questions:
@@ -143,7 +151,7 @@ def handle_decide(args: Dict[str, Any], **kwargs: Any) -> str:
     }
     try:
         resp = httpx.post(
-            f"{alpha_base_url}/decisions",
+            decision_url,
             headers=build_headers(api_key),
             json=payload,
             timeout=30.0,

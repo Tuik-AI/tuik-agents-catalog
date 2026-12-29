@@ -381,20 +381,17 @@ def collect_candidate_links(text: str, *, max_candidates: int = 6) -> list[dict[
 def fallback_url_label(url: str, raw_label: str) -> str:
     low = url.lower()
     billing_labels = (
-        ("openrouter.ai" in low and "credits" in low, "💳 Top Up OpenRouter"),
-        ("openrouter.ai" in low and "keys" in low, "🔑 OpenRouter Keys"),
-        ("composio" in low and "billing" in low, "💳 Manage Composio Billing"),
-        ("zernio.link" in low or "zernio.com" in low, "🚀 Connect Zernio"),
-        ("link.context.dev" in low or "context.dev" in low, "🔍 Connect Context.dev"),
-        ("go.treg.to" in low, "⚡ Connect treg.to"),
-        ("app.composio.dev" in low, "🔗 Connect Composio"),
-        ("treg.to" in low, "💳 Top Up treg.to"),
+        ("openrouter.ai" in low and "credits" in low, _i18n.t("url_billing_openrouter")),
+        ("openrouter.ai" in low and "keys" in low, _i18n.t("url_keys_openrouter")),
+        ("composio" in low and "billing" in low, _i18n.t("url_billing_composio")),
+        ("dashboard.composio.dev" in low or "app.composio.dev" in low, _i18n.t("url_keys_composio")),
+        ("treg.to" in low, _i18n.t("url_billing_treg")),
     )
     for matched, label in billing_labels:
         if matched:
             return label
     if any(tok in low for tok in ("composio", "oauth", "authorize")) or "sign in" in (raw_label or "").lower():
-        return "🔗 Sign In"
+        return _i18n.t("url_sign_in")
     clean_lbl = re.sub(r"[*_`]+", "", (raw_label or "")).strip()
     if clean_lbl and clean_lbl.lower() not in _GENERIC_LINK_LABELS and not clean_lbl.lower().startswith(("http://", "https://")):
         return f"🔗 {clean_lbl[:34]}"

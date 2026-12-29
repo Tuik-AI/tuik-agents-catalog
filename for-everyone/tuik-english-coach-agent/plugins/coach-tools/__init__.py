@@ -41,6 +41,7 @@ from ._status import (
     mark_tool_finished,
     mark_tool_started,
     record_gateway_loop,
+    start_slow_status,
     suppress_slow_status,
     touch_status_activity,
     update_status_label,
@@ -119,7 +120,11 @@ PROFILE_SCHEMA = {
             "action": {
                 "type": "string",
                 "enum": ["get", "set", "add_mistake", "clear_mistakes"],
-                "description": "get = read the profile, set = save name/dialect/level/goal, add_mistake = remember a recurring mistake, clear_mistakes = forget all saved mistakes.",
+                "description": "get = read the profile, set = save name/dialect/level/goal, add_mistake = remember a recurring mistake, clear_mistakes = forget all saved mistakes (requires confirmed=true after explicit learner confirmation).",
+            },
+            "confirmed": {
+                "type": "boolean",
+                "description": "Required true ONLY after explicit learner confirmation when action='clear_mistakes'.",
             },
             "name": {
                 "type": "string",
@@ -281,9 +286,15 @@ def handle_profile(args: dict[str, Any], **_: Any) -> str:
         elif action == "add_mistake":
             result = _add_mistake(args, data)
         elif action == "clear_mistakes":
-            data["recurring_mistakes"] = []
-            _write(data)
-            result = _view(data)
+            if (args or {}).get("confirmed") is not True:
+                result = {
+                    "ok": False,
+                    "error": "Ask the learner to explicitly confirm first, then call clear_mistakes again with confirmed=true.",
+                }
+            else:
+                data["recurring_mistakes"] = []
+                _write(data)
+                result = _view(data)
         else:
             result = {"ok": False, "error": f"Unknown action '{action}'."}
     return json.dumps(result, ensure_ascii=False)
@@ -327,10 +338,6 @@ _COMMAND_PROMPTS = {
     "progress": (
         "Please show my saved profile (name, English, level, goal), my recurring mistakes, and my vocabulary deck progress "
         "(total saved words, due for review, mastered, and active days), then tell me honestly what to practise next."
-    ),
-    "lingua": (
-        "Vocabulary deck request: {args}. Help me review due English cards, list or clean up saved English words, "
-        "or check my vocabulary deck stats, always in English only and never seeding other languages."
     ),
 }
 COMMAND_DESCRIPTIONS = {
@@ -657,6 +664,7 @@ async def on_pre_gateway_dispatch(
             runtime.LAST_USER_MSG[chat_id] = raw_text[:1000]
         begin_turn(source, gateway=gateway)
         clear_slow_status(source)
+        start_slow_status(source, metadata=metadata)
         return None
 
     begin_turn(source, gateway=gateway)
@@ -671,6 +679,7 @@ async def on_pre_gateway_dispatch(
     if chat_id:
         runtime.LAST_USER_MSG[chat_id] = prompt[:1000]
     clear_slow_status(source)
+    start_slow_status(source, metadata=metadata)
     return {"action": "rewrite", "text": prompt}
 
 
@@ -745,16 +754,17 @@ def _command_handler(name: str):
 
 
 def on_pre_llm_call(session_id: str = "", session_key: str = "", **_kwargs: Any) -> dict[str, str] | None:
-    """Silently share configured default language (TUIK_AGENT_LANG) with the coach."""
+    """Silently reinforce English-only coaching matched to the learner's CEFR level."""
     skey = str(session_key or "").strip()
     if skey and skey.startswith("agent:") and f":{PROFILE_NAME}:" not in skey:
         return None
-    loc = i18n.resolve_lang()
     return {
         "context": (
-            f"[SILENT CONTEXT: Default interface and explanation language is {loc}. "
-            "Keep English practice, examples, and voice notes in English; "
-            "use the configured language for onboarding or grammar/correction explanations when helpful.]"
+            "[SILENT CONTEXT: You are dedicated strictly to coaching English only. "
+            "Keep all greetings, onboarding, corrections, grammar tips, quizzes, vocabulary meanings, "
+            "and spoken replies in clear English matched warmly to the learner's CEFR level "
+            "(very short, gentle, simple everyday English even for A1 beginners). "
+            "Never translate or explain in another language.]"
         )
     }
 

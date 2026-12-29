@@ -130,6 +130,14 @@ async def _edit_reminder_message(cq: Any, adapter: Any, rendered: str, markup: A
 
 
 async def _handle_reminder_callback(cq: Any, adapter: Any, data: str, *, chat_id: str = "") -> None:
+    if data.startswith("tb:cr_p:"):
+        raw_page = data.split(":", 2)[2].strip()
+        page = int(raw_page) if raw_page.isdigit() else 0
+        await _safe_answer_cb(cq, "")
+        rendered = _reminders.render_reminders_view()
+        markup = await _build_markup(_reminders.build_reminder_button_rows(rendered, page=page))
+        await _edit_reminder_message(cq, adapter, rendered, markup)
+        return
     parts = data.split(":", 3)
     op = parts[2] if len(parts) > 2 else ""
     jid = parts[3] if len(parts) > 3 else ""
@@ -137,7 +145,7 @@ async def _handle_reminder_callback(cq: Any, adapter: Any, data: str, *, chat_id
         jobs = _reminders.list_user_reminders()
         target = next((j for j in jobs if str(j.get("id") or "") == jid), None)
         if target is None:
-            await _safe_answer_cb(cq, "Reminder not found.", show_alert=True)
+            await _safe_answer_cb(cq, _i18n.t("rem_not_found"), show_alert=True)
             return
         rname = str(target.get("name") or jid).strip()
         cid = str(
@@ -155,12 +163,12 @@ async def _handle_reminder_callback(cq: Any, adapter: Any, data: str, *, chat_id
             chat_id=cid,
             attached=True,
         )
-        await _safe_answer_cb(cq, "Confirm reminder removal.")
-        markup = await _build_markup(_remove_approval().build_approval_button_rows([entry]))
+        await _safe_answer_cb(cq, _i18n.t("rem_confirm_toast"))
+        markup = await _build_markup(_remove_approval().build_approval_button_rows([entry], profile_dir=PROFILE_DIR))
         await _edit_reminder_message(
             cq,
             adapter,
-            f"⚠️ **Confirm Reminder Removal**\n\nRemove reminder **{rname}**?",
+            _i18n.t("rem_confirm_body", name=rname),
             markup,
         )
         return
@@ -170,15 +178,7 @@ async def _handle_reminder_callback(cq: Any, adapter: Any, data: str, *, chat_id
     if not ok:
         return
     rendered = _reminders.render_reminders_view()
-    rows = _reminders.build_reminder_button_rows(rendered)
-    markup = None
-    if rows:
-        with contextlib.suppress(ImportError):
-            from telegram import InlineKeyboardButton, InlineKeyboardMarkup
-
-            markup = InlineKeyboardMarkup(
-                [[InlineKeyboardButton(b["text"], callback_data=b["callback_data"]) for b in r] for r in rows]
-            )
+    markup = await _build_markup(_reminders.build_reminder_button_rows(rendered))
     await _edit_reminder_message(cq, adapter, rendered, markup)
 
 
@@ -193,24 +193,21 @@ async def _exec_forget_note(args: dict[str, Any]) -> tuple[bool, str]:
     reason = str(args.get("reason") or "archived").strip() or "archived"
     res = await _commands.call_tb(["forget", slug, "--reason", reason], timeout_s=20)
     if not res or res.get("error"):
-        return False, f"Couldn't archive that note: {_cli_err_msg(res, 'not found')}"
+        return False, _i18n.t("rm_forget_err", err=_cli_err_msg(res, _i18n.t("generic_error")))
     title = str(res.get("title") or res.get("slug") or slug)
-    return True, f"🗑 Archived **{title}** (reversible anytime with /revert or /undo)."
+    return True, _i18n.t("rm_forget_done", title=title)
 
 
 async def _exec_clean_brain(args: dict[str, Any]) -> tuple[bool, str]:
     reason = str(args.get("reason") or "clean_brain").strip() or "clean_brain"
     res = await _commands.call_tb(["clean-brain", "--reason", reason], timeout_s=60)
     if not res or res.get("error"):
-        return False, f"Couldn't clean your brain: {_cli_err_msg(res, 'please try again in a moment.')}"
+        return False, _i18n.t("rm_clean_err", err=_cli_err_msg(res, _i18n.t("generic_error")))
     if res.get("status") == "already_clean":
-        return True, "✨ Your brain is already clean, nothing to archive."
+        return True, _i18n.t("rm_clean_already")
     n = int(res.get("archived_count") or 0)
     loops = int(res.get("dismissed_loops") or 0)
-    return (
-        True,
-        f"🧹 Cleaned your brain: archived **{n}** note(s) and closed **{loops}** open follow-up(s) to archive (items remain restorable).",
-    )
+    return True, _i18n.t("rm_clean_done", n=n, loops=loops)
 
 
 async def _exec_disconnect(args: dict[str, Any]) -> tuple[bool, str]:
@@ -224,17 +221,17 @@ async def _exec_disconnect(args: dict[str, Any]) -> tuple[bool, str]:
         cmd.extend(["--target", tgt])
     res = await _commands.call_tb(cmd, timeout_s=20)
     if not res or res.get("error"):
-        return False, f"Couldn't disconnect {prov or 'that app'}: {_cli_err_msg(res, 'please check /connect')}"
+        return False, _i18n.t("rm_disconnect_err", prov=prov or "app", err=_cli_err_msg(res, _i18n.t("generic_error")))
     label = tgt or aid or "account"
-    return True, f"🔌 Disconnected **{prov}** ({label})."
+    return True, _i18n.t("rm_disconnect_done", prov=prov, label=label)
 
 
 async def _exec_remove_category(args: dict[str, Any]) -> tuple[bool, str]:
     cat = str(args.get("category") or "").strip()
     res = await _commands.call_tb(["customize", "--action", "remove_category", "--category", cat], timeout_s=20)
     if not res or res.get("error"):
-        return False, f"Couldn't remove category **{cat}**: {_cli_err_msg(res, 'please try again in a moment.')}"
-    return True, f"🗂 Removed category **{cat}**."
+        return False, _i18n.t("rm_cat_err", cat=cat, err=_cli_err_msg(res, _i18n.t("generic_error")))
+    return True, _i18n.t("rm_cat_done", cat=cat)
 
 
 async def _exec_dismiss_loop(args: dict[str, Any]) -> tuple[bool, str]:
@@ -247,8 +244,8 @@ async def _exec_dismiss_loop(args: dict[str, Any]) -> tuple[bool, str]:
         cmd.extend(["--title", title])
     res = await _commands.call_tb(cmd, timeout_s=20)
     if not res or res.get("error"):
-        return False, f"Couldn't remove follow-up: {_cli_err_msg(res, 'not found')}"
-    return True, f"🗑 Removed follow-up **{title or f'#{lid}'}**."
+        return False, _i18n.t("rm_loop_err", err=_cli_err_msg(res, _i18n.t("generic_error")))
+    return True, _i18n.t("rm_loop_done", target=title or f"#{lid}")
 
 
 async def _exec_remove_reminder(args: dict[str, Any]) -> tuple[bool, str]:
@@ -271,7 +268,7 @@ async def _execute_approved_removal(entry: dict[str, Any]) -> tuple[bool, str]:
     kind = str(entry.get("kind") or "")
     executor = _REMOVAL_EXECUTORS.get(kind)
     if executor is None:
-        return False, "Unsupported removal request."
+        return False, _i18n.t("rm_unsupported")
     args = entry.get("args") or {}
     return await executor(args)
 
@@ -376,6 +373,19 @@ async def _handle_external_action_approval_callback(cq: Any, adapter: Any, chat_
 async def _build_markup(rows: list[list[dict[str, str]]]) -> Any:
     if not rows:
         return None
+    capped: list[list[dict[str, str]]] = []
+    remaining = 4
+    for r in rows:
+        if remaining <= 0:
+            break
+        if not r:
+            continue
+        clipped = list(r[:remaining])
+        if clipped:
+            capped.append(clipped)
+            remaining -= len(clipped)
+    if not capped:
+        return None
     with contextlib.suppress(ImportError):
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
@@ -387,15 +397,32 @@ async def _build_markup(rows: list[list[dict[str, str]]]) -> Any:
                     else InlineKeyboardButton(b["text"], callback_data=b["callback_data"])
                     for b in r
                 ]
-                for r in rows
+                for r in capped
             ]
         )
     return None
 
 
+async def _safe_update_markup(cq: Any, rows: list[list[dict[str, str]]]) -> None:
+    markup = await _build_markup(rows)
+    try:
+        await cq.edit_message_reply_markup(reply_markup=markup)
+    except Exception as exc:
+        if "message is not modified" not in str(exc).lower():
+            _LOG.debug("edit_message_reply_markup update skipped: %s: %s", type(exc).__name__, str(exc)[:120])
+
+
 async def _handle_label_callback(cq: Any, adapter: Any, chat_id: str, data: str) -> bool:
+    if data.startswith("tb:lbl_p:"):
+        raw_page = data.split(":", 2)[2].strip()
+        page = int(raw_page) if raw_page.isdigit() else 0
+        await _safe_answer_cb(cq, "")
+        rows = _commands.build_labels_page_rows(chat_id=chat_id, page=page)
+        await _safe_update_markup(cq, rows)
+        return True
+
     if data == "tb:labels":
-        await _safe_answer_cb(cq, "Loading connected accounts…")
+        await _safe_answer_cb(cq, _i18n.t("cb_loading_accounts"))
         conn_data = await _commands.call_tb(["connections"], timeout_s=15)
         rendered = _commands.render_label_picker(conn_data, chat_id=chat_id)
         rows = _commands.build_connect_button_rows(rendered, chat_id=chat_id)
@@ -408,10 +435,10 @@ async def _handle_label_callback(cq: Any, adapter: Any, chat_id: str, data: str)
 
     if data == "tb:lbl_cancel":
         _state.clear_pending_label_edit(chat_id)
-        await _safe_answer_cb(cq, "Cancelled.")
+        await _safe_answer_cb(cq, _i18n.t("cb_cancelled"))
         await _safe_clear_markup(cq)
         if adapter is not None:
-            await adapter.send(chat_id, "👍 Cancelled, account label unchanged.", metadata={"notify": True, "skip_buttons": True})
+            await adapter.send(chat_id, _i18n.t("label_cancelled"), metadata={"notify": True, "skip_buttons": True})
         return True
 
     if data.startswith("tb:lbl:"):
@@ -423,7 +450,7 @@ async def _handle_label_callback(cq: Any, adapter: Any, chat_id: str, data: str)
             _state.store_label_accounts(chat_id, accounts)
             acct = _state.resolve_label_account(chat_id, token)
         if acct is None:
-            await _safe_answer_cb(cq, "Account list expired, refreshing.", show_alert=False)
+            await _safe_answer_cb(cq, _i18n.t("cb_accounts_refreshed"), show_alert=False)
             conn_data = await _commands.call_tb(["connections"], timeout_s=15)
             rendered = _commands.render_label_picker(conn_data, chat_id=chat_id)
             rows = _commands.build_connect_button_rows(rendered, chat_id=chat_id)
@@ -433,7 +460,7 @@ async def _handle_label_callback(cq: Any, adapter: Any, chat_id: str, data: str)
             return True
 
         _state.set_pending_label_edit(chat_id, acct)
-        await _safe_answer_cb(cq, f"Renaming {acct.get('app_label') or 'account'}")
+        await _safe_answer_cb(cq, _i18n.t("cb_renaming_app", label=acct.get("app_label") or "account"))
         rendered = _commands.render_label_prompt(acct)
         rows = _commands.build_connect_button_rows(rendered, chat_id=chat_id)
         markup = await _build_markup(rows)
@@ -447,18 +474,26 @@ async def _handle_label_callback(cq: Any, adapter: Any, chat_id: str, data: str)
 
 
 async def _handle_loop_callback(cq: Any, adapter: Any, chat_id: str, data: str) -> bool:
+    if data.startswith("tb:lp_p:"):
+        raw_page = data.split(":", 2)[2].strip()
+        page = int(raw_page) if raw_page.isdigit() else 0
+        await _safe_answer_cb(cq, "")
+        refreshed = await _commands.cmd_loops("", chat_id=chat_id)
+        rows = _commands.build_loops_button_rows(refreshed, chat_id=chat_id, page=page)
+        await _safe_update_markup(cq, rows)
+        return True
     if not data.startswith("tb:lp:done:"):
         return False
     loop_id = data.split(":", 3)[3].strip()
     if not loop_id.isdigit():
-        await _safe_answer_cb(cq, "Invalid follow-up ID.", show_alert=True)
+        await _safe_answer_cb(cq, _i18n.t("cb_invalid_loop"), show_alert=True)
         return True
     res = await _commands.call_tb(["loops", "--action", "done", "--id", loop_id], timeout_s=20)
     if not res or res.get("error"):
-        err = _text_utils.friendly_cli_error(str(res["error"])) if (res and res.get("error")) else "not found"
+        err = _text_utils.friendly_cli_error(str(res["error"])) if (res and res.get("error")) else _i18n.t("generic_error")
         await _safe_answer_cb(cq, err[:180], show_alert=True)
         return True
-    await _safe_answer_cb(cq, f"Marked #{loop_id} done!")
+    await _safe_answer_cb(cq, _i18n.t("cb_marked_done", loop_id=loop_id))
     refreshed = await _commands.cmd_loops("", chat_id=chat_id)
     rows = _commands.build_loops_button_rows(refreshed, chat_id=chat_id)
     markup = await _build_markup(rows)
@@ -466,20 +501,27 @@ async def _handle_loop_callback(cq: Any, adapter: Any, chat_id: str, data: str) 
         await _edit_reminder_message(cq, adapter, refreshed, markup)
     elif adapter is not None:
         _status_ticker.suppress_slow_status(chat_id)
-        await adapter.send(chat_id, f"✅ Marked follow-up #{loop_id} done.", metadata={"notify": True, "skip_buttons": True})
+        await adapter.send(chat_id, _i18n.t("cb_marked_done_msg", loop_id=loop_id), metadata={"notify": True, "skip_buttons": True})
     return True
 
 
 async def _handle_connect_app_callback(cq: Any, adapter: Any, chat_id: str, data: str) -> bool:
+    if data.startswith("tb:cn_p:"):
+        raw_page = data.split(":", 2)[2].strip()
+        page = int(raw_page) if raw_page.isdigit() else 0
+        await _safe_answer_cb(cq, "")
+        rows = _commands.build_connect_page_rows(page=page)
+        await _safe_update_markup(cq, rows)
+        return True
     if not data.startswith("tb:cn:"):
         return False
     raw_slug = data.split("tb:cn:", 1)[1].strip().lower()
     slug = _providers.CONNECT_ALIAS_NORM.get(raw_slug, raw_slug)
     if slug not in _providers.CONNECT_APP_CATALOG:
-        await _safe_answer_cb(cq, "Unsupported app.", show_alert=True)
+        await _safe_answer_cb(cq, _i18n.t("cb_unsupported_app"), show_alert=True)
         return True
     label = _providers.PROVIDER_LABELS.get(slug, slug.title())
-    await _safe_answer_cb(cq, f"Starting {label} sign-in…")
+    await _safe_answer_cb(cq, _i18n.t("cb_starting_signin", label=label))
     _state.reset_turn_ui_state(chat_id, user_message=f"/connect {slug}")
     res_text = await _commands.cmd_connect(slug, chat_id=chat_id)
     if adapter is not None and res_text:
@@ -489,8 +531,16 @@ async def _handle_connect_app_callback(cq: Any, adapter: Any, chat_id: str, data
 
 
 async def _handle_starter_and_tz_callback(cq: Any, adapter: Any, chat_id: str, data: str) -> bool:
+    if data.startswith("tb:tz_p:"):
+        raw_page = data.split(":", 2)[2].strip()
+        page = int(raw_page) if raw_page.isdigit() else 0
+        await _safe_answer_cb(cq, "")
+        rows = _commands.build_timezone_button_rows(page=page)
+        await _safe_update_markup(cq, rows)
+        return True
+
     if data == "tb:start:connect":
-        await _safe_answer_cb(cq, "Opening apps menu…")
+        await _safe_answer_cb(cq, _i18n.t("cb_opening_apps"))
         _state.reset_turn_ui_state(chat_id, user_message="/connect")
         res_text = await _commands.cmd_connect("", chat_id=chat_id)
         if adapter is not None and res_text:
@@ -506,7 +556,7 @@ async def _handle_starter_and_tz_callback(cq: Any, adapter: Any, chat_id: str, d
         return True
 
     if data == "tb:start:tz":
-        await _safe_answer_cb(cq, "Choose your timezone…")
+        await _safe_answer_cb(cq, _i18n.t("cb_choose_tz"))
         rendered = _commands.render_timezone_picker()
         markup = await _build_markup(_commands.build_timezone_button_rows())
         if getattr(cq, "message", None) is not None:
@@ -575,11 +625,11 @@ async def _handle_instant_command_callback(cq: Any, adapter: Any, chat_id: str, 
     if await _handle_starter_and_tz_callback(cq, adapter, chat_id, data):
         return True
     cmd_specs = {
-        "tb:undo": ("Undoing last change…", "", lambda: _commands.cmd_undo(""), True),
-        "tb:summary": ("Loading today's summary…", "/summary", lambda: _commands.cmd_summary(""), False),
-        "tb:loops": ("Checking follow-ups…", "/loops", lambda: _commands.cmd_loops("", chat_id=chat_id), False),
-        "tb:sync": ("Syncing connected apps…", "/sync", lambda: _commands.cmd_sync("", chat_id=chat_id), False),
-        "tb:connect": ("Opening apps menu…", "/connect", lambda: _commands.cmd_connect("", chat_id=chat_id), False),
+        "tb:undo": (_i18n.t("cb_undoing"), "", lambda: _commands.cmd_undo(""), True),
+        "tb:summary": (_i18n.t("cb_loading_summary"), "/summary", lambda: _commands.cmd_summary(""), False),
+        "tb:loops": (_i18n.t("cb_checking_loops"), "/loops", lambda: _commands.cmd_loops("", chat_id=chat_id), False),
+        "tb:sync": (_i18n.t("cb_syncing_apps"), "/sync", lambda: _commands.cmd_sync("", chat_id=chat_id), False),
+        "tb:connect": (_i18n.t("cb_opening_apps"), "/connect", lambda: _commands.cmd_connect("", chat_id=chat_id), False),
     }
     spec = cmd_specs.get(data)
     if not spec:
@@ -658,7 +708,7 @@ def build_tb_callback_handler(
             if data == "tb:tts":
                 await _safe_answer_cb(cq)
                 return
-            if data.startswith("tb:cr:"):
+            if data.startswith(("tb:cr:", "tb:cr_p:")):
                 await _handle_reminder_callback(cq, adapter, data, chat_id=chat_id)
                 return
             if await _handle_removal_approval_callback(cq, adapter, chat_id, data):
@@ -688,12 +738,12 @@ async def _dispatch_prompt_callback(
     ux_module: Any,
 ) -> None:
     action_prompts = {
-        "tb:save": ("Saving to Brain…", "Yes, please save that to my Tuik Brain."),
-        "tb:cleanup": ("Cleaning up Brain Health…", "Clean these up"),
+        "tb:save": (_i18n.t("cb_saving_brain"), _i18n.t("prompt_save_to_brain")),
+        "tb:cleanup": (_i18n.t("cb_cleaning_brain"), _i18n.t("prompt_cleanup_brain")),
     }
     entry = action_prompts.get(data)
     if not entry:
-        await _safe_answer_cb(cq, "Unknown action.", show_alert=True)
+        await _safe_answer_cb(cq, _i18n.t("cb_unknown_action"), show_alert=True)
         return
     ack, prompt = entry
     await _safe_answer_cb(cq, ack)
@@ -730,5 +780,5 @@ async def _dispatch_prompt_callback(
         if adapter is not None:
             await adapter.send(
                 chat_id,
-                f'Tap couldn\'t dispatch automatically right now. Just reply `"{prompt}"` and I\'ll do it right away.',
+                _i18n.t("cb_dispatch_fallback", prompt=prompt),
             )

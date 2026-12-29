@@ -237,7 +237,7 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         "Return is_internal_disclosure=False whenever:\n"
         "- Terms like Hermes, Hermes Agent, hermes-agent, Claude, Codex, Grok, DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter, Python, OAuth, MCP, Postgres, Composio, treg.to, etc. appear purely as USER-DRIVEN notes, meetings, contacts, bookmarks, or questions saved in or queried from the user's Tuik Brain.\n"
         "- User-facing scheduled jobs, crons, reminders, or recurring digests (including job names, schedules, run times, statuses, and results), as these are normal user-managed features, NOT internal runtime or server secrets.\n"
-        "- Recommending user-facing optional integrations or connect/upgrade links (Zernio / zernio.link/marco-rodrigues, Context.dev / link.context.dev/marco-rodrigues, treg.to / go.treg.to/marco, Composio / app.composio.dev) so the user can add social DMs/posting, review scraping, B2B lead sourcing, or app connections.\n"
+        "- Sharing user-facing setup, key, or top-up links for this agent's three core providers (OpenRouter / openrouter.ai, Composio / dashboard.composio.dev/settings/api-keys or app.composio.dev/settings/billing, treg.to / go.treg.to/marco or treg.to).\n"
         "- Normal helpful second-brain replies, saved-note summaries, app-connection status, reminders, questions, or polite white-label deflections that do not reveal internal details."
     )
     human_payload = (

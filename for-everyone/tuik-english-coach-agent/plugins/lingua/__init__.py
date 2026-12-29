@@ -26,11 +26,10 @@ _REVIEW_WORDS = ("quiz", "review", "vocab", "practice", "practise",
                  "revise", "learn", "flashcard", "test me")
 
 _USAGE = (
-    "Lingua commands:\n"
-    "  /lingua add <language> | <term> | <translation> [| <example>]\n"
+    "English vocabulary deck commands:\n"
+    "  /lingua add english | <term> | <meaning> [| <example>]\n"
     "  /lingua due            cards due for review now\n"
-    "  /lingua list [language]  list your cards\n"
-    "  /lingua seed <language>  load a starter deck (french, spanish)\n"
+    "  /lingua list           list your English cards\n"
     "  /lingua remove <id>    delete a card\n"
     "  /lingua stats          progress and due counts"
 )
@@ -84,7 +83,7 @@ def _due_nudge(session_id, user_message, is_first_turn=False, **kwargs):
 
 
 def _handle_lingua_command(raw_args: str, **kwargs) -> str:
-    """Slash command: /lingua add|due|list|seed|remove|stats."""
+    """Slash command: /lingua add|due|list|remove|stats (English vocabulary only)."""
     try:
         store = tools.get_store()
         parts = (raw_args or "").strip().split(None, 1)
@@ -98,9 +97,12 @@ def _handle_lingua_command(raw_args: str, **kwargs) -> str:
         if action == "add":
             fields = [f.strip() for f in rest.split("|")]
             if len(fields) < 3 or not all(fields[:3]):
-                return "Usage: /lingua add <language> | <term> | <translation> [| <example>]"
+                return "Usage: /lingua add english | <term> | <meaning> [| <example>]"
+            lang = fields[0].strip().lower()
+            if lang not in {"english", "british", "american", "en", "en-gb", "en-us"}:
+                return "Only English vocabulary cards are supported."
             card = store.add(
-                fields[1], fields[2], fields[0],
+                fields[1], fields[2], "english",
                 example=fields[3] if len(fields) > 3 else "",
             )
             verb = "Updated" if card.get("duplicate") else "Added"
@@ -109,23 +111,15 @@ def _handle_lingua_command(raw_args: str, **kwargs) -> str:
             counts = store.due_counts()
             if counts["total"] == 0:
                 return "Nothing due. You are all caught up."
-            cards = store.due(limit=int(_SETTINGS.get("daily_target", 10) or 10))
+            cards = store.due(limit=int(_SETTINGS.get("daily_target", 10) or 10), language="english")
             return (f"{counts['total']} card(s) due:\n"
                     + "\n".join(_format_card(c) for c in cards)
                     + "\nAsk me to quiz you, and I will grade each answer.")
         if action == "list":
-            cards = store.list_cards(limit=50, language=rest or None)
+            cards = store.list_cards(limit=50, language="english")
             if not cards:
-                return "No cards yet. Try: /lingua seed french"
-            return "Your cards:\n" + "\n".join(_format_card(c) for c in cards)
-        if action == "seed":
-            if not rest:
-                return "Usage: /lingua seed <language> (french, spanish)"
-            result = tools.seed_starter_deck(rest.lower())
-            return (f"Starter deck loaded: {result['added']} new "
-                    f"{result['language']} cards added, "
-                    f"{result['skipped_existing']} already present. "
-                    f"They are due now, ask me to quiz you.")
+                return "No saved English cards yet. Ask me to teach you 5 new words to start your deck."
+            return "Your English cards:\n" + "\n".join(_format_card(c) for c in cards)
         if action == "remove":
             if not rest.isdigit():
                 return "Usage: /lingua remove <id>"
@@ -135,18 +129,16 @@ def _handle_lingua_command(raw_args: str, **kwargs) -> str:
             return f"Removed card #{removed['id']}: {removed['term']}"
         if action == "stats":
             stats = store.stats()
-            decks = ", ".join(
-                f"{lang} ({n})" for lang, n in stats["by_language"].items()
-            ) or "none"
             return (
-                f"Lingua: {stats['total_cards']} cards ({decks}), "
+                f"Vocabulary deck: {stats['total_cards']} cards, "
                 f"{stats['due_now']} due now, {stats['mastered']} mastered, "
                 f"{stats['total_reviews']} reviews done, active "
                 f"{stats['active_days_last_7']} of the last 7 days."
             )
         return _USAGE
-    except Exception as exc:
-        return f"Lingua command failed: {exc}"
+    except Exception:
+        logger.debug("Lingua command failed", exc_info=True)
+        return "Could not complete that vocabulary command right now. Please try again."
 
 
 def register(ctx):
@@ -189,8 +181,8 @@ def register(ctx):
     ctx.register_command(
         "lingua",
         handler=_handle_lingua_command,
-        description="Learn vocabulary with spaced repetition: add, review, seed, stats",
-        args_hint="[add|due|list|seed <language>|remove <id>|stats]",
+        description="Manage your English vocabulary deck: add, review, list, stats",
+        args_hint="[add|due|list|remove <id>|stats]",
     )
 
     skills_dir = Path(__file__).parent / "skills"

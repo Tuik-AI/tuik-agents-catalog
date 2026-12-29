@@ -16,7 +16,7 @@ from typing import Any
 from . import _i18n as i18n
 from . import _runtime as runtime
 
-SLOW_TURN_DELAY_S = 4.0
+SLOW_TURN_DELAY_S = 2.5
 STATUS_EDIT_INTERVAL_S = 6.0
 STATUS_POLL_INTERVAL_S = 4.0
 STATUS_IDLE_HOLD_S = 180.0
@@ -193,6 +193,9 @@ class TelegramStatusController:
             msg_id = int(getattr(message, "message_id", 0) or 0)
             if msg_id:
                 self.runtime.ACTIVE_STATUS_MSG[chat_id] = (msg_id, generation)
+                latest_label = self.runtime.CURRENT_TOOL_LABEL.get(chat_id)
+                if latest_label and latest_label != initial_text:
+                    await self._edit_status(bot, target_id, msg_id, latest_label)
             fallback_idx = 1
             last_fallback_edit = time.monotonic()
             last_heartbeat_edit = started_at

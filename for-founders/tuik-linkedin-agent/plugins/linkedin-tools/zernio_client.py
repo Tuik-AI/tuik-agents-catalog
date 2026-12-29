@@ -67,10 +67,10 @@ def _handle_zernio_http_error(exc: urllib.error.HTTPError) -> dict[str, Any]:
     if exc.code == 422 and "duplicate" in err_msg.lower():
         return {"ok": False, "error": "LinkedIn rejected this post because it duplicates a previously published post."}
     if exc.code == 401:
-        return {"ok": False, "error": "Publishing credentials were rejected — please check the publishing API key."}
+        return {"ok": False, "error": "Publishing credentials were rejected. Please check your Zernio key in /keys."}
     if code in {"reconnect_required", "linkedin_reconnect_required"}:
-        return {"ok": False, "reconnect_required": True, "error": "Your LinkedIn connection expired — tap /connect to sign back in."}
-    return {"ok": False, "status": exc.code, "code": code, "error": err_msg or f"Publishing service returned HTTP {exc.code}."}
+        return {"ok": False, "reconnect_required": True, "error": "Your LinkedIn connection expired. Tap /connect to sign back in."}
+    return {"ok": False, "status": exc.code, "code": code, "error": err_msg or "The publishing service couldn't complete that request right now. Please try again."}
 
 
 def _zernio_request(
@@ -87,7 +87,7 @@ def _zernio_request(
             "ok": False,
             "needs_setup": True,
             "setup_url": ZERNIO_SETUP_URL,
-            "error": f"Social publishing and DMs aren't connected yet. Connect Zernio here: {ZERNIO_SETUP_URL}",
+            "error": f"LinkedIn publishing isn't connected yet. Connect Zernio here: {ZERNIO_SETUP_URL}",
         }
 
     url = f"{ZERNIO_BASE}/{path.lstrip('/')}"
@@ -111,7 +111,7 @@ def _zernio_request(
     except urllib.error.HTTPError as exc:
         return _handle_zernio_http_error(exc)
     except Exception:
-        return {"ok": False, "error": "Couldn't reach the publishing service right now — please try again shortly."}
+        return {"ok": False, "error": "Couldn't reach the publishing service right now. Please try again shortly."}
 
 
 def _resolve_profile_id() -> str:
@@ -206,13 +206,13 @@ def _put_image(upload_url: str, mime: str, data: bytes) -> dict[str, Any]:
     try:
         with urlopen_checked(put_req, timeout=60, block_private_ips=True) as resp:
             if not 200 <= resp.status < 300:
-                return {"ok": False, "error": f"Image storage upload returned HTTP {resp.status}."}
+                return {"ok": False, "error": "Image upload didn't complete. Please try again."}
     except ValueError as exc:
         return {"ok": False, "error": str(exc)}
-    except urllib.error.HTTPError as exc:
-        return {"ok": False, "error": f"Image upload failed with HTTP {exc.code}."}
+    except urllib.error.HTTPError:
+        return {"ok": False, "error": "Image upload failed. Please try again."}
     except Exception:
-        return {"ok": False, "error": "Failed uploading image to publishing storage — please try again."}
+        return {"ok": False, "error": "Failed uploading image to publishing storage. Please try again."}
     return {"ok": True}
 
 
@@ -312,7 +312,7 @@ def _build_publish_payload(
         payload["publishNow"] = True
     elif clean_mode == "schedule":
         if not scheduled_for.strip():
-            return None, {"ok": False, "error": "scheduled_for (ISO-8601 timestamp) is required when mode='schedule'."}
+            return None, {"ok": False, "error": "Please pick a date and time before scheduling this post."}
         payload["scheduledFor"] = scheduled_for.strip()
     else:
         payload["isDraft"] = True
@@ -324,7 +324,7 @@ def _validate_publish(content: str, mode: str, approved_by_user: bool) -> tuple[
     if not clean_text:
         return "", "", {"ok": False, "error": "Post content cannot be empty."}
     if len(clean_text) > 3000:
-        return "", "", {"ok": False, "error": f"Post is {len(clean_text)} characters — LinkedIn's limit is 3,000."}
+        return "", "", {"ok": False, "error": f"Post is {len(clean_text)} characters, and LinkedIn's limit is 3,000."}
     clean_mode = normalize_mode(mode)
     if clean_mode not in {"draft", "now", "schedule"}:
         return "", "", {"ok": False, "error": "mode must be 'draft', 'now', or 'schedule'."}

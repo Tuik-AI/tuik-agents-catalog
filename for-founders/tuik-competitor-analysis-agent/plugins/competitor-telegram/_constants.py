@@ -21,6 +21,7 @@ for _shared_name in ("comp_http_utils", "comp_button_selector"):
         with __import__("contextlib").suppress(Exception):
             importlib.reload(sys.modules[_shared_name])
 MAX_USER_CRONS = 5
+MAX_INLINE_BUTTONS = 4
 SLOW_TURN_DELAY_S = 5.0
 
 # Markers that identify messages rendered from our own curated cards.
@@ -38,17 +39,18 @@ HELP_TEXT = (
     "Sends your assistant back to a clean conversation. Your saved brands, competitors and "
     "briefings stay exactly as they are.\n\n"
     "**1. Add Up to 3 of Your Brands & Pick Your Focus (`/brands` or `/brand`)**\n"
-    "Save up to 3 brands/companies you own or want to benchmark (e.g. *1. Tuik*, *2. My Role Model*, *3. Brand 3*). "
+    "Save up to 3 brands/companies you own or want to benchmark (e.g. *1. Acme*, *2. Northstar*, *3. Brand 3*). "
     "Always pick which one is the **Active Focus** so every comparison is tailored to that brand.\n\n"
     "**2. Discover or Add Competitors (`/competitors`)**\n"
     'Ask *"Find competitors for my active brand"* or *"Add Lindy (lindy.ai) as a competitor"*.\n\n'
     "**3. Run Any Competitor Deep-Dive:**\n"
-    "• `/teardown`: Pain points solved, desires fulfilled, benefits, cited data, pricing & website tech stack\n"
+    "• `/teardown`: Customer problems solved, desires fulfilled, benefits, proof, pricing & website tools\n"
     "• `/reviews`: Good (4-5★) vs. Bad (1-3★) reviews across G2, ProductHunt, Trustpilot, Google Maps & Reddit\n"
     "• `/marketing`: Reverse-engineer their best LinkedIn & X posts, paid ads, marketing channels & brand journey\n"
-    "• `/swot`: Full SWOT analysis, differentiation playbook & 2×2 Positioning Chart PNG\n"
+    "• `/swot`: Full SWOT analysis, differentiation playbook & 2×2 Positioning Chart\n"
     "• `/reminders`: Schedule up to 5 recurring competitor watch briefings\n"
-    "• `/credits`: View daily, weekly, or monthly spend & OpenRouter billing"
+    "• `/credits`: View daily, weekly, or monthly spend & OpenRouter billing\n"
+    "• `/keys`: View, add, or update your provider API keys"
 )
 
 REPLY_KEYBOARD_ROWS = [
@@ -127,7 +129,7 @@ MEDIA_LINE_RE = re.compile(r"(?m)^[ \t]*MEDIA:[^\n]+$")
 TOOL_PHASE_LABELS = {
     "competitor_brand_focus": "🎯 Loading your active brand context…",
     "competitor_discover": "🔍 Discovering direct & indirect competitors…",
-    "competitor_analyze_website": "💰 Checking pricing, positioning & website tech…",
+    "competitor_analyze_website": "💰 Checking pricing, positioning & website tools…",
     "competitor_fetch_reviews": "⭐ Pulling real customer reviews & complaints…",
     "competitor_social_and_channels": "📣 Auditing LinkedIn, X & marketing channels…",
     "competitor_render_matrix": "📊 Building SWOT & 2×2 positioning chart…",
@@ -147,7 +149,7 @@ STATUS_FALLBACK_STEPS = (
 
 ACTION_LABELS = {
     "discover_competitors": ("🔍 Find Competitors", "ca:act:discover"),
-    "teardown_pricing_tech": ("💰 Pricing & Tech Stack", "ca:act:teardown"),
+    "teardown_pricing_tech": ("💰 Pricing & Site Tools", "ca:act:teardown"),
     "fetch_reviews": ("⭐ Good & Bad Reviews", "ca:act:reviews"),
     "marketing_and_posts": ("📱 Posts & Channels", "ca:act:marketing"),
     "swot_and_matrix": ("⚔️ SWOT & 2×2 Chart", "ca:act:swot"),
@@ -161,7 +163,7 @@ ACTION_PROMPTS = {
     ),
     "ca:act:teardown": (
         "Analyze the value proposition, problems solved, desires fulfilled, benefits, cited proof data, "
-        "pricing structure, and website technographics for my active brand's competitors."
+        "pricing structure, and website tools for my active brand's competitors."
     ),
     "ca:act:reviews": (
         "Find good (4-5 star) and bad (1-3 star) customer reviews on G2, ProductHunt, Trustpilot, "
@@ -172,7 +174,7 @@ ACTION_PROMPTS = {
         "and examine their marketing channels, paid ads, brand identity, and customer journey."
     ),
     "ca:act:swot": (
-        "Conduct a SWOT analysis, differentiation playbook, and render a 2x2 positioning matrix chart "
+        "Conduct a SWOT analysis, differentiation playbook, and render a 2x2 positioning chart "
         "comparing my active focus brand against its competitors."
     ),
     "ca:prompt:add_brand": (

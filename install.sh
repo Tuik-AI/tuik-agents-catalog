@@ -96,16 +96,34 @@ fetch_remote_catalog() {
     fi
   fi
 
-  echo "Error: Could not download the Tuik Agents Catalog from ${TUIK_REPO_URL}." >&2
-  echo "If you have a local copy, run: bash /path/to/tuik-agents-catalog/install.sh" >&2
+  echo "We could not download the Tuik Agents setup files right now." >&2
+  echo "Check your internet connection and try again, or run a local copy if you have one." >&2
   return 1
+}
+
+print_missing_python_help() {
+  local os_name
+  os_name="$(uname -s 2>/dev/null || echo unknown)"
+  echo "Python 3.10 or newer is needed to run Tuik Agents setup." >&2
+  case "$os_name" in
+    Darwin)
+      echo "On Mac, download Python from https://www.python.org/downloads/ (or run: brew install python)." >&2
+      ;;
+    Linux)
+      echo "Install Python 3 first, then re-run this command:" >&2
+      echo "  Ubuntu/Debian: sudo apt-get update && sudo apt-get install -y python3" >&2
+      echo "  Other Linux:   https://www.python.org/downloads/" >&2
+      ;;
+    *)
+      echo "Download Python 3 from https://www.python.org/downloads/ and re-run setup." >&2
+      ;;
+  esac
 }
 
 main() {
   local py_bin
   if ! py_bin="$(find_python)"; then
-    echo "Error: Python 3.10 or newer is required." >&2
-    echo "Install Python 3 first (for Ubuntu/Debian: sudo apt-get update && sudo apt-get install -y python3)." >&2
+    print_missing_python_help
     exit 1
   fi
 

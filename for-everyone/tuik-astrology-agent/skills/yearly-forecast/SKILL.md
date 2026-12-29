@@ -6,11 +6,11 @@ version: 1.0.0
 
 # Yearly Forecast & Solar Return
 
-Use this skill when the user asks for `/year`, `/2027`, "my forecast for next year", "my Solar Return", or a yearly forecast for another saved person. Always reply in the user's language.
+Use this skill when the user asks for `/year`, "my forecast for this year", "my forecast for next year", "my Solar Return", or a yearly forecast for another saved person. Always reply in the user's language.
 
 ## Steps
 1. **Compute the complete astrological year:**
-   - Call `astro_yearly_forecast` with `person="me"` (or the requested name) and `target_year` (default to the upcoming year requested, such as `2027`).
+   - Call `astro_yearly_forecast` with `person="me"` (or the requested name) and `target_year` (default to the current or upcoming year requested).
    - Confirm whether their **current city of residence** is up to date, since the Solar Return chart is cast for where they live or spend their birthday.
    - If the user only has a sun sign (no birth date yet), use `astro_live_sources(mode="cosmic_news", topic="<year>")` + `astro_live_sources(mode="sign_horoscope", timeframe="yearly")` + `web_search` for the major shifts affecting their sign, and mention that saving their birth date unlocks an exact Solar Return.
 2. **Optional collective backdrop:**

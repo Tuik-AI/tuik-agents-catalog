@@ -37,7 +37,7 @@ from pydantic import BaseModel, Field
 
 _LOG = logging.getLogger("linkedin_tools.voice_judge")
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_JUDGE_MODEL = "anthropic/claude-haiku-5.5"
+DEFAULT_JUDGE_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 _JUDGE_CLIENTS: dict[tuple[str, float], Any] = {}
 _VERDICT_CACHE: dict[str, tuple[float, dict[str, Any]]] = {}
 _VERDICT_TTL_S = 120.0
@@ -247,7 +247,7 @@ def _missing_verdict_fail(swaps: list[dict[str, Any]], voice_score: int, simplic
         return f"Voice/simplicity check flagged stiff or unnatural wording: {swap_txt}"
     return (
         f"Voice/simplicity check scored below threshold (voice={voice_score}/10, "
-        f"simplicity={simplicity_score}/10) — rewrite in simpler everyday English matching the saved posts."
+        f"simplicity={simplicity_score}/10): rewrite in simpler everyday English matching the saved posts."
     )
 
 

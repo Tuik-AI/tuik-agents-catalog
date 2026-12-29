@@ -41,6 +41,16 @@ def list_user_reminders() -> list[dict[str, Any]]:
     return [job for job in load_cron_payload().get("jobs", []) if isinstance(job, dict) and not is_system_cron(job)]
 
 
+def find_user_reminder(job_id: str) -> dict[str, Any] | None:
+    jid = str(job_id or "").strip()
+    if not jid:
+        return None
+    for job in list_user_reminders():
+        if str(job.get("id") or "").strip() == jid:
+            return job
+    return None
+
+
 def format_schedule_display(raw_sched: Any) -> str:
     sched = raw_sched
     if isinstance(sched, dict):
@@ -77,59 +87,77 @@ def _write_cron_payload(path: Any, data: dict[str, Any]) -> bool:
     return True
 
 
-def _pause_or_resume(target: dict[str, Any], action: str, jobs: list[dict[str, Any]], name: str) -> tuple[bool, str]:
+def _pause_or_resume(
+    target: dict[str, Any],
+    action: str,
+    jobs: list[dict[str, Any]],
+    name: str,
+    *,
+    lang: str | None = None,
+) -> tuple[bool, str]:
     if action == "resume":
         active_count = sum(1 for job in jobs if isinstance(job, dict) and not is_system_cron(job) and is_active_cron(job))
         if not is_active_cron(target) and active_count >= MAX_USER_CRONS:
-            return False, f"You already have {MAX_USER_CRONS}/{MAX_USER_CRONS} active reminders. Pause or remove one first."
+            return False, li_i18n.t("cron_max_active", lang=lang, max_crons=MAX_USER_CRONS)
         target["enabled"] = True
         target["state"] = "scheduled"
-        return True, f"Resumed '{name}'."
+        return True, li_i18n.t("cron_resumed", lang=lang, name=name)
     target["enabled"] = False
     target["state"] = "paused"
-    return True, f"Paused '{name}'."
+    return True, li_i18n.t("cron_paused", lang=lang, name=name)
 
 
-def mutate_user_reminder(action: str, job_id: str) -> tuple[bool, str]:
+def mutate_user_reminder(action: str, job_id: str, *, lang: str | None = None) -> tuple[bool, str]:
     path = cron_jobs_file()
     data = load_cron_payload()
     jobs = data.get("jobs") or []
     idx = next((i for i, job in enumerate(jobs) if isinstance(job, dict) and str(job.get("id") or "") == job_id), -1)
     if idx < 0:
-        return False, "That reminder wasn't found."
+        return False, li_i18n.t("cron_not_found", lang=lang)
     target = jobs[idx]
     if is_system_cron(target):
-        return False, "Built-in background jobs can't be modified here."
+        return False, li_i18n.t("cron_system_locked", lang=lang)
     name = str(target.get("name") or "Reminder").strip()
 
     if action in {"pause", "resume"}:
-        ok, msg = _pause_or_resume(target, action, jobs, name)
+        ok, msg = _pause_or_resume(target, action, jobs, name, lang=lang)
         if not ok:
             return False, msg
     elif action == "remove":
         jobs.pop(idx)
-        msg = f"Removed '{name}'."
+        msg = li_i18n.t("cron_removed", lang=lang, name=name)
     else:
-        return False, "Unsupported reminder action."
+        return False, li_i18n.t("cron_unsupported", lang=lang)
 
     if not _write_cron_payload(path, data):
-        return False, "Couldn't update that reminder right now."
+        return False, li_i18n.t("cron_save_failed", lang=lang)
     return True, msg
 
 
-def format_reminders_message(*, lang: str | None = None) -> tuple[str, list[dict[str, Any]]]:
-    reminders = list_user_reminders()
+def format_reminders_message(*, lang: str | None = None, page: int = 0) -> tuple[str, list[dict[str, Any]]]:
+    reminders = list_user_reminders()[:10]
     active_count = sum(1 for reminder in reminders if is_active_cron(reminder))
     if not reminders:
         return li_i18n.t("reminders_empty", lang=lang, max_crons=MAX_USER_CRONS), []
     lines = [li_i18n.t("reminders_header", lang=lang, active=active_count, max_crons=MAX_USER_CRONS)]
     active_badge = li_i18n.t("reminders_active", lang=lang)
     paused_badge = li_i18n.t("reminders_paused", lang=lang)
-    for idx, reminder in enumerate(reminders[:10], start=1):
+    for idx, reminder in enumerate(reminders, start=1):
         name = str(reminder.get("name") or "Posting reminder").strip()
         sched = format_schedule_display(reminder.get("schedule_display") or reminder.get("schedule") or "")
         badge = active_badge if is_active_cron(reminder) else paused_badge
         sched_part = f" · {sched}" if sched else ""
         lines.append(f"{idx}. **{name}**{sched_part} · {badge}")
+    if len(reminders) > 2:
+        clamped = max(0, min(int(page), len(reminders) - 1))
+        lines.append(
+            li_i18n.t(
+                "reminders_page_hint",
+                lang=lang,
+                idx=clamped + 1,
+                page=clamped + 1,
+                total=len(reminders),
+            )
+        )
     lines.append(li_i18n.t("reminders_tap_hint", lang=lang))
-    return "\n".join(lines), reminders[:10]
+    return "\n".join(lines), reminders

@@ -99,6 +99,8 @@ def handle_manage_profile(args: dict[str, Any], **_kwargs: Any) -> str:
         return _ok({"found": True, "profile": prof})
 
     if action == "delete":
+        if args.get("confirmed") is not True:
+            return _err("Ask the user to explicitly confirm first, then call delete again with confirmed=true.")
         target = str(args.get("name") or "").strip()
         if not target:
             return _err("Provide the profile name to delete.")
@@ -187,7 +189,8 @@ def handle_sky_and_transits(args: dict[str, Any], **_kwargs: Any) -> str:
 
 
 def handle_yearly_forecast(args: dict[str, Any], **_kwargs: Any) -> str:
-    target_year = int(args.get("target_year") or 2027)
+    raw_year = args.get("target_year")
+    target_year = int(raw_year) if raw_year else ephem.default_forecast_year()
     chart, prof, err = _chart_from_profile_or_args(args)
     if err or chart is None:
         return _err(err or "Birth data is needed to calculate the yearly forecast.")
@@ -318,7 +321,8 @@ def handle_render_wheel(args: dict[str, Any], **_kwargs: Any) -> str:
         return _ok({"image_path": path, "media_line": f"MEDIA:{path}", "chart_type": "natal"})
 
     if ctype == "solar_return":
-        yr = int(args.get("target_year") or 2027)
+        raw_year = args.get("target_year")
+        yr = int(raw_year) if raw_year else ephem.default_forecast_year()
         rel_city = (prof_a or {}).get("current_city") or chart_a["city"]
         rel_country = (prof_a or {}).get("current_country") or chart_a["country"]
         rel_lat = (prof_a or {}).get("current_lat") or chart_a["lat"]

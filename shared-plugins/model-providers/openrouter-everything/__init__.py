@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 _PROVIDER_NAME = "openrouter-everything"
 _BASE_URL_DEFAULT = "https://openrouter.ai/api/v1"
-_TEXT_FALLBACK = "deepseek/deepseek-v4.1-flash-1017"
+_TEXT_FALLBACK = "deepseek/deepseek-v4.1-flash-1214"
 
 
 def _install_root() -> Path | None:
@@ -136,14 +136,15 @@ def _build_profile() -> ProviderProfile:
         env_vars=("OPENROUTER_API_KEY", "OPENROUTER_BASE_URL", "OPENROUTER_TEXT_MODEL"),
         base_url=_base_url(),
         models_url=f"{_base_url()}/models",
-        fallback_models=(
+        fallback_models=tuple(dict.fromkeys((
             text_model,
+            "anthropic/claude-haiku-5.5",
             "anthropic/claude-sonnet-4.6",
             "openai/gpt-5.4",
             "deepseek/deepseek-chat",
             "google/gemini-3.8-flash",
             "qwen/qwen3-plus",
-        ),
+        ))),
         default_aux_model=text_model,
     )
 

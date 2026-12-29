@@ -1,4 +1,4 @@
-"""Telegram inline callback routing and handler installation for Celeste."""
+"""Telegram inline callback routing and handler installation for Astrology Agent."""
 
 from __future__ import annotations
 
@@ -13,11 +13,23 @@ from . import _i18n as i18n
 from . import _runtime as runtime
 from ._constants import ACTION_PROMPTS, CALLBACK_PATTERN
 from ._status import clear_slow_status, start_slow_status
+from ._text import markdown_to_telegram_html
 
 
 async def _answer_callback(query: Any, text: str = "") -> None:
     with contextlib.suppress(Exception):
         await query.answer(text=text[:190] if text else "")
+
+
+def _callback_lang(update: Any, chat_id: str) -> str:
+    query = getattr(update, "callback_query", None)
+    user = getattr(query, "from_user", None)
+    code = i18n.normalize_lang(str(getattr(user, "language_code", "") or ""))
+    existing = runtime.CHAT_LANG_HINT.get(chat_id, "")
+    chosen = existing or code
+    if chat_id and chosen and not existing:
+        runtime.CHAT_LANG_HINT[chat_id] = chosen
+    return i18n.resolve_lang(chosen)
 
 
 async def _send_typing_now(adapter: Any, chat_id: str) -> None:
@@ -34,10 +46,11 @@ async def _send_instant_card(adapter: Any, chat_id: str, text: str, rows: list[l
 
     bot = getattr(adapter, "_bot", None) or getattr(adapter, "bot", None)
     markup = _compose_markup(rows)
+    html_text = markdown_to_telegram_html(text)
     if bot is not None and hasattr(bot, "send_message") and chat_id:
         target: Any = int(chat_id) if chat_id.lstrip("-").isdigit() else chat_id
         with contextlib.suppress(Exception):
-            await bot.send_message(chat_id=target, text=text, parse_mode="Markdown", reply_markup=markup)
+            await bot.send_message(chat_id=target, text=html_text, parse_mode="HTML", reply_markup=markup)
             return
         with contextlib.suppress(Exception):
             await bot.send_message(chat_id=target, text=text, reply_markup=markup)
@@ -50,8 +63,8 @@ async def _send_instant_card(adapter: Any, chat_id: str, text: str, rows: list[l
                 await res
 
 
-async def _notify_undelivered(adapter: Any, chat_id: str) -> None:
-    msg = i18n.t("cb_undelivered")
+async def _notify_undelivered(adapter: Any, chat_id: str, lang: str = "") -> None:
+    msg = i18n.t("cb_undelivered", lang)
     bot = getattr(adapter, "_bot", None) or getattr(adapter, "bot", None)
     if bot is not None and hasattr(bot, "send_message") and chat_id:
         target: Any = int(chat_id) if chat_id.lstrip("-").isdigit() else chat_id
@@ -59,11 +72,63 @@ async def _notify_undelivered(adapter: Any, chat_id: str) -> None:
             await bot.send_message(chat_id=target, text=msg)
 
 
-def _reminder_action(data: str) -> tuple[str, str] | None:
-    for prefix, op in (("rem_pause:", "pause"), ("rem_resume:", "resume"), ("rem_del:", "remove")):
+def _parse_id_and_page(payload: str) -> tuple[str, int]:
+    parts = payload.rsplit(":", 1)
+    if len(parts) == 2 and parts[1].isdigit():
+        return parts[0], int(parts[1])
+    return payload, 0
+
+
+async def _handle_reminder_callback(
+    query: Any,
+    adapter: Any,
+    chat_id: str,
+    data: str,
+    lang: str,
+) -> bool:
+    if data.startswith("rem_page:"):
+        raw_page = data[len("rem_page:"):]
+        page = int(raw_page) if raw_page.isdigit() else 0
+        await _answer_callback(query)
+        text, rows = _cards.format_reminders_card(lang=lang, page=page)
+        await _send_instant_card(adapter, chat_id, text, rows)
+        return True
+
+    if data.startswith("rem_del:"):
+        job_id, page = _parse_id_and_page(data[len("rem_del:"):])
+        await _answer_callback(query)
+        text, rows = _cards.format_reminder_delete_confirm(job_id, page=page, lang=lang)
+        await _send_instant_card(adapter, chat_id, text, rows)
+        return True
+
+    if data.startswith("rem_del_cancel:"):
+        raw_page = data[len("rem_del_cancel:"):]
+        page = int(raw_page) if raw_page.isdigit() else 0
+        await _answer_callback(query, i18n.t("rem_cancelled", lang))
+        text, rows = _cards.format_reminders_card(lang=lang, page=page)
+        await _send_instant_card(adapter, chat_id, text, rows)
+        return True
+
+    if data.startswith("rem_del_ok:"):
+        job_id, page = _parse_id_and_page(data[len("rem_del_ok:"):])
+        ok, message_text = _cards.mutate_user_reminder("remove", job_id, lang=lang)
+        await _answer_callback(query, message_text)
+        if ok:
+            text, rows = _cards.format_reminders_card(lang=lang, page=max(0, page - 1))
+            await _send_instant_card(adapter, chat_id, text, rows)
+        return True
+
+    for prefix, op in (("rem_pause:", "pause"), ("rem_resume:", "resume")):
         if data.startswith(prefix):
-            return op, data[len(prefix) :]
-    return None
+            job_id, page = _parse_id_and_page(data[len(prefix):])
+            ok, message_text = _cards.mutate_user_reminder(op, job_id, lang=lang)
+            await _answer_callback(query, message_text)
+            if ok:
+                text, rows = _cards.format_reminders_card(lang=lang, page=page)
+                await _send_instant_card(adapter, chat_id, text, rows)
+            return True
+
+    return False
 
 
 async def handle_callback_query(update: Any, adapter: Any) -> bool:
@@ -82,48 +147,52 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
     data = str(getattr(query, "data", "") or "")
     if not data.startswith(("cel:", "rem_")):
         return False
-    if not is_authorized_callback(update, adapter):
-        await _answer_callback(query, i18n.t("cb_unauthorized"))
-        return True
 
     message = getattr(query, "message", None)
     chat = getattr(message, "chat", None)
     chat_id = str(getattr(chat, "id", "") or "")
+    lang = _callback_lang(update, chat_id)
+
+    if not is_authorized_callback(update, adapter):
+        await _answer_callback(query, i18n.t("cb_unauthorized", lang))
+        return True
+
     chat_type = str(getattr(chat, "type", "") or "private").lower()
     user_id = callback_sender_id(update)
 
     # Instant cards (0 LLM calls, instant response)
     if data == "cel:signs":
-        await _answer_callback(query, i18n.t("btn_signs"))
-        text, rows = _cards.format_signs_picker_card()
+        await _answer_callback(query, i18n.t("btn_signs", lang))
+        text, rows = _cards.format_signs_picker_card(lang=lang)
+        await _send_instant_card(adapter, chat_id, text, rows)
+        return True
+    if data.startswith("cel:signs:"):
+        element = data[len("cel:signs:"):]
+        await _answer_callback(query)
+        text, rows = _cards.format_signs_picker_card(lang=lang, element=element)
         await _send_instant_card(adapter, chat_id, text, rows)
         return True
     if data == "cel:profiles":
-        await _answer_callback(query, i18n.t("btn_profiles"))
-        text, rows = _cards.format_profiles_card()
+        await _answer_callback(query, i18n.t("btn_profiles", lang))
+        text, rows = _cards.format_profiles_card(lang=lang)
         await _send_instant_card(adapter, chat_id, text, rows)
         return True
     if data == "cel:reminders":
-        await _answer_callback(query, i18n.t("btn_reminders"))
-        text, rows = _cards.format_reminders_card()
+        await _answer_callback(query, i18n.t("btn_reminders", lang))
+        text, rows = _cards.format_reminders_card(lang=lang)
         await _send_instant_card(adapter, chat_id, text, rows)
         return True
 
-    reminder = _reminder_action(data)
-    if reminder:
-        ok, message_text = _cards.mutate_user_reminder(*reminder)
-        await _answer_callback(query, message_text)
-        if ok:
-            text, rows = _cards.format_reminders_card()
-            await _send_instant_card(adapter, chat_id, text, rows)
-        return True
+    if data.startswith("rem_"):
+        if await _handle_reminder_callback(query, adapter, chat_id, data, lang):
+            return True
 
     prompt = ACTION_PROMPTS.get(data, "")
     if not prompt:
-        await _answer_callback(query, i18n.t("cb_done"))
+        await _answer_callback(query, i18n.t("cb_done", lang))
         return True
 
-    await asyncio.gather(_answer_callback(query, i18n.t("cb_on_it")), _send_typing_now(adapter, chat_id))
+    await asyncio.gather(_answer_callback(query, i18n.t("cb_on_it", lang)), _send_typing_now(adapter, chat_id))
 
     source = runtime.LAST_SOURCES.get(chat_id) or _SimpleSource(
         chat_id=chat_id,
@@ -139,7 +208,7 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
 
     delivered = await inject_followup_message(adapter, source, prompt, user_id=user_id, chat_type=chat_type)
     if not delivered:
-        await _notify_undelivered(adapter, chat_id)
+        await _notify_undelivered(adapter, chat_id, lang)
     return True
 
 

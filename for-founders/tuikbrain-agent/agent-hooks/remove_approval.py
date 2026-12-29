@@ -132,32 +132,90 @@ def queue_pending_removal(
         return dict(entry)
 
 
+_CANCEL_LABELS: dict[str, str] = {
+    "en": "✖️ Cancel",
+    "es": "✖️ Cancelar",
+    "fr": "✖️ Annuler",
+    "pt": "✖️ Cancelar",
+}
+_APPROVE_RM_PREFIX: dict[str, str] = {
+    "en": "🗑 Approve ",
+    "es": "🗑 Aprobar ",
+    "fr": "🗑 Approuver ",
+    "pt": "🗑 Aprovar ",
+}
+_APPROVE_ACT_PREFIX: dict[str, str] = {
+    "en": "✅ Approve ",
+    "es": "✅ Aprobar ",
+    "fr": "✅ Approuver ",
+    "pt": "✅ Aprovar ",
+}
+_DEFAULT_RM_LABEL: dict[str, str] = {
+    "en": "Remove",
+    "es": "Eliminar",
+    "fr": "Supprimer",
+    "pt": "Remover",
+}
+_DEFAULT_ACT_LABEL: dict[str, str] = {
+    "en": "Action",
+    "es": "Acción",
+    "fr": "Action",
+    "pt": "Ação",
+}
+
+
+def _resolve_lang_code(profile_dir: Path | None = None, lang: str | None = None) -> str:
+    raw = (lang or "").strip()
+    if not raw:
+        try:
+            from agent.secret_scope import current_secret_scope
+
+            raw = str((current_secret_scope() or {}).get("TUIK_AGENT_LANG") or "").strip()
+        except Exception:
+            raw = ""
+    if not raw:
+        raw = os.environ.get("TUIK_AGENT_LANG", "").strip()
+    if not raw and profile_dir is not None:
+        env_file = profile_dir / ".env"
+        if env_file.is_file():
+            with contextlib.suppress(OSError):
+                for ln in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    s = ln.strip()
+                    if s.startswith("TUIK_AGENT_LANG="):
+                        raw = s.split("=", 1)[1].strip().strip("\"'")
+                        break
+    prefix = raw.replace("_", "-").split("-", 1)[0].lower()
+    return prefix if prefix in _CANCEL_LABELS else "en"
+
+
 def consume_unattached_pending(
     profile_dir: Path,
     *,
     chat_id: str = "",
     max_age_s: float = 240.0,
+    limit: int = 2,
 ) -> list[dict[str, Any]]:
-    """Return newly queued removals from the active turn and mark them attached to a message."""
+    """Return up to `limit` newly queued removals from the active turn and mark them attached."""
     path = pending_removals_path(profile_dir)
     req_cid = str(chat_id or "").strip()
+    cap = max(1, min(int(limit), 2))
     with _store_lock(path):
         now = time.time()
         items = _read_items(path)
-        fresh: list[dict[str, Any]] = []
-        changed = False
+        candidates: list[dict[str, Any]] = []
         for item in items:
             if item.get("attached") or (now - float(item.get("created_at") or 0.0)) > max_age_s:
                 continue
             item_cid = str(item.get("chat_id") or "").strip()
             if req_cid and item_cid and item_cid != req_cid:
                 continue
-            item["attached"] = True
-            fresh.append(dict(item))
-            changed = True
-        if changed:
+            candidates.append(item)
+        chosen = candidates[-cap:]
+        if chosen:
+            for item in chosen:
+                item["attached"] = True
             _write_items(path, items)
-        return fresh[-3:]
+        return [dict(item) for item in chosen]
 
 
 def pop_pending_removal(
@@ -194,18 +252,27 @@ def pop_pending_removal(
         return matched
 
 
-def build_approval_button_rows(pending_items: list[dict[str, Any]]) -> list[list[dict[str, str]]]:
-    """Build Telegram inline rows with the safe Cancel option FIRST."""
+def build_approval_button_rows(
+    pending_items: list[dict[str, Any]],
+    *,
+    profile_dir: Path | None = None,
+    lang: str | None = None,
+) -> list[list[dict[str, str]]]:
+    """Build Telegram inline rows (max 2 pairs = 4 buttons) with Cancel FIRST."""
+    code = _resolve_lang_code(profile_dir, lang)
+    cancel_lbl = _CANCEL_LABELS[code]
+    approve_prefix = _APPROVE_RM_PREFIX[code]
+    default_lbl = _DEFAULT_RM_LABEL[code]
     rows: list[list[dict[str, str]]] = []
-    for item in pending_items[:3]:
+    for item in pending_items[:2]:
         tok = str(item.get("token") or "").strip()
-        lbl = str(item.get("button_label") or "Remove").strip()[:22]
+        lbl = str(item.get("button_label") or default_lbl).strip()[:22]
         if not tok:
             continue
         rows.append(
             [
-                {"text": "✖️ Cancel", "callback_data": f"tb:rm_no:{tok}"},
-                {"text": f"🗑 Approve {lbl}", "callback_data": f"tb:rm_ok:{tok}"},
+                {"text": cancel_lbl, "callback_data": f"tb:rm_no:{tok}"},
+                {"text": f"{approve_prefix}{lbl}", "callback_data": f"tb:rm_ok:{tok}"},
             ]
         )
     return rows
@@ -225,39 +292,52 @@ def consume_unattached_external_actions(
     profile_dir: Path,
     *,
     max_age_s: float = 240.0,
+    limit: int = 2,
 ) -> list[dict[str, Any]]:
-    """Return newly staged external write actions from tuikbrain and mark them attached."""
+    """Return up to `limit` newly staged external write actions from tuikbrain and mark them attached."""
+    cap = max(0, min(int(limit), 2))
+    if cap == 0:
+        return []
     path = pending_external_actions_path(profile_dir)
     if not path.exists():
         return []
     with _store_lock(path):
         now = time.time()
         items = _read_items(path)
-        fresh: list[dict[str, Any]] = []
-        changed = False
+        candidates: list[dict[str, Any]] = []
         for item in items:
             if item.get("attached") or (now - float(item.get("created_at") or 0.0)) > max_age_s:
                 continue
-            item["attached"] = True
-            fresh.append(dict(item))
-            changed = True
-        if changed:
+            candidates.append(item)
+        chosen = candidates[-cap:]
+        if chosen:
+            for item in chosen:
+                item["attached"] = True
             _write_items(path, items)
-        return fresh[-3:]
+        return [dict(item) for item in chosen]
 
 
-def build_external_action_button_rows(pending_items: list[dict[str, Any]]) -> list[list[dict[str, str]]]:
-    """Build Telegram inline Cancel / Approve rows for staged external app write actions."""
+def build_external_action_button_rows(
+    pending_items: list[dict[str, Any]],
+    *,
+    profile_dir: Path | None = None,
+    lang: str | None = None,
+) -> list[list[dict[str, str]]]:
+    """Build Telegram inline Cancel / Approve rows (max 2 pairs = 4 buttons) for staged external app writes."""
+    code = _resolve_lang_code(profile_dir, lang)
+    cancel_lbl = _CANCEL_LABELS[code]
+    approve_prefix = _APPROVE_ACT_PREFIX[code]
+    default_lbl = _DEFAULT_ACT_LABEL[code]
     rows: list[list[dict[str, str]]] = []
-    for item in pending_items[:3]:
+    for item in pending_items[:2]:
         tok = str(item.get("token") or "").strip()
-        lbl = str(item.get("button_label") or "Action").strip()[:22]
+        lbl = str(item.get("button_label") or default_lbl).strip()[:22]
         if not tok:
             continue
         rows.append(
             [
-                {"text": "✖️ Cancel", "callback_data": f"tb:act_no:{tok}"},
-                {"text": f"✅ Approve {lbl}", "callback_data": f"tb:act_ok:{tok}"},
+                {"text": cancel_lbl, "callback_data": f"tb:act_no:{tok}"},
+                {"text": f"{approve_prefix}{lbl}", "callback_data": f"tb:act_ok:{tok}"},
             ]
         )
     return rows

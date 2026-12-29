@@ -16,7 +16,9 @@ import zernio_client
 
 _SECRET_SCRUB_RE = re.compile(
     r"(?:sk-or-v1-[A-Za-z0-9_-]{16,}|sk_[A-Za-z0-9_-]{20,}|Sk_[A-Za-z0-9_-]{20,}|"
-    r"sk-ant-[A-Za-z0-9_-]{16,}|treg_[A-Za-z0-9_-]{12,}|AIzaSy[A-Za-z0-9_-]{20,}|"
+    r"sk-ant-[A-Za-z0-9_-]{12,}|ak_[A-Za-z0-9_-]{16,}|ck_[A-Za-z0-9_-]{16,}|"
+    r"ctxt_[A-Za-z0-9_-]{12,}|ntn_[A-Za-z0-9_-]{16,}|"
+    r"treg_[A-Za-z0-9_-]{12,}|AIzaSy[A-Za-z0-9_-]{20,}|"
     r"xox[baprs]-[A-Za-z0-9-]{16,}|ghp_[A-Za-z0-9]{20,})",
 )
 _SAFE_HERMES_IMAGE_RE = (
@@ -127,8 +129,7 @@ def _h_voice_reset(args: dict[str, Any], **_kw: Any) -> str:
                 "ok": False,
                 "approval_required": True,
                 "error": (
-                    "Resetting saved writing style requires explicit confirmation. "
-                    "List what would be cleared and ask the user to confirm first."
+                    "Resetting saved writing style requires tapping the Telegram Cancel/Approve confirmation button."
                 ),
             }
         )
@@ -211,7 +212,7 @@ def _h_draft_delete(args: dict[str, Any], **_kw: Any) -> str:
             {
                 "ok": False,
                 "approval_required": True,
-                "error": "Deleting a draft requires explicit confirmation (approved_by_user=true).",
+                "error": "Deleting a draft requires tapping the Telegram Cancel/Approve confirmation button.",
             }
         )
     draft_id = str(args.get("draft_id") or "").strip()

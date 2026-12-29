@@ -163,16 +163,19 @@ class ScoredSocialLead(BaseModel):
     index: int = Field(description="0-based index of the candidate post from the input list.")
     classification: LeadClassification = Field(
         description=(
-            "active_buyer = explicitly seeking custom AI agents, automation agency/freelancer, Hermes setup, or paid help; "
-            "pain_signal = real business owner/operator expressing operational or broken-agent/Grok-limit/workflow pain they need solved; "
-            "diy_builder = technical hobbyist/developer sharing their own DIY setup with no buying need; "
-            "vendor = AI agency, SaaS tool, consultant, VA, or creator promoting their own product/service/lead-magnet; "
+            "active_buyer = explicitly seeking a B2B software tool, vendor, consultant/agency, implementation partner, or paid help matching the target ICP; "
+            "pain_signal = real business owner/operator expressing operational, pipeline, compliance, or workflow pain they need solved; "
+            "diy_builder = technical hobbyist/developer sharing their own DIY build with no buying need; "
+            "vendor = agency, SaaS tool, consultant, VA, or creator promoting their own product/service/lead-magnet; "
             "recruiter = hiring full-time employees or job-seeker; "
             "noise = unrelated news, politics, crypto, motivational fluff, or empty promo."
         )
     )
     fit_score: int = Field(ge=0, le=100, description="0-100 ICP buyer fit score.")
-    matched_intent: str = Field(default="", description="Short 2-5 word intent label (e.g. 'Custom AI Agent Buyer', 'Hermes Setup', 'Grok Bot Limits').")
+    matched_intent: str = Field(
+        default="",
+        description="Short 2-5 word intent label (e.g. 'CRM Migration Buyer', 'Outbound Pipeline Gap', 'Compliance Audit Need').",
+    )
     detected_geo: str = Field(default="", description="Country inferred from post/profile if clear, else empty string.")
     why_fit: str = Field(default="", description="Crisp 1-line explanation of why this is (or isn't) a fit (<=140 chars).")
     outreach_angle: str = Field(default="", description="Tailored 1-line comment/DM opener referencing their exact post (<=160 chars).")
@@ -401,7 +404,7 @@ def build_queries_from_icp_clusters(
     wanted = [str(n).strip().lower() for n in (cluster_names or []) if str(n).strip()]
     x_raw, li_raw, used_names = _collect_cluster_queries(clusters, wanted, platform)
     if wanted and not used_names:
-        # User renamed ICP clusters since the schedule/caller was created — fall back to all live clusters
+        # User renamed ICP clusters since the schedule/caller was created: fall back to all live clusters
         x_raw, li_raw, used_names = _collect_cluster_queries(clusters, [], platform)
     x_comp = compile_social_queries(x_raw, platform="x", max_per_platform=max_per_platform)["x"] if x_raw else []
     li_comp = compile_social_queries(li_raw, platform="linkedin", max_per_platform=max_per_platform)["linkedin"] if li_raw else []
@@ -709,7 +712,7 @@ def score_social_leads_with_llm(
         "Return JSON with key 'verdicts': a list containing one object per input post index.\n\n"
         "SCORING RUBRIC:\n"
         "- 85-100 (active_buyer): Explicitly asking for recommendations, comparisons, software, tools, services, vendors, or paid help matching the stated goal or ICP (including short questions like 'anyone recommend a good VPS?', 'best tool for X?', 'what do you use for Y?').\n"
-        "- 60-84 (pain_signal): Real user, founder, or operator describing genuine frustration, bottleneck, or unmet need relevant to the stated goal or ICP — NOT pitching their own product.\n"
+        "- 60-84 (pain_signal): Real user, founder, or operator describing genuine frustration, bottleneck, or unmet need relevant to the stated goal or ICP, NOT pitching their own product.\n"
         "- 35-59 (diy_builder): Technical person bragging about, sharing, or teaching a DIY build they made, without asking for a tool/recommendation/help.\n"
         "- 0-34 (vendor / recruiter / noise): Anyone promoting/selling their own tool, agency, service, course, newsletter, affiliate link, or free guide; hiring full-time employees; job seekers; unrelated news/politics/crypto/memes/quotes.\n\n"
         "CRITICAL RULES:\n"

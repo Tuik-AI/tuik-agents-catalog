@@ -15,7 +15,9 @@ import json
 import os
 from pathlib import Path
 import re
+import secrets
 import threading
+import time
 from typing import Any
 
 MAX_USER_CRONS = 5
@@ -268,3 +270,167 @@ def consume_live_approval(profile_dir: Path, chat_id: str = "") -> bool:
             return write_private_json(path, gate)
     except OSError:
         return False
+
+
+CONFIRMATION_TTL_S = 600.0
+MAX_PENDING_CONFIRMATIONS = 16
+
+
+def pending_confirmations_path(profile_dir: Path) -> Path:
+    return profile_dir / "workspace" / "pending_confirmations.json"
+
+
+def _pending_confirmations_lock_path(profile_dir: Path) -> Path:
+    return profile_dir / "workspace" / ".pending_confirmations.lock"
+
+
+@contextlib.contextmanager
+def _confirmations_lock(profile_dir: Path) -> Iterator[None]:
+    lock_path = _pending_confirmations_lock_path(profile_dir)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX)
+        yield
+    finally:
+        with contextlib.suppress(OSError):
+            fcntl.flock(fd, fcntl.LOCK_UN)
+        with contextlib.suppress(OSError):
+            os.close(fd)
+
+
+def _prune_confirmations(items: list[Any], now: float) -> list[dict[str, Any]]:
+    kept: list[dict[str, Any]] = []
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        tok = str(item.get("token") or "").strip()
+        exp = float(item.get("expires_at") or 0.0)
+        if tok and exp > now:
+            kept.append(item)
+    return kept[-MAX_PENDING_CONFIRMATIONS:]
+
+
+def _read_confirmations(profile_dir: Path) -> list[dict[str, Any]]:
+    path = pending_confirmations_path(profile_dir)
+    if not path.exists():
+        return []
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return []
+    if not isinstance(raw, dict) or not isinstance(raw.get("items"), list):
+        return []
+    return _prune_confirmations(raw["items"], time.time())
+
+
+def queue_pending_confirmation(
+    profile_dir: Path,
+    *,
+    kind: str,
+    summary: str,
+    button_label: str = "",
+    args: dict[str, Any] | None = None,
+    chat_id: str = "",
+    attached: bool = False,
+) -> dict[str, Any]:
+    """Queue a one-shot destructive action that can execute ONLY via Telegram Approve button."""
+    path = pending_confirmations_path(profile_dir)
+    norm_cid = str(chat_id or "").strip()
+    clean_args = dict(args or {})
+    norm_args = json.dumps(clean_args, sort_keys=True, ensure_ascii=False)
+    with _confirmations_lock(profile_dir):
+        now = time.time()
+        items = _read_confirmations(profile_dir)
+        for item in reversed(items):
+            if (
+                item.get("kind") == kind
+                and str(item.get("chat_id") or "").strip() == norm_cid
+                and json.dumps(item.get("args") or {}, sort_keys=True, ensure_ascii=False) == norm_args
+                and (now - float(item.get("created_at") or 0.0)) <= 120.0
+            ):
+                item["summary"] = str(summary)[:240]
+                if button_label:
+                    item["button_label"] = str(button_label)[:28]
+                item["attached"] = bool(attached)
+                item["expires_at"] = now + CONFIRMATION_TTL_S
+                write_private_json(path, {"items": items})
+                return dict(item)
+
+        entry = {
+            "token": secrets.token_hex(6),
+            "kind": str(kind),
+            "summary": str(summary)[:240],
+            "button_label": str(button_label)[:28],
+            "args": clean_args,
+            "chat_id": norm_cid,
+            "created_at": now,
+            "expires_at": now + CONFIRMATION_TTL_S,
+            "attached": bool(attached),
+        }
+        items.append(entry)
+        write_private_json(path, {"items": _prune_confirmations(items, now)})
+        return dict(entry)
+
+
+def consume_unattached_confirmations(
+    profile_dir: Path,
+    *,
+    chat_id: str = "",
+    max_age_s: float = 240.0,
+) -> list[dict[str, Any]]:
+    """Return newly queued destructive confirmations for this chat and mark them attached."""
+    path = pending_confirmations_path(profile_dir)
+    req_cid = str(chat_id or "").strip()
+    with _confirmations_lock(profile_dir):
+        now = time.time()
+        items = _read_confirmations(profile_dir)
+        fresh: list[dict[str, Any]] = []
+        changed = False
+        for item in items:
+            if item.get("attached") or (now - float(item.get("created_at") or 0.0)) > max_age_s:
+                continue
+            item_cid = str(item.get("chat_id") or "").strip()
+            if req_cid and item_cid and item_cid != req_cid:
+                continue
+            item["attached"] = True
+            fresh.append(dict(item))
+            changed = True
+        if changed:
+            write_private_json(path, {"items": items})
+        # Max 2 pairs (2 * 2 = 4 buttons) to respect the hard <= 4 button cap.
+        return fresh[-2:]
+
+
+def pop_pending_confirmation(
+    profile_dir: Path,
+    token: str,
+    *,
+    chat_id: str = "",
+) -> dict[str, Any] | None:
+    """Atomically consume one pending confirmation by callback token."""
+    tok = str(token or "").strip()
+    if not tok:
+        return None
+    path = pending_confirmations_path(profile_dir)
+    req_cid = str(chat_id or "").strip()
+    with _confirmations_lock(profile_dir):
+        now = time.time()
+        items = _read_confirmations(profile_dir)
+        matched: dict[str, Any] | None = None
+        remaining: list[dict[str, Any]] = []
+        for item in items:
+            item_cid = str(item.get("chat_id") or "").strip()
+            cid_ok = not (req_cid and item_cid and item_cid != req_cid)
+            if (
+                matched is None
+                and cid_ok
+                and str(item.get("token") or "") == tok
+                and float(item.get("expires_at") or 0.0) > now
+            ):
+                matched = dict(item)
+                continue
+            remaining.append(item)
+        if matched is not None:
+            write_private_json(path, {"items": remaining})
+        return matched

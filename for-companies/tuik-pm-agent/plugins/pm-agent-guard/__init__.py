@@ -44,11 +44,10 @@ def _load_sibling(name: str):
 
 
 _i18n = _load_sibling("_i18n")
+_decision_mod = _load_sibling("decision_api")
 _ui_mod = _load_sibling("slack_ui_selector")
 _status_mod = _load_sibling("slack_status")
 _gate_mod = _load_sibling("write_gate")
-_relay_mod = _load_sibling("relay_bridge")
-_relay_mod.install_relay_socket_mode_bridge(PROFILE_HOME)
 
 ALLOWED_MEDIA_ROOTS = tuple(
     os.path.realpath(str(PROFILE_HOME / d))
@@ -1264,7 +1263,6 @@ def _resolve_widget_turn_context(
 def _assemble_widget_blocks(
     buttons: list[dict[str, str]],
     dropdown: Any,
-    url_buttons: list[dict[str, str]] | None = None,
 ) -> list[dict[str, Any]]:
     extra_blocks: list[dict[str, Any]] = []
     if buttons:
@@ -1275,10 +1273,6 @@ def _assemble_widget_blocks(
         dd_blk = _ui_mod.build_slack_dropdown_block(dropdown)
         if dd_blk:
             extra_blocks.append(dd_blk)
-    if url_buttons:
-        url_blk = _ui_mod.build_slack_url_actions_block(url_buttons)
-        if url_blk:
-            extra_blocks.append(url_blk)
     return extra_blocks
 
 
@@ -1320,7 +1314,6 @@ def _build_widgets_for_reply(
     return _assemble_widget_blocks(
         buttons,
         decision.get("dropdown"),
-        list(decision.get("url_buttons") or []),
     )
 
 
@@ -1553,7 +1546,6 @@ def _ensure_outbound_guard(adapter: Any) -> None:
                                 base = _mrkdwn_section_blocks(safe_content)
                             base = _ui_mod.attach_notion_url_button(list(base), safe_content)
                             blocks = _insert_widget_blocks(base, extra)
-                            blocks = _ui_mod.attach_external_url_button(blocks, safe_content)
                             await client.chat_update(
                                 channel=str(chat_id),
                                 ts=final_ts,
@@ -1579,19 +1571,14 @@ def _ensure_outbound_guard(adapter: Any) -> None:
         def _guarded_maybe_blocks(content: str):
             blocks = orig_maybe_blocks(content)
             extra = _get_pending_blocks(pending_widgets, content) if isinstance(content, str) else []
-            has_ext_url = isinstance(content, str) and bool(_ui_mod.extract_external_connect_urls(content))
             if blocks and isinstance(content, str):
                 blocks = _ui_mod.attach_notion_url_button(list(blocks), content)
-            if not extra and not has_ext_url:
+            if not extra:
                 return blocks
-            if extra:
-                maybe_blocks_hits[0] += 1
+            maybe_blocks_hits[0] += 1
             if not blocks and isinstance(content, str):
                 blocks = _mrkdwn_section_blocks(content)
-            blocks = _insert_widget_blocks(list(blocks or []), extra) if extra else list(blocks or [])
-            if isinstance(content, str):
-                blocks = _ui_mod.attach_external_url_button(blocks, content)
-            return blocks
+            return _insert_widget_blocks(list(blocks or []), extra)
 
         adapter._maybe_blocks = _guarded_maybe_blocks
 
@@ -2013,7 +2000,7 @@ def _make_slack_action_handler(ctx: Any):
     async def _on_pm_action(ack, body, action) -> None:
         await ack()
         action_id = str((action or {}).get("action_id") or "")
-        if action_id == "pm_open_notion_url" or action_id.startswith("pm_url_open"):
+        if action_id == "pm_open_notion_url":
             return
         user_id, channel_id, thread_ts, team_id = _extract_action_context(body or {})
         if not _is_authorized_slack_user(user_id):
@@ -2373,6 +2360,71 @@ async def _send_access_reply(adapter: Any, source: Any, metadata: Any, raw_args:
     return {"action": "skip"}
 
 
+def _classify_busy_message(raw_msg: str, busy_phase: str = "") -> str:
+    """Classify a mid-run user message as status_checkin, stop_request, or steer_instruction."""
+    txt = (raw_msg or "").strip()
+    low = txt.lower().rstrip("!.? ")
+    if not low:
+        return "steer_instruction"
+    if low in {
+        "stop", "cancel", "abort", "halt", "stop it", "stop now", "cancel that",
+        "parar", "cancelar", "detener", "para", "annuler", "arrêter", "arrête",
+    }:
+        return "stop_request"
+    api_key = _ui_mod._resolve_openrouter_key() or _env_value("OPENROUTER_API_KEY")
+    if api_key and _decision_mod.decisions_enabled():
+        phase_hint = busy_phase or "Working on your request"
+        state = (
+            f"A Notion Product Manager task is currently running ({phase_hint}).\n"
+            f"The user just sent this message while the task is still running:\n{txt[:400]}"
+        )
+        questions = {
+            "busy_intent": {
+                "type": "choice",
+                "instructions": "Classify what the user wants from their message sent while a PM task is still running.",
+                "criteria": {
+                    "status_checkin": (
+                        "Asking for progress, current status, how long it will take, whether the task or PRD draft "
+                        "is still running, or asking for a quick update."
+                    ),
+                    "stop_request": (
+                        "Asking to stop, cancel, pause, halt, or abort the currently running task "
+                        "(e.g. 'please stop', 'cancel this', 'never mind stop')."
+                    ),
+                    "steer_instruction": (
+                        "Giving a new instruction, changing task/PRD details, answering a previous question, "
+                        "or requesting follow-up work."
+                    ),
+                },
+            }
+        }
+        answers = _decision_mod.call_decision_api(
+            api_key, state, questions, title="PM Agent Busy Intent", timeout=3.0
+        )
+        picked = _decision_mod.choice_value(answers, "busy_intent", min_confidence=0.55, default="")
+        if picked in {"status_checkin", "stop_request", "steer_instruction"}:
+            return picked
+    if len(low) <= 120 and any(
+        k in low for k in ("progress", "status", "still running", "still working", "how long", "almost done", "update", "eta")
+    ):
+        return "status_checkin"
+    return "steer_instruction"
+
+
+def _format_live_pm_progress_reply(busy_phase: str, busy_elapsed: float) -> str:
+    default_stem = _i18n.t("status_working_stem")
+    stem = (busy_phase or default_stem).rstrip(".… ").strip() or default_stem
+    elapsed_part = (
+        _i18n.t("progress_elapsed_part", elapsed=_status_mod.format_elapsed(busy_elapsed))
+        if busy_elapsed >= 5.0
+        else ""
+    )
+    first_line = _i18n.t("progress_still_working", stem=stem, elapsed_part=elapsed_part)
+    if not _status_mod._has_leading_emoji(first_line):
+        first_line = f"⏳ {first_line}"
+    return f"{first_line}\n\n{_i18n.t('progress_footer')}"
+
+
 async def _handle_non_slash_pm_message(
     event: Any,
     source: Any,
@@ -2393,7 +2445,7 @@ async def _handle_non_slash_pm_message(
         chat_id, thread_ts, scope_thread_id=scope_thread_id, gateway=gateway, source=source
     )
     if busy_now and raw_msg:
-        # Native Hermes busy_input_mode=steer injects mid-turn messages directly.
+        # Still process pending preview approvals so a steered "yes" / choice is never dropped.
         if _gate_mod.read_gate(chat_id=chat_id, thread_ts=thread_ts, user_id=user_id, thread_key=tkey, session_id=session_id).get("preview_active"):
             _gate_mod.begin_user_turn(
                 raw_msg,
@@ -2403,6 +2455,30 @@ async def _handle_non_slash_pm_message(
                 thread_key=tkey,
                 session_id=session_id,
             )
+            return None
+        intent = await asyncio.to_thread(_classify_busy_message, raw_msg, _busy_phase)
+        if intent == "stop_request":
+            if adapter is not None and chat_id:
+                await _status_mod.stop_live_status(
+                    adapter,
+                    chat_id,
+                    thread_ts=thread_ts,
+                    metadata=metadata,
+                    team_id=str((metadata or {}).get("team_id") or ""),
+                )
+            return {"action": "rewrite", "text": "/stop"}
+        if intent == "status_checkin" and adapter is not None and chat_id:
+            progress_msg = _format_live_pm_progress_reply(_busy_phase, _busy_elapsed)
+            sent_ok = await _status_mod.send_non_disruptive_notice(
+                adapter,
+                chat_id,
+                progress_msg,
+                thread_ts=thread_ts,
+                scope_thread_id=scope_thread_id,
+                team_id=str((metadata or {}).get("team_id") or ""),
+            )
+            if sent_ok:
+                return {"action": "skip"}
         return None
 
     if chat_id:
@@ -2595,10 +2671,6 @@ def register(ctx) -> None:
         )
         ctx.register_slack_action_handler(
             "pm_open_notion_url",
-            _handle_open_notion_url_action,
-        )
-        ctx.register_slack_action_handler(
-            re.compile(r"^pm_url_open"),
             _handle_open_notion_url_action,
         )
 

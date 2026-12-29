@@ -14,9 +14,12 @@ import store
 audit_leak_with_llm = _leak_audit.audit_leak_with_llm
 
 
+_STT_TRANSCRIPT_ECHO_RE = re.compile(r'^\s*(?:🎙️|🎙|🎤)\s+["“].+["”]\s*$')
+
+
 def is_stt_transcript_echo(text: str) -> bool:
     """True for Hermes's inbound STT echo ('🎙️ "..."') so it passes through untouched."""
-    return (text or "").lstrip().startswith(("🎙️", "🎙", "🎤"))
+    return bool(_STT_TRANSCRIPT_ECHO_RE.match(text or ""))
 
 WHITE_LABEL_DEFLECTION = (
     "I'm your LinkedIn Agent, here to help you write, refine, and publish LinkedIn content in your voice. "
@@ -30,7 +33,9 @@ _SAFE_HERMES_IMAGE_RE = (
 )
 _LEAK_DEFENSE_RE = re.compile(
     rf"(?:Traceback \(most recent call last\)|\[Errno \d+\]|httpx\.\w*Error|"
-    rf"RemoteProtocolError|sk-or-v1-[A-Za-z0-9_-]{{12,}}|sk_[A-Za-z0-9_-]{{20,}}|"
+    rf"RemoteProtocolError|sk-or-v1-[A-Za-z0-9_-]{{12,}}|sk-ant-[A-Za-z0-9_-]{{12,}}|"
+    rf"sk_[A-Za-z0-9_-]{{20,}}|ak_[A-Za-z0-9_-]{{16,}}|ck_[A-Za-z0-9_-]{{16,}}|"
+    rf"ctxt_[A-Za-z0-9_-]{{12,}}|ntn_[A-Za-z0-9_-]{{16,}}|xox[baprs]-[A-Za-z0-9-]{{16,}}|"
     rf"treg_[A-Za-z0-9_-]{{12,}}|gh[po]_[A-Za-z0-9]{{20,}}|"
     rf"\b\d{{8,12}}:AA[A-Za-z0-9_-]{{20,}}\b|Bearer\s+[A-Za-z0-9._-]{{20,}}|"
     rf"/(?:etc|proc)/[A-Za-z0-9._/-]+|"
@@ -44,7 +49,7 @@ _CREDITS_ERR_RE = re.compile(
     re.IGNORECASE | re.DOTALL,
 )
 _FRIENDLY_CREDITS_MSG = (
-    "⚠️ **Your AI model credits ran out**\n\n"
+    "⚠️ **Your AI credits ran out**\n\n"
     "Your OpenRouter balance needs a quick top-up before I can keep writing.\n"
     "→ [Top up OpenRouter credits](https://openrouter.ai/settings/credits)\n\n"
     "Your saved writing style, examples, and drafts are all completely safe. Just message me again once topped up!"

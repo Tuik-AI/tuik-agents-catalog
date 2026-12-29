@@ -1,4 +1,4 @@
-"""Curated 4-language Telegram cards, 12-sign keyboard, briefings manager, and Decision API buttons."""
+"""Curated 4-language Telegram cards, paginated element/sign picker, briefings manager, and Decision API buttons."""
 
 from __future__ import annotations
 
@@ -15,6 +15,34 @@ from ._constants import (
 )
 
 CRON_JOBS_FILE = PROFILE_DIR / "cron" / "jobs.json"
+MAX_INLINE_BUTTONS = 4
+
+_ELEMENT_SIGN_SLUGS: dict[str, tuple[str, ...]] = {
+    "fire": ("aries", "leo", "sagittarius"),
+    "earth": ("taurus", "virgo", "capricorn"),
+    "air": ("gemini", "libra", "aquarius"),
+    "water": ("cancer", "scorpio", "pisces"),
+}
+
+
+def cap_rows(rows: list[list[dict[str, str]]] | None, limit: int = MAX_INLINE_BUTTONS) -> list[list[dict[str, str]]]:
+    """Hard-cap inline keyboard rows at `limit` total buttons."""
+    if not rows:
+        return []
+    capped: list[list[dict[str, str]]] = []
+    count = 0
+    for row in rows:
+        if count >= limit:
+            break
+        kept: list[dict[str, str]] = []
+        for btn in row:
+            if count >= limit:
+                break
+            kept.append(btn)
+            count += 1
+        if kept:
+            capped.append(kept)
+    return capped
 
 
 def _load_owner_and_profiles() -> tuple[dict[str, Any] | None, list[dict[str, Any]]]:
@@ -37,41 +65,60 @@ def format_welcome_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]]
         city_txt = f" · 📍 {owner['current_city']}" if owner.get("current_city") else ""
         extra = i18n.t("welcome_extra_profiles", loc).format(count=len(profs)) if len(profs) > 1 else ""
         text = i18n.t("welcome_return_head", loc).format(name=name, sign_txt=sign_txt, city_txt=city_txt, extra=extra)
-        rows = [
+        rows = cap_rows([
             [{"text": i18n.t("btn_chart", loc), "callback_data": "cel:chart"}, {"text": i18n.t("btn_today", loc), "callback_data": "cel:today"}],
             [{"text": i18n.t("btn_year", loc), "callback_data": "cel:year"}, {"text": i18n.t("btn_signs", loc), "callback_data": "cel:signs"}],
-            [{"text": i18n.t("btn_moon", loc), "callback_data": "cel:moon"}, {"text": i18n.t("btn_profiles", loc), "callback_data": "cel:profiles"}],
-        ]
+        ])
         return text, rows
 
     text = i18n.t("welcome_fresh", loc)
-    rows = [
+    rows = cap_rows([
         [{"text": i18n.t("btn_onboard", loc), "callback_data": "cel:onboard"}, {"text": i18n.t("btn_signs", loc), "callback_data": "cel:signs"}],
         [{"text": i18n.t("btn_today", loc), "callback_data": "cel:today"}, {"text": i18n.t("btn_news", loc), "callback_data": "cel:news"}],
-    ]
+    ])
     return text, rows
 
 
 def format_help_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]]]:
     loc = i18n.resolve_lang(lang)
     text = i18n.t("help", loc)
-    rows = [
+    rows = cap_rows([
         [{"text": i18n.t("btn_signs", loc), "callback_data": "cel:signs"}, {"text": i18n.t("btn_chart", loc), "callback_data": "cel:chart"}],
         [{"text": i18n.t("btn_reminders", loc), "callback_data": "cel:reminders"}, {"text": i18n.t("btn_art", loc), "callback_data": "cel:art"}],
-    ]
+    ])
     return text, rows
 
 
-def format_signs_picker_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]]]:
+def format_signs_picker_card(lang: str = "", element: str = "") -> tuple[str, list[list[dict[str, str]]]]:
     loc = i18n.resolve_lang(lang)
+    elem = (element or "").strip().lower()
+    if elem in _ELEMENT_SIGN_SLUGS:
+        by_slug = {slug: (glyph, sign_name) for slug, glyph, sign_name in i18n.sign_labels(loc)}
+        slugs = _ELEMENT_SIGN_SLUGS[elem]
+        sign_btns = [
+            {"text": f"{by_slug[s][0]} {by_slug[s][1]}", "callback_data": f"cel:sign:{s}"}
+            for s in slugs
+            if s in by_slug
+        ]
+        title = i18n.t(f"elem_{elem}", loc)
+        text = i18n.t("signs_elem_picker", loc).format(title=f"**{title}**")
+        rows = cap_rows([
+            sign_btns[:2],
+            [*sign_btns[2:3], {"text": i18n.t("btn_back_elements", loc), "callback_data": "cel:signs"}],
+        ])
+        return text, rows
+
     text = i18n.t("signs_picker", loc)
-    signs = i18n.sign_labels(loc)
-    rows: list[list[dict[str, str]]] = []
-    for i in range(0, len(signs), 2):
-        row = []
-        for slug, glyph, sign_name in signs[i : i + 2]:
-            row.append({"text": f"{glyph} {sign_name}", "callback_data": f"cel:sign:{slug}"})
-        rows.append(row)
+    rows = cap_rows([
+        [
+            {"text": i18n.t("elem_fire", loc), "callback_data": "cel:signs:fire"},
+            {"text": i18n.t("elem_earth", loc), "callback_data": "cel:signs:earth"},
+        ],
+        [
+            {"text": i18n.t("elem_air", loc), "callback_data": "cel:signs:air"},
+            {"text": i18n.t("elem_water", loc), "callback_data": "cel:signs:water"},
+        ],
+    ])
     return text, rows
 
 
@@ -80,9 +127,9 @@ def format_profiles_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]
     _owner, profs = _load_owner_and_profiles()
     if not profs:
         text = i18n.t("profiles_empty", loc)
-        rows = [
+        rows = cap_rows([
             [{"text": i18n.t("btn_onboard", loc), "callback_data": "cel:onboard"}, {"text": i18n.t("btn_add_person", loc), "callback_data": "cel:add_person"}],
-        ]
+        ])
         return text, rows
 
     lines = [i18n.t("profiles_title", loc)]
@@ -94,10 +141,10 @@ def format_profiles_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]
         city_part = f" · 📍 {city}" if city else ""
         lines.append(f"• **{p['name']}** ({badge})\n  {sign_bit} · {bdate}{city_part}\n")
     lines.append(i18n.t("profiles_footer", loc))
-    rows = [
+    rows = cap_rows([
         [{"text": i18n.t("btn_add_person", loc), "callback_data": "cel:add_person"}, {"text": i18n.t("btn_synastry", loc), "callback_data": "cel:synastry"}],
         [{"text": i18n.t("btn_chart", loc), "callback_data": "cel:chart"}, {"text": i18n.t("btn_year", loc), "callback_data": "cel:year"}],
-    ]
+    ])
     return "\n".join(lines), rows
 
 
@@ -110,6 +157,13 @@ def _read_jobs() -> list[dict[str, Any]]:
         return [j for j in jobs if isinstance(j, dict) and not str(j.get("name", "")).startswith("system_")]
     except Exception:
         return []
+
+
+def find_user_reminder(job_id: str) -> dict[str, Any] | None:
+    for job in _read_jobs():
+        if str(job.get("id") or "") == str(job_id):
+            return job
+    return None
 
 
 def mutate_user_reminder(op: str, job_id: str, lang: str = "") -> tuple[bool, str]:
@@ -148,35 +202,80 @@ def mutate_user_reminder(op: str, job_id: str, lang: str = "") -> tuple[bool, st
     return True, i18n.t(key_map.get(op, "cb_done"), loc)
 
 
-def format_reminders_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]]]:
+def format_reminders_card(lang: str = "", page: int = 0) -> tuple[str, list[list[dict[str, str]]]]:
     loc = i18n.resolve_lang(lang)
     jobs = _read_jobs()
     if not jobs:
         text = i18n.t("reminders_empty", loc)
-        rows = [
+        rows = cap_rows([
             [{"text": i18n.t("btn_rem_both", loc), "callback_data": "cel:rem_both"}],
             [{"text": i18n.t("btn_rem_general", loc), "callback_data": "cel:rem_general"}, {"text": i18n.t("btn_rem_personal", loc), "callback_data": "cel:rem_personal"}],
-        ]
+        ])
         return text, rows
 
+    visible = jobs[:10]
+    selected = max(0, min(int(page), len(visible) - 1))
     lines = [i18n.t("reminders_title", loc)]
-    rows: list[list[dict[str, str]]] = []
-    for j in jobs[:8]:
-        jid = str(j.get("id") or "")
+    for idx, j in enumerate(visible):
+        num = idx + 1
         name = str(j.get("name") or "Sky briefing")
         sched = str(j.get("schedule_display") or j.get("schedule") or "")
         active = j.get("enabled", True) is not False
         state_icon = i18n.t("active_badge", loc) if active else i18n.t("paused_badge", loc)
-        lines.append(f"- **{name}** ({state_icon}){' · ' + sched if sched else ''}")
-        if jid:
-            toggle_btn = (
-                {"text": f"{i18n.t('btn_pause', loc)} {name[:12]}", "callback_data": f"rem_pause:{jid}"}
-                if active
-                else {"text": f"{i18n.t('btn_resume', loc)} {name[:12]}", "callback_data": f"rem_resume:{jid}"}
-            )
-            rows.append([toggle_btn, {"text": i18n.t("btn_delete", loc), "callback_data": f"rem_del:{jid}"}])
-    rows.append([{"text": i18n.t("btn_new_general", loc), "callback_data": "cel:rem_general"}, {"text": i18n.t("btn_new_personal", loc), "callback_data": "cel:rem_personal"}])
-    return "\n".join(lines), rows
+        prefix = "▶ " if len(visible) > 1 and idx == selected else ""
+        lines.append(f"{prefix}{num}. **{name}** ({state_icon}){' · ' + sched if sched else ''}")
+
+    sel = visible[selected]
+    sel_id = str(sel.get("id") or "")
+    sel_num = selected + 1
+    sel_active = sel.get("enabled", True) is not False
+    rows: list[list[dict[str, str]]] = []
+    if sel_id:
+        toggle_btn = (
+            {"text": f"{i18n.t('btn_pause', loc)} #{sel_num}", "callback_data": f"rem_pause:{sel_id}:{selected}"}
+            if sel_active
+            else {"text": f"{i18n.t('btn_resume', loc)} #{sel_num}", "callback_data": f"rem_resume:{sel_id}:{selected}"}
+        )
+        rows.append([
+            toggle_btn,
+            {"text": f"{i18n.t('btn_delete', loc)} #{sel_num}", "callback_data": f"rem_del:{sel_id}:{selected}"},
+        ])
+
+    if len(visible) > 1:
+        lines.append(i18n.t("rem_footer_hint", loc))
+        prev_idx = (selected - 1) % len(visible)
+        next_idx = (selected + 1) % len(visible)
+        if len(visible) == 2:
+            other = 1 - selected
+            key = "rem_next_btn" if other > selected else "rem_prev_btn"
+            rows.append([{"text": i18n.t(key, loc).format(idx=other + 1), "callback_data": f"rem_page:{other}"}])
+        else:
+            rows.append([
+                {"text": i18n.t("rem_prev_btn", loc).format(idx=prev_idx + 1), "callback_data": f"rem_page:{prev_idx}"},
+                {"text": i18n.t("rem_next_btn", loc).format(idx=next_idx + 1), "callback_data": f"rem_page:{next_idx}"},
+            ])
+    else:
+        rows.append([
+            {"text": i18n.t("btn_new_general", loc), "callback_data": "cel:rem_general"},
+            {"text": i18n.t("btn_new_personal", loc), "callback_data": "cel:rem_personal"},
+        ])
+    return "\n".join(lines), cap_rows(rows)
+
+
+def format_reminder_delete_confirm(job_id: str, page: int = 0, lang: str = "") -> tuple[str, list[list[dict[str, str]]]]:
+    loc = i18n.resolve_lang(lang)
+    job = find_user_reminder(job_id)
+    if job is None:
+        return i18n.t("rem_not_found", loc), []
+    name = str(job.get("name") or "Sky briefing")
+    text = f"{i18n.t('rem_confirm_title', loc)}\n\n{i18n.t('rem_confirm_body', loc).format(name=name)}"
+    rows = cap_rows([
+        [
+            {"text": i18n.t("rem_confirm_yes", loc), "callback_data": f"rem_del_ok:{job_id}:{page}"},
+            {"text": i18n.t("rem_confirm_cancel", loc), "callback_data": f"rem_del_cancel:{page}"},
+        ]
+    ])
+    return text, rows
 
 
 def curated_rows_for(reply_text: str, user_message: str = "", lang: str = "") -> list[list[dict[str, str]]] | None:
@@ -248,4 +347,5 @@ def curated_rows_for(reply_text: str, user_message: str = "", lang: str = "") ->
             [{"text": i18n.t("btn_other_sign", loc), "callback_data": "cel:signs"}, {"text": i18n.t("btn_chart", loc), "callback_data": "cel:chart"}],
         ],
     }
-    return presets.get(mode)
+    chosen = presets.get(mode)
+    return cap_rows(chosen) if chosen else None

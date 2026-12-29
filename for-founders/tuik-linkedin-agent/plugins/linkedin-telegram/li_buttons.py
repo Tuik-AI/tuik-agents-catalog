@@ -16,6 +16,83 @@ from li_text import extract_quote_body, is_new_session_text
 import store
 
 
+MAX_INLINE_BUTTONS = 4
+
+_CONFIRM_APPROVE_I18N: dict[str, str] = {
+    "cancel_post": "btn_approve_cancel_post",
+    "voice_reset": "btn_approve_reset_voice",
+    "draft_delete": "btn_approve_delete_draft",
+    "reminder_delete": "btn_approve_remove",
+}
+
+
+def cap_button_rows(
+    rows: list[list[dict[str, str]]],
+    max_buttons: int = MAX_INLINE_BUTTONS,
+) -> list[list[dict[str, str]]]:
+    """Deduplicate and strictly cap total inline buttons at <= max_buttons (default 4)."""
+    cap = max(0, min(int(max_buttons), MAX_INLINE_BUTTONS))
+    if cap == 0 or not rows:
+        return []
+    out: list[list[dict[str, str]]] = []
+    seen_keys: set[tuple[str, str]] = set()
+    total = 0
+    for row in rows:
+        if not isinstance(row, list) or total >= cap:
+            continue
+        clean_row: list[dict[str, str]] = []
+        for spec in row:
+            if not isinstance(spec, dict) or total >= cap:
+                continue
+            text = str(spec.get("text") or "").strip()
+            if not text:
+                continue
+            if "url" in spec:
+                target = str(spec.get("url") or "").strip()
+                if not target:
+                    continue
+                dedup = ("url", target)
+                btn = {"text": text, "url": target}
+            else:
+                target = str(spec.get("callback_data") or "").strip()
+                if not target:
+                    continue
+                dedup = ("cb", target)
+                btn = {"text": text, "callback_data": target}
+            if dedup in seen_keys:
+                continue
+            seen_keys.add(dedup)
+            clean_row.append(btn)
+            total += 1
+        if clean_row:
+            out.append(clean_row)
+    return out
+
+
+def confirmation_rows(
+    pending_items: list[dict[str, Any]],
+    *,
+    lang: str | None = None,
+) -> list[list[dict[str, str]]]:
+    """Build localized Cancel/Approve rows for destructive actions (Cancel first, max 4 buttons)."""
+    rows: list[list[dict[str, str]]] = []
+    cancel_lbl = li_i18n.t("btn_cancel", lang=lang)
+    for item in (pending_items or [])[:2]:
+        tok = str(item.get("token") or "").strip()
+        if not tok:
+            continue
+        kind = str(item.get("kind") or "").strip()
+        approve_key = _CONFIRM_APPROVE_I18N.get(kind, "btn_approve_remove")
+        approve_lbl = li_i18n.t(approve_key, lang=lang)
+        rows.append(
+            [
+                {"text": cancel_lbl, "callback_data": f"li:cf:no:{tok}"},
+                {"text": approve_lbl, "callback_data": f"li:cf:ok:{tok}"},
+            ]
+        )
+    return cap_button_rows(rows, MAX_INLINE_BUTTONS)
+
+
 def visual_review_rows() -> list[list[dict[str, str]]]:
     return [
         [
@@ -37,9 +114,8 @@ def visual_offer_rows() -> list[list[dict[str, str]]]:
         ],
         [
             {"text": li_i18n.t("btn_tweak_story"), "callback_data": "li:rewrite"},
-            {"text": li_i18n.t("btn_humanize"), "callback_data": "li:humanize"},
+            {"text": li_i18n.t("btn_keep_text"), "callback_data": "li:keep_text"},
         ],
-        [{"text": li_i18n.t("btn_keep_text"), "callback_data": "li:keep_text"}],
     ]
 
 
@@ -52,10 +128,6 @@ def approval_card_rows() -> list[list[dict[str, str]]]:
         [
             {"text": li_i18n.t("btn_rewrite_hook"), "callback_data": "li:rewrite"},
             {"text": li_i18n.t("btn_humanize"), "callback_data": "li:humanize"},
-        ],
-        [
-            {"text": li_i18n.t("btn_add_image"), "callback_data": "li:add_image"},
-            {"text": li_i18n.t("btn_add_infographic"), "callback_data": "li:infographic"},
         ],
     ]
 
@@ -73,19 +145,36 @@ def onboarding_rows() -> list[list[dict[str, str]]]:
     ]
 
 
-def reminder_control_rows() -> list[list[dict[str, str]]]:
-    rows: list[list[dict[str, str]]] = []
-    for idx, reminder in enumerate(list_user_reminders()[:5], start=1):
+def reminder_control_rows(*, page: int = 0, lang: str | None = None) -> list[list[dict[str, str]]]:
+    """Paginated reminder buttons strictly capped at <= 4 buttons per view (including nav)."""
+    reminders = [r for r in list_user_reminders()[:10] if str(r.get("id") or "").strip()]
+    if not reminders:
+        return []
+
+    def _pair_row(reminder: dict[str, Any], idx: int, page_idx: int) -> list[dict[str, str]]:
         job_id = str(reminder.get("id") or "").strip()
-        if not job_id:
-            continue
         toggle = (
-            {"text": li_i18n.t("btn_pause_num", idx=idx), "callback_data": f"li:cr:p:{job_id}"}
+            {"text": li_i18n.t("btn_pause_num", lang=lang, idx=idx), "callback_data": f"li:cr:p:{job_id}:{page_idx}"}
             if is_active_cron(reminder)
-            else {"text": li_i18n.t("btn_resume_num", idx=idx), "callback_data": f"li:cr:r:{job_id}"}
+            else {"text": li_i18n.t("btn_resume_num", lang=lang, idx=idx), "callback_data": f"li:cr:r:{job_id}:{page_idx}"}
         )
-        rows.append([toggle, {"text": li_i18n.t("btn_remove_num", idx=idx), "callback_data": f"li:cr:d:{job_id}"}])
-    return rows
+        remove = {"text": li_i18n.t("btn_remove_num", lang=lang, idx=idx), "callback_data": f"li:rem_del:{job_id}:{page_idx}"}
+        return [toggle, remove]
+
+    if len(reminders) <= 2:
+        rows = [_pair_row(rem, idx, 0) for idx, rem in enumerate(reminders, start=1)]
+        return cap_button_rows(rows, MAX_INLINE_BUTTONS)
+
+    clamped = max(0, min(int(page), len(reminders) - 1))
+    rows: list[list[dict[str, str]]] = [_pair_row(reminders[clamped], clamped + 1, clamped)]
+    nav_row: list[dict[str, str]] = []
+    if clamped > 0:
+        nav_row.append({"text": li_i18n.t("btn_prev_page", lang=lang), "callback_data": f"li:cr:pg:{clamped - 1}"})
+    if clamped < len(reminders) - 1:
+        nav_row.append({"text": li_i18n.t("btn_next_page", lang=lang), "callback_data": f"li:cr:pg:{clamped + 1}"})
+    if nav_row:
+        rows.append(nav_row)
+    return cap_button_rows(rows, MAX_INLINE_BUTTONS)
 
 
 def _is_welcome_copy(text: str) -> bool:
@@ -115,7 +204,15 @@ def _is_help_copy(text: str) -> bool:
 
 
 def _is_credits_copy(text: str) -> bool:
-    return (text or "").startswith(("⚠️ **Your AI model credits ran out**", "⚠️ *Your AI model credits ran out*", *li_i18n.all_prefixes("credits_exhausted")))
+    return (text or "").startswith(
+        (
+            "⚠️ **Your AI credits ran out**",
+            "⚠️ *Your AI credits ran out*",
+            "⚠️ **Your AI model credits ran out**",
+            "⚠️ *Your AI model credits ran out*",
+            *li_i18n.all_prefixes("credits_exhausted"),
+        )
+    )
 
 
 def _stage_fallback_rows(stage: str, turn_state: dict[str, Any] | None, text: str) -> list[list[dict[str, str]]]:
@@ -130,15 +227,20 @@ def _stage_fallback_rows(stage: str, turn_state: dict[str, Any] | None, text: st
     return []
 
 
-def build_inline_keyboard_rows(text: str, *, turn_state: dict[str, Any] | None = None) -> list[list[dict[str, str]]]:
+def build_inline_keyboard_rows(
+    text: str,
+    *,
+    turn_state: dict[str, Any] | None = None,
+    page: int = 0,
+) -> list[list[dict[str, str]]]:
     if not text:
         return []
     _, rows = extract_links_as_buttons(text)
     if _is_reminders_copy(text):
-        return rows + reminder_control_rows()
+        return cap_button_rows(rows + reminder_control_rows(page=page), MAX_INLINE_BUTTONS)
     if has_oauth_connect_button(rows):
-        return rows
-    return rows + _stage_fallback_rows(str((turn_state or {}).get("stage") or ""), turn_state, text)
+        return cap_button_rows(rows, MAX_INLINE_BUTTONS)
+    return cap_button_rows(rows + _stage_fallback_rows(str((turn_state or {}).get("stage") or ""), turn_state, text), MAX_INLINE_BUTTONS)
 
 
 def deterministic_outbound_buttons(
@@ -151,11 +253,11 @@ def deterministic_outbound_buttons(
     if _is_reminders_copy(text) or _is_style_copy(text) or _is_welcome_copy(text):
         return build_inline_keyboard_rows(text, turn_state=turn_state)
     if _is_help_copy(text):
-        return extracted_url_rows
+        return cap_button_rows(extracted_url_rows, MAX_INLINE_BUTTONS)
     if has_oauth_connect_button(extracted_url_rows):
-        return extracted_url_rows
+        return cap_button_rows(extracted_url_rows, MAX_INLINE_BUTTONS)
     if _is_credits_copy(text):
-        return extracted_url_rows
+        return cap_button_rows(extracted_url_rows, MAX_INLINE_BUTTONS)
     return None
 
 
@@ -185,7 +287,7 @@ async def select_buttons_for_outbound(
 
     deterministic = deterministic_outbound_buttons(text, extracted_url_rows, turn_state)
     if deterministic is not None:
-        return deterministic
+        return cap_button_rows(deterministic, MAX_INLINE_BUTTONS)
 
     ts = turn_state or {}
     decision = await asyncio.to_thread(
@@ -200,27 +302,22 @@ async def select_buttons_for_outbound(
         if decision.get("contains_full_post_draft"):
             with contextlib.suppress(Exception):
                 ensure_blockquote_draft_saved(text)
-        seen_urls = {btn["url"] for row in extracted_url_rows for btn in row if "url" in btn}
-        opt_url_rows = [
-            row
-            for row in list(decision.get("url_rows") or [])
-            if not all("url" in btn and btn["url"] in seen_urls for btn in row)
-        ]
-        return extracted_url_rows + list(decision.get("rows") or []) + opt_url_rows
+        return cap_button_rows(extracted_url_rows + list(decision.get("rows") or []), MAX_INLINE_BUTTONS)
 
     fallback_rows = build_inline_keyboard_rows(text, turn_state=turn_state)
     seen = {btn["url"] for row in extracted_url_rows for btn in row if "url" in btn}
     extra = [row for row in fallback_rows if not all("url" in btn and btn["url"] in seen for btn in row)]
-    return extracted_url_rows + extra
+    return cap_button_rows(extracted_url_rows + extra, MAX_INLINE_BUTTONS)
 
 
 def to_ptb_markup(rows: list[list[dict[str, str]]]) -> Any:
-    if not rows:
+    capped = cap_button_rows(rows, MAX_INLINE_BUTTONS)
+    if not capped:
         return None
     from telegram import InlineKeyboardButton, InlineKeyboardMarkup
 
     keyboard = []
-    for row in rows:
+    for row in capped:
         button_row = []
         for spec in row:
             if "url" in spec:

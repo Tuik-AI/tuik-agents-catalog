@@ -13,6 +13,7 @@ if _DIR not in sys.path:
 import ls_composio_client as _comp  # noqa: E402
 import ls_store as _store  # noqa: E402
 import ls_treg_client as _treg  # noqa: E402
+import ls_zernio_client as _zernio  # noqa: E402
 
 TOOLSET = "lead_sourcing_tools"
 
@@ -419,6 +420,26 @@ def _handle_email_outreach(args: dict[str, Any] | None = None, **_kw: Any) -> st
     ))
 
 
+def _handle_social_outreach(args: dict[str, Any] | None = None, **_kw: Any) -> str:
+    a = args or {}
+    return _json(_zernio.social_outreach(
+        action=str(a.get("action") or "list_accounts"),
+        platform=str(a.get("platform") or "linkedin"),
+        message=str(a.get("message") or ""),
+        content=str(a.get("content") or ""),
+        conversation_id=str(a.get("conversation_id") or ""),
+        recipient_id=str(a.get("recipient_id") or ""),
+        post_id=str(a.get("post_id") or ""),
+        comment_id=str(a.get("comment_id") or ""),
+        mode=str(a.get("mode") or "now"),
+        scheduled_for=str(a.get("scheduled_for") or ""),
+        first_comment=str(a.get("first_comment") or ""),
+        account_id=str(a.get("account_id") or ""),
+        scopes=str(a.get("scopes") or ""),
+        redirect_url=str(a.get("redirect_url") or ""),
+    ))
+
+
 TOOL_SPECS = (
     (
         "ls_icp_manage",
@@ -516,7 +537,7 @@ TOOL_SPECS = (
             "properties": {
                 "query": {
                     "type": "string",
-                    "description": "Natural-language description for niche/semantic people search (e.g. 'GTM engineers at Series A fintech startups in Sydney' or 'executive directors of disability nonprofits in Ontario'). Fast (~0.8s, ~$0.007-$0.03) — ideal when descriptive criteria fit better than rigid LinkedIn filters.",
+                    "description": "Natural-language description for niche/semantic people search (e.g. 'GTM engineers at Series A fintech startups in Sydney' or 'executive directors of disability nonprofits in Ontario'). Fast (~0.8s, ~$0.007-$0.03), ideal when descriptive criteria fit better than rigid LinkedIn filters.",
                 },
                 "titles": {"type": "array", "items": {"type": "string"}, "description": "Target decision-maker titles (e.g. ['CEO', 'Executive Director', 'Founder'])."},
                 "exclude_titles": {"type": "array", "items": {"type": "string"}},
@@ -849,6 +870,36 @@ TOOL_SPECS = (
             "required": ["action"],
         },
         _handle_email_outreach,
+    ),
+    (
+        "ls_social_outreach",
+        "Check connected LinkedIn/X social accounts, generate 1-click social connect links, or execute confirm-first social outreach (DMs, post comments, or publishing posts) via Zernio.",
+        {
+            "type": "object",
+            "properties": {
+                "action": {
+                    "type": "string",
+                    "enum": ["connect_url", "list_accounts", "send_dm", "send_comment", "publish_post"],
+                },
+                "platform": {
+                    "type": "string",
+                    "enum": ["linkedin", "x", "twitter", "instagram", "facebook", "threads", "bluesky", "tiktok", "all"],
+                    "description": "Target social platform (default 'linkedin'; use 'all' only with list_accounts).",
+                },
+                "message": {"type": "string", "description": "DM or comment text (for send_dm / send_comment)."},
+                "content": {"type": "string", "description": "Post text (for publish_post)."},
+                "conversation_id": {"type": "string", "description": "Existing inbox conversation ID for send_dm."},
+                "recipient_id": {"type": "string", "description": "Recipient ID or handle for send_dm."},
+                "post_id": {"type": "string", "description": "Target post ID for send_comment (or private reply DM with comment_id)."},
+                "comment_id": {"type": "string", "description": "Optional comment ID to reply to (send_comment) or private-reply (send_dm)."},
+                "mode": {"type": "string", "enum": ["draft", "now", "schedule"], "description": "Publish mode for publish_post (default 'now')."},
+                "scheduled_for": {"type": "string", "description": "ISO-8601 timestamp when mode='schedule'."},
+                "first_comment": {"type": "string", "description": "Optional first comment for LinkedIn publish_post."},
+                "account_id": {"type": "string", "description": "Optional specific Zernio account ID (auto-selected if omitted)."},
+            },
+            "required": ["action"],
+        },
+        _handle_social_outreach,
     ),
 )
 

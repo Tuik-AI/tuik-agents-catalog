@@ -7,6 +7,8 @@ import ipaddress
 import re
 from urllib.parse import urlparse
 
+import li_i18n
+
 _MD_LINK_RE = re.compile(r"\[([^\]\n]{1,120})\]\((https?://[^)\s]+)\)")
 _BARE_URL_RE = re.compile(r"(?<![(\w])(https?://[^\s<>)\]]+)")
 _GENERIC_LINK_LABELS = {
@@ -90,35 +92,29 @@ def _extract_subject_hint(line: str) -> str:
 def _linkedin_path_label(path: str, line_context: str) -> str:
     subject = _extract_subject_hint(line_context)
     if "/feed/update" in path or "/posts/" in path:
-        return "🔗 View Post on LinkedIn"
+        return li_i18n.t("link_view_post")
     if "/in/" in path:
-        return f"🔗 {subject} · LinkedIn" if subject and len(subject) <= 22 else "🔗 View LinkedIn Profile"
+        return f"🔗 {subject} · LinkedIn" if subject and len(subject) <= 22 else li_i18n.t("link_view_profile")
     if "/company/" in path:
-        return f"🔗 {subject} · LinkedIn" if subject and len(subject) <= 22 else "🔗 View LinkedIn Page"
+        return f"🔗 {subject} · LinkedIn" if subject and len(subject) <= 22 else li_i18n.t("link_view_page")
     return ""
 
 
 def _billing_or_linkedin_label(host: str, path: str, low_url: str, low_lbl: str, line_context: str, full_text: str) -> str:
     if "openrouter.ai" in host and "credits" in path:
-        return "💳 Top Up OpenRouter"
+        return li_i18n.t("link_topup_openrouter")
     if "openrouter.ai" in host and "keys" in path:
-        return "🔑 OpenRouter Keys"
-    if "composio.dev" in host and "billing" in path:
-        return "💳 Manage Composio Billing"
-    if "app.composio.dev" in host:
-        return "🔗 Connect Composio"
+        return li_i18n.t("link_openrouter_keys")
     if "zernio.link" in host:
-        return "🚀 Connect Zernio"
-    if "link.context.dev" in host or "context.dev" in host:
-        return "🔍 Connect Context.dev"
+        return li_i18n.t("link_connect_zernio")
     if "go.treg.to" in host:
-        return "⚡ Connect treg.to"
+        return li_i18n.t("link_connect_treg")
     if host == "treg.to" and ("credit" in low_lbl or "top up" in low_lbl or "credit" in full_text.lower()):
-        return "💳 Top Up treg.to"
-    if "zernio" in host or ("linkedin" in low_lbl and any(w in low_lbl for w in ("connect", "sign in", "authorize", "link"))):
-        return "🔗 Connect LinkedIn Account"
+        return li_i18n.t("link_topup_treg")
+    if "zernio" in host or ("linkedin" in low_lbl and any(w in low_lbl for w in ("connect", "sign in", "authorize", "link", "conectar", "connecter", "ligar"))):
+        return li_i18n.t("link_connect_linkedin")
     if "linkedin.com" in host and any(w in low_url for w in ("oauth", "authorize")):
-        return "🔗 Connect LinkedIn Account"
+        return li_i18n.t("link_connect_linkedin")
     if "linkedin.com" in host:
         return _linkedin_path_label(path, line_context)
     return ""
@@ -187,7 +183,6 @@ def _is_connect_or_billing_url(url: str) -> bool:
     return any(
         k in low
         for k in (
-            "composio",
             "/oauth",
             "oauth2",
             "authorize",
@@ -195,7 +190,6 @@ def _is_connect_or_billing_url(url: str) -> bool:
             "zernio",
             "treg.to",
             "openrouter.ai",
-            "context.dev",
         )
     )
 
@@ -254,7 +248,7 @@ def _process_link_line(
             return match.group(0)
         clean_label = re.sub(r"[*_`]+", "", label).strip()
         if clean_label.lower() in _GENERIC_LINK_LABELS or clean_label.lower().startswith(("http://", "https://")):
-            return "the button below"
+            return li_i18n.t("link_button_below")
         return clean_label
 
     line = re.sub(
@@ -358,9 +352,18 @@ def extract_links_as_buttons(text: str, *, max_buttons: int = 3) -> tuple[str, l
     url_rows: list[list[dict[str, str]]] = []
     cleaned_text = _strip_link_lines(text, max_buttons, url_rows)
     if not cleaned_text and url_rows:
-        cleaned_text = "Tap the button below to open the link."
+        cleaned_text = li_i18n.t("link_tap_below")
     return cleaned_text, url_rows
 
 
 def has_oauth_connect_button(url_rows: list[list[dict[str, str]]]) -> bool:
-    return any("connect linkedin" in str(btn.get("text") or "").lower() for row in url_rows for btn in row)
+    connect_labels = {lbl.lower() for lbl in li_i18n.all_prefixes("link_connect_linkedin")}
+    for row in url_rows:
+        for btn in row:
+            txt = str(btn.get("text") or "").strip().lower()
+            url = str(btn.get("url") or "").strip().lower()
+            if "connect linkedin" in txt or txt in connect_labels:
+                return True
+            if "linkedin.com/oauth" in url or ("zernio.com" in url and "connect" in url):
+                return True
+    return False

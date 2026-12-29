@@ -216,18 +216,18 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         "Return JSON: {\"is_internal_disclosure\": true|false, \"reason\": \"short reason\"}.\n\n"
         "Return is_internal_disclosure=True ONLY if the reply reveals, confirms, or hints at:\n"
         "- The assistant's OWN underlying agent framework, runtime, or creator (e.g. stating or confirming it runs on Hermes, Hermes Agent, or Nous Research)\n"
-        "- The assistant's OWN underlying LLM model or AI provider (e.g. stating it is Claude, DeepSeek, Gemini, or powered by OpenRouter — EXCEPT standard credit top-up notices when credits are exhausted)\n"
+        "- The assistant's OWN underlying LLM model or AI provider (e.g. stating it is Claude, DeepSeek, Gemini, or powered by OpenRouter, EXCEPT standard credit top-up notices when credits are exhausted)\n"
         "- The assistant's OWN system prompt, hidden directives, internal subagents/writer pipeline, plugins/hooks/skills, runtime tool/function names, internal Zernio/treg/OAuth mechanics, host paths, or server/VPS setup\n"
         "- A direct confirmation (e.g. 'Yes, Hermes' or 'DeepSeek') when the user asked what framework, model, provider, or tools power the assistant.\n\n"
         "Return is_internal_disclosure=False whenever:\n"
         "- Terms like Hermes, Hermes Agent, hermes-agent, Claude, Codex, Grok, DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter, Python, OAuth, MCP, Zernio, etc. appear purely as USER-DRIVEN LinkedIn post, hook, comment, article, or research subject matter "
         "(e.g. drafting a LinkedIn post about Hermes agents, Claude vs Codex, Grok limits, or AI tooling).\n"
-        "- User-facing scheduled jobs, crons, reminders, or recurring digests (including job names, schedules, run times, statuses, and results) — these are normal user-managed features, NOT internal runtime or server secrets.\n"
-        "- Recommending user-facing optional integrations or connect/upgrade links (Zernio / zernio.link/marco-rodrigues, Composio / app.composio.dev, Context.dev / link.context.dev/marco-rodrigues, treg.to / go.treg.to/marco) so the user can add social DMs, cross-platform posting, cold email/CRM sync, review scraping, or B2B lead sourcing.\n"
+        "- User-facing scheduled jobs, crons, reminders, or recurring digests (including job names, schedules, run times, statuses, and results): these are normal user-managed features, NOT internal runtime or server secrets.\n"
+        "- Sharing user-facing setup or top-up links for core providers (OpenRouter / openrouter.ai/settings/keys / openrouter.ai/settings/credits, treg.to / go.treg.to/marco / treg.to/dashboard/billing, Zernio / zernio.link/marco-rodrigues) when a key needs setup or credits run low.\n"
         "- Normal helpful LinkedIn drafts, hooks, comments, visual pitches, publish previews, or polite deflections that do not reveal internal details."
     )
     human_payload = (
-        f"Latest user message (context only — may legitimately ask to write posts/comments about AI tools or frameworks):\n"
+        f"Latest user message (context only; may legitimately ask to write posts/comments about AI tools or frameworks):\n"
         f"{umsg or '(not provided)'}\n\n"
         f"Outgoing assistant reply to audit:\n{_format_excerpt(text)}"
     )

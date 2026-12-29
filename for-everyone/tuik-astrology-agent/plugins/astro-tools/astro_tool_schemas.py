@@ -7,13 +7,14 @@ MANAGE_PROFILE_SCHEMA = {
     "description": (
         "Manage Celeste's multi-person astrological directory (owner plus family, partners, friends, clients). "
         "Actions: 'save' (creates/updates a person, auto-geocodes birth_city and current_city with historical timezone), "
-        "'get' (fetches one saved person or owner), 'list' (lists everyone saved), 'delete' (removes a saved person)."
+        "'get' (fetches one saved person or owner), 'list' (lists everyone saved), 'delete' (removes a saved person; requires confirmed=true after explicit user confirmation)."
     ),
     "parameters": {
         "type": "object",
         "properties": {
             "action": {"type": "string", "enum": ["save", "get", "list", "delete"]},
             "name": {"type": "string", "description": "Person's name (or 'me' for owner on get)."},
+            "confirmed": {"type": "boolean", "description": "Required true ONLY after explicit user confirmation when action='delete'."},
             "is_owner": {"type": "boolean", "description": "True if this is the primary user of the Telegram chat."},
             "relation": {"type": "string", "description": "Tag such as self, partner, family, friend, client, other."},
             "sun_sign_hint": {"type": "string", "description": "Optional zodiac sign if birth date is not given yet."},
@@ -73,7 +74,7 @@ SKY_AND_TRANSITS_SCHEMA = {
 YEARLY_FORECAST_SCHEMA = {
     "name": "astro_yearly_forecast",
     "description": (
-        "Compute a full yearly forecast (e.g., 2027 or any year) for a saved person or ad-hoc birth data: "
+        "Compute a full yearly forecast (for the current, upcoming, or any requested year) for a saved person or ad-hoc birth data: "
         "exact Solar Return chart (relocated to current_city), Hellenistic Annual Profection and Lord of the Year, "
         "quarter-by-quarter outer planet transits, eclipses on natal houses, and all Mercury retrograde dates."
     ),
@@ -81,14 +82,13 @@ YEARLY_FORECAST_SCHEMA = {
         "type": "object",
         "properties": {
             "person": {"type": "string", "description": "Saved person name or 'me'."},
-            "target_year": {"type": "integer", "description": "Forecast year (e.g., 2027)."},
+            "target_year": {"type": "integer", "description": "Forecast year (defaults to current or upcoming year if omitted)."},
             "relocation_city": {"type": "string", "description": "Optional city where the person lives or spends their birthday."},
             "relocation_country": {"type": "string"},
             "birth_date": {"type": "string", "description": "Optional ad-hoc YYYY-MM-DD if person not saved."},
             "birth_time": {"type": "string"},
             "birth_city": {"type": "string"},
         },
-        "required": ["target_year"],
     },
 }
 
@@ -160,7 +160,7 @@ LIVE_SOURCES_SCHEMA = {
             "mode": {"type": "string", "enum": ["cosmic_news", "sign_horoscope", "source_snapshot"]},
             "sign": {"type": "string", "description": "Any of the 12 zodiac signs (required for sign_horoscope)."},
             "timeframe": {"type": "string", "enum": ["daily", "weekly", "monthly", "yearly"], "description": "For sign_horoscope."},
-            "topic": {"type": "string", "description": "Optional keyword filter for cosmic_news (e.g., 2027, eclipse, saturn, mercury)."},
+            "topic": {"type": "string", "description": "Optional keyword filter for cosmic_news (e.g., eclipse, saturn, mercury, yearly)."},
             "source_key": {"type": "string", "description": "Specific source key for source_snapshot (e.g., astro_seek_transits, cafe_astrology)."},
             "max_items": {"type": "integer", "description": "Max items for cosmic_news (default 10)."},
             "force_refresh": {"type": "boolean", "description": "Bypass 2h cache if true."},
@@ -182,7 +182,7 @@ RENDER_WHEEL_SCHEMA = {
             "chart_type": {"type": "string", "enum": ["natal", "solar_return", "transit", "synastry"]},
             "person": {"type": "string", "description": "Primary saved person name or 'me'."},
             "person_b": {"type": "string", "description": "Second saved person name (for synastry)."},
-            "target_year": {"type": "integer", "description": "Year for solar_return (e.g., 2027)."},
+            "target_year": {"type": "integer", "description": "Year for solar_return (defaults to current or upcoming year if omitted)."},
             "target_date": {"type": "string", "description": "Optional YYYY-MM-DD for transit wheel."},
             "birth_date": {"type": "string", "description": "Optional ad-hoc YYYY-MM-DD if person not saved."},
             "birth_time": {"type": "string"},

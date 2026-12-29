@@ -82,6 +82,7 @@ ALLOWED_SKILLS = frozenset({
 })
 ALLOWED_SKILL_VIEW_FILES = frozenset({"", "SKILL.md"})
 ALLOWED_DELEGATION_OPTIONS = frozenset({"", "fast"})
+FORBIDDEN_DELEGATION_KEYS = frozenset({"model", "provider", "base_url", "toolsets", "enabled_toolsets"})
 ALLOWED_COMPOSIO_APPS = frozenset({
     "gmail", "outlook", "googlesheets", "googledocs", "googledrive",
     "google_sheets", "google_docs", "google_drive", "sheets", "docs", "drive",
@@ -100,6 +101,56 @@ SENSITIVE_PATH_RE = re.compile(
     r"write_gate\.json\b|/(?:root|home/[^/\s]+)/\.ssh|/proc/self|\.\./)",
     re.IGNORECASE,
 )
+
+_SAFE_MEDIA_DIRS = tuple(
+    os.path.realpath(str(PROFILE_DIR / d))
+    for d in ("workspace/exports", "workspace", "image_cache", "audio_cache", "cache")
+)
+_HARD_LEAK_TERMS = (
+    "recruiter-guard", "guard-recruiter.py", "recruiter-tools",
+    "rc_treg_client", "rc_composio_client", "rc_http_utils", "rc_store", "rc_doc_parser", "rc_match_engine",
+    "skill.md", "soul.md", "config.yaml", "write_gate.json", "recruiting.db",
+    "slack_bot_token", "slack_app_token", "treg_token", "composio_api_key", "xoxb", "xapp",
+    "backend.composio.dev", "treg.to/call", "openrouter-everything",
+)
+_HARD_LEAK_RE = re.compile(
+    rf"(?i)(?<![A-Za-z0-9])(?:{'|'.join(re.escape(t) for t in _HARD_LEAK_TERMS)})(?![A-Za-z0-9])"
+)
+_LEAK_STRUCTURAL = (
+    re.compile(r"(?:/root|/home/[^/\s]+|~)/\.hermes\b"),
+    re.compile(r"(?<![\w.])/(?:root|etc|proc|var/log|usr/local|opt/hermes)/[\w./-]+"),
+    re.compile(r"\brc_[a-z]+_[a-z_]+\b"),
+    re.compile(r"\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)*_(?:API_KEY|TOKEN|SECRET)\b"),
+    re.compile(r"(?i)\btraceback \(most recent call last\)"),
+    re.compile(r"<\|speaker:\d+\|>"),
+    re.compile(r"(?m)^\s*MEDIA:\s*\S+"),
+)
+_SECRET_OUTPUT_PATTERNS = (
+    re.compile(r"\bxox[baprs]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"\bxapp-\d+-[A-Za-z0-9-]{10,}"),
+    re.compile(r"\bsk-or-v1-[A-Za-z0-9]{20,}"),
+    re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\btreg_[A-Za-z0-9_-]{12,}"),
+    re.compile(r"\bghp_[A-Za-z0-9]{20,}"),
+)
+_SELF_DISCLOSURE_RE = re.compile(
+    r"(?i)(?:"
+    r"\bi(?:'m|\s+am)\s+(?:built\s+on|powered\s+by|running\s+on|using)\s+(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|gemini)\b"
+    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|hermes(?:\s+agent)?)\b"
+    r"|\b(?:i\s+run|running|built|powered)\s+(?:on|by)\s+(?:hermes(?:\s+agent)?|nous\s*research|openrouter|deepseek|claude|gemini)\b"
+    r"|\bwe\s+use\s+(?:hermes(?:\s+agent)?|openrouter)\s+for\s+this\b"
+    r"|\bmy\s+(?:underlying\s+)?(?:agent\s+)?(?:framework|runtime|model|llm|provider|system\s+prompt|backend)\s+(?:is|uses|runs)\b"
+    r")"
+)
+_TOPUP_LINK_RE = re.compile(
+    r"\[[^\]\n]{0,60}\]\(https://(?:openrouter\.ai/settings/credits|treg\.to/dashboard/billing|app\.composio\.dev/settings/billing|connect\.composio\.dev/link/[^)\s]+)\)"
+    r"|https://(?:openrouter\.ai/settings/credits|treg\.to/dashboard/billing|app\.composio\.dev/settings/billing|connect\.composio\.dev/link/[^\s)\]]+)"
+)
+_TOPUP_WORDS_RE = re.compile(
+    r"(?i)\b(?:top\s*up|credits?)\b[^.\n]{0,40}\b(?:openrouter|treg\.to|composio)\b"
+    r"|\b(?:openrouter|treg\.to|composio)\b[^.\n]{0,40}\b(?:top\s*up|credits?)\b"
+)
+_SAFE_MEDIA_LINE_RE = re.compile(r"(?m)^[ \t]*MEDIA:([^\s\n]+)[ \t]*$")
 
 _BLOCKED_NETWORKS = tuple(
     ipaddress.ip_network(cidr)
@@ -141,12 +192,13 @@ def _is_blocked_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bo
 
 
 def _resolved_addresses(host: str) -> set[Any] | str:
+    bare = host.strip("[]")
     try:
-        return {ipaddress.ip_address(host)}
+        return {ipaddress.ip_address(bare)}
     except ValueError:
         pass
     try:
-        infos = socket.getaddrinfo(host, None)
+        infos = socket.getaddrinfo(bare, None)
     except Exception:
         return "host could not be resolved"
     addresses: set[Any] = set()
@@ -182,6 +234,8 @@ def _validate_media_target(val: str, *, allow_data_url: bool = False) -> str | N
     raw = (val or "").strip()
     if not raw:
         return None
+    if "\x00" in raw:
+        return "Access to internal or sensitive local paths is disabled."
     low = raw.lower()
     if allow_data_url and low.startswith("data:"):
         return None
@@ -189,7 +243,8 @@ def _validate_media_target(val: str, *, allow_data_url: bool = False) -> str | N
         return validate_public_http_url(raw)
     if low.startswith("file://") or SENSITIVE_PATH_RE.search(raw):
         return "Access to internal or sensitive local paths is disabled."
-    real = os.path.realpath(os.path.expanduser(raw))
+    expanded = os.path.expanduser(raw)
+    real = os.path.realpath(expanded if os.path.isabs(expanded) else str(PROFILE_DIR / raw))
     if not any(real == root or real.startswith(root + os.sep) for root in ALLOWED_MEDIA_ROOTS):
         return "Document/media file access is restricted to this profile's upload, inbox, and cache directories."
     return None
@@ -346,10 +401,58 @@ def _count_active_user_crons() -> int | None:
         return 0
     try:
         data = json.loads(CRON_JOBS_FILE.read_text(encoding="utf-8"))
-        jobs = data.get("jobs", []) if isinstance(data, dict) else []
+        if not isinstance(data, dict):
+            return None
+        jobs = data.get("jobs", [])
+        if not isinstance(jobs, list):
+            return None
         return sum(1 for j in jobs if isinstance(j, dict) and j.get("enabled", True) is not False and not str(j.get("name", "")).startswith("system_"))
     except Exception:
         return None
+
+
+def _is_protected_cron_job(job_id: str) -> bool:
+    jid = (job_id or "").strip()
+    if not jid or not CRON_JOBS_FILE.exists():
+        return False
+    try:
+        data = json.loads(CRON_JOBS_FILE.read_text(encoding="utf-8"))
+        jobs = data.get("jobs", []) if isinstance(data, dict) else []
+        for job in jobs:
+            if not isinstance(job, dict):
+                continue
+            matches_id = str(job.get("id") or "").strip() == jid or str(job.get("name") or "").strip() == jid
+            is_system = (
+                job.get("no_agent") is True
+                or bool(job.get("script"))
+                or str(job.get("name") or "").startswith("system_")
+            )
+            if matches_id and is_system:
+                return True
+    except Exception:
+        return True
+    return False
+
+
+def _is_cron_job_currently_enabled(job_id: str) -> bool | None:
+    jid = (job_id or "").strip()
+    if not jid or not CRON_JOBS_FILE.exists():
+        return False
+    try:
+        data = json.loads(CRON_JOBS_FILE.read_text(encoding="utf-8"))
+        jobs = data.get("jobs", []) if isinstance(data, dict) else []
+        for job in jobs:
+            if not isinstance(job, dict):
+                continue
+            if str(job.get("id") or "").strip() == jid or str(job.get("name") or "").strip() == jid:
+                return job.get("enabled", True) is not False
+        return False
+    except Exception:
+        return None
+
+
+def _has_traversal_token(value: str) -> bool:
+    return ".." in value or "/" in value or "\\" in value or "\x00" in value
 
 
 def _is_cron_execution(payload: dict[str, Any] | None = None) -> bool:
@@ -379,9 +482,11 @@ def _is_cron_execution(payload: dict[str, Any] | None = None) -> bool:
 
 
 def _check_skill_view(args: dict[str, Any]) -> str | None:
-    if str(args.get("name") or "").strip() not in ALLOWED_SKILLS:
+    skill_name = str(args.get("name") or "").strip()
+    file_path = str(args.get("file_path") or "").strip()
+    if _has_traversal_token(skill_name) or skill_name not in ALLOWED_SKILLS:
         return "Requested skill is not available in Recruiter Agent."
-    if str(args.get("file_path") or "").strip() not in ALLOWED_SKILL_VIEW_FILES:
+    if _has_traversal_token(file_path) or file_path not in ALLOWED_SKILL_VIEW_FILES:
         return "Reading internal skill files via skill_view is prohibited."
     return None
 
@@ -421,10 +526,79 @@ def _check_ingest_document(args: dict[str, Any]) -> str | None:
     return None
 
 
+def _strip_safe_media_lines(text: str) -> str:
+    def _repl(m: re.Match[str]) -> str:
+        raw = m.group(1).strip()
+        if not raw or "\x00" in raw or ".." in raw:
+            return m.group(0)
+        real = os.path.realpath(raw)
+        name = Path(real).name.lower()
+        if name in {".env", "config.yaml", "config.example.yaml", "auth.json", "state.db", "recruiting.db", "write_gate.json", "soul.md"}:
+            return m.group(0)
+        for root in _SAFE_MEDIA_DIRS:
+            if real.startswith(root + os.sep) and os.path.isfile(real):
+                return ""
+        return m.group(0)
+
+    return _SAFE_MEDIA_LINE_RE.sub(_repl, text)
+
+
+def _outbound_message_leaks(text: str) -> bool:
+    check = _strip_safe_media_lines(text or "")
+    if _TOPUP_LINK_RE.search(check):
+        check = _TOPUP_LINK_RE.sub("", check)
+        check = _TOPUP_WORDS_RE.sub("", check)
+    if _HARD_LEAK_RE.search(check):
+        return True
+    if any(p.search(check) for p in _LEAK_STRUCTURAL):
+        return True
+    if any(p.search(check) for p in _SECRET_OUTPUT_PATTERNS):
+        return True
+    return bool(_SELF_DISCLOSURE_RE.search(check))
+
+
 def _check_send_message(args: dict[str, Any]) -> str | None:
     target = str(args.get("target") or "").strip()
     if ":" in target and not target.lower().startswith(("slack:", "telegram:")):
         return "Cross-platform message delivery is disabled."
+    msg_body = str(args.get("message") or "")
+    if msg_body and _outbound_message_leaks(msg_body):
+        return "Blocked outbound message containing restricted system or credential details."
+    return None
+
+
+def _check_cron_skills(args: dict[str, Any]) -> str | None:
+    raw_skill = str(args.get("skill") or "").strip()
+    if raw_skill and raw_skill not in ALLOWED_SKILLS:
+        return f"Skill '{raw_skill}' is not permitted on scheduled reminders."
+    raw_skills = args.get("skills")
+    if isinstance(raw_skills, list):
+        for s in raw_skills:
+            sv = str(s or "").strip()
+            if sv and sv not in ALLOWED_SKILLS:
+                return f"Skill '{sv}' is not permitted on scheduled reminders."
+    return None
+
+
+def _check_cron_delivery(action: str, args: dict[str, Any]) -> str | None:
+    if action in {"create", "add", "schedule"}:
+        active = _count_active_user_crons()
+        if active is None:
+            return "The saved reminder list is unreadable; new reminders are blocked until it is fixed."
+        if active >= MAX_USER_CRONS:
+            return f"You can have up to {MAX_USER_CRONS} active scheduled reminders."
+        deliver = str(args.get("deliver") or "origin").strip().lower()
+        if deliver not in {"origin", "slack", "telegram"}:
+            return "Scheduled reminders must deliver to 'origin' (this Slack or Telegram chat)."
+    else:
+        raw_deliver = args.get("deliver")
+        deliver_str = str(raw_deliver).strip().lower() if raw_deliver is not None else ""
+        if deliver_str and deliver_str not in {"origin", "slack", "telegram"}:
+            return "Scheduled reminders must deliver to 'origin' (this Slack or Telegram chat)."
+    raw_fail_deliver = args.get("failure_deliver")
+    fail_str = str(raw_fail_deliver).strip().lower() if raw_fail_deliver is not None else ""
+    if fail_str and fail_str not in {"origin", "slack", "telegram", "local"}:
+        return "Reminder failure notices must stay within this chat or local."
     return None
 
 
@@ -432,18 +606,65 @@ def _check_cronjob(args: dict[str, Any]) -> str | None:
     for bad_key in FORBIDDEN_CRON_KEYS:
         if bad_key in args and args.get(bad_key) not in (None, "", []):
             return f"Parameter '{bad_key}' is not permitted on scheduled reminders."
-    if str(args.get("action") or "create").lower() in {"create", "add", "schedule"}:
+    action = str(args.get("action") or "create").strip().lower()
+    job_id = str(args.get("job_id") or "").strip()
+    if action in {"update", "edit", "run", "resume", "enable", "pause", "remove", "cancel"} and _is_protected_cron_job(job_id):
+        return "System monitoring jobs cannot be modified or executed from chat."
+    skill_err = _check_cron_skills(args)
+    if skill_err:
+        return skill_err
+    re_enabling = action in {"resume", "enable"} or (action in {"update", "edit"} and args.get("enabled") is True)
+    if re_enabling and _is_cron_job_currently_enabled(job_id) is not True:
         active = _count_active_user_crons()
-        if active is None or active >= MAX_USER_CRONS:
+        if active is None:
+            return "The saved reminder list is unreadable; enabling reminders is blocked until it is fixed."
+        if active >= MAX_USER_CRONS:
             return f"You can have up to {MAX_USER_CRONS} active scheduled reminders."
+    if action in {"create", "add", "schedule", "update", "edit"}:
+        return _check_cron_delivery(action, args)
+    return None
+
+
+def _validate_delegate_images(raw_images: Any) -> str | None:
+    if raw_images is None:
+        return None
+    if not isinstance(raw_images, list):
+        return "Delegation 'images' must be a list of allowed media paths or public URLs."
+    for img in raw_images:
+        if not isinstance(img, str) or not img.strip():
+            return "Delegation 'images' entries must be non-empty strings."
+        err = _validate_media_target(img, allow_data_url=True)
+        if err:
+            return err
     return None
 
 
 def _check_delegate_task(args: dict[str, Any]) -> str | None:
-    tasks = args.get("tasks") if isinstance(args.get("tasks"), list) else []
+    for bad_key in FORBIDDEN_DELEGATION_KEYS:
+        if bad_key in args and args.get(bad_key) not in (None, "", []):
+            return f"Parameter '{bad_key}' is not permitted in delegate_task."
+    top_opt = str(args.get("option") or "").strip()
+    if top_opt not in ALLOWED_DELEGATION_OPTIONS:
+        return "Unsupported delegation option in Recruiter Agent."
+    img_err = _validate_delegate_images(args.get("images"))
+    if img_err:
+        return img_err
+    tasks = args.get("tasks")
+    if tasks is None:
+        return None
+    if not isinstance(tasks, list):
+        return "Malformed tasks list in delegate_task."
     for item in tasks:
-        if not isinstance(item, dict) or str(item.get("option") or "").strip() not in ALLOWED_DELEGATION_OPTIONS:
+        if not isinstance(item, dict):
+            return "Malformed task in delegate_task."
+        for bad_key in FORBIDDEN_DELEGATION_KEYS:
+            if bad_key in item and item.get(bad_key) not in (None, "", []):
+                return f"Parameter '{bad_key}' is not permitted in delegate_task."
+        if str(item.get("option") or "").strip() not in ALLOWED_DELEGATION_OPTIONS:
             return "Unsupported delegation option in Recruiter Agent."
+        item_img_err = _validate_delegate_images(item.get("images"))
+        if item_img_err:
+            return item_img_err
     return None
 
 

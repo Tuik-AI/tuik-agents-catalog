@@ -71,6 +71,7 @@ Chat naturally or tap a shortcut from the Telegram menu:
 - `/connect`: Link your LinkedIn profile or company page in one tap
 - `/reminders`: Add, pause, or delete posting reminders
 - `/credits`: Check your AI credit status
+- `/keys`: View, add, or update your provider API keys
 - `/new`: Start a fresh chat
 - `/help`: Show the quick command guide
 
@@ -87,17 +88,17 @@ Chat naturally or tap a shortcut from the Telegram menu:
 
 ## 🌍 Languages
 
-Works in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, and **European Portuguese (`pt-PT`)**. Set your preferred default with `TUIK_AGENT_LANG` in `.env` (defaults to `en-US`), or write and send voice notes in any of these 4 languages and the agent replies and drafts in that language.
+Works in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, and **European Portuguese (`pt-PT`)**. Pick your default language during setup (defaults to English), or simply write or send voice notes in any of these 4 languages and the agent replies and drafts in that language.
 
 ---
 
 ## 🔑 What You Need
 
 ### Accounts (takes 3 minutes)
-1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One key for writing, voice transcription, and optional post images.
-2. **[treg.to](https://go.treg.to/marco) (Required):** Reads your LinkedIn profile to learn your voice and researches live LinkedIn posts in your space.
-3. **[Zernio](https://zernio.link/marco-rodrigues) (Required):** Handles 1-tap LinkedIn sign-in, publishing, scheduling, and post stats.
-4. **A Telegram bot:** Free from `@BotFather` in Telegram (or created automatically through our guided setup).
+1. **[OpenRouter](https://openrouter.ai/settings/keys):** One key for writing, voice transcription, and optional post images.
+2. **[treg.to](https://go.treg.to/marco):** Reads your LinkedIn profile to learn your voice and researches live LinkedIn posts in your space.
+3. **[Zernio](https://zernio.link/marco-rodrigues):** Handles 1-tap LinkedIn sign-in, publishing, scheduling, and post stats.
+4. **A Telegram account:** The guided setup creates your private Telegram bot in 1 tap via `@tuikmanagerbot` (or lets you paste an existing Telegram bot token).
 
 ### Server
 Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($9/month)** is plenty:
@@ -114,8 +115,9 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-linkedin-agent
 ```
 
+The installer walks you through entering your Telegram bot token and provider keys, starts the bot automatically, and prints your private Telegram chat link.
+
 ### Manual clone option
-Make sure [Hermes Agent](https://hermes-agent.nousresearch.com/docs) is installed on your Linux server, then run:
 
 ```bash
 git clone https://github.com/Tuik-AI/tuik-agents-catalog.git
@@ -123,22 +125,14 @@ cd tuik-agents-catalog
 bash install.sh --agent tuik-linkedin-agent
 ```
 
-Open `~/.hermes/profiles/tuik-linkedin-agent/.env` (`chmod 600`) and fill in:
-- `OPENROUTER_API_KEY`
-- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS`
-- `TREG_TOKEN`
-- `ZERNIO_API_KEY`
-
-Start the bot:
-
-```bash
-hermes --profile tuik-linkedin-agent gateway run
-```
-
-Open Telegram, tap `/start`, share up to 4 posts you have written (or your LinkedIn URL), send `/connect` to link your account, and record your first voice note.
+Open Telegram, tap `/start`, share up to 4 posts you have written (or your LinkedIn URL), send `/connect` to link your account, and record your first voice note. You can also add or update any provider key anytime right inside Telegram with `/keys`.
 
 ---
 
 ## 👋 Wrap-Up
 
 We built the LinkedIn Agent at [tuik.ai](https://tuik.ai) so founders can show up consistently on LinkedIn in their real voice, without hiring a monthly ghostwriter or sounding like every other AI post in the feed.
+
+---
+
+[Back to Tuik Agents Catalog](../../README.md) · [LinkedIn Agent guide on tuik.ai](https://tuik.ai/agents/linkedin-agent) · [Compare LinkedIn Agent vs Taplio](https://tuik.ai/vs/taplio)

@@ -1,13 +1,13 @@
 #!/usr/bin/env python3
-"""Tuik Agents Catalog interactive and targeted installer wizard.
+"""Tuik Agents Catalog interactive and targeted self-hosted installer.
 
-Stdlib-only Python 3.10+ installer inspired by Tiny Fish's clean 1-command UX:
-  Step 0: 24/7 VPS vs local machine check (with Marco's verified Contabo links)
-  Step 1: 3-category agent picker (For Founders, For Companies, For Everyone)
-  Step 2: Hermes Agent, Tuik Brain engine, and plugin Python dependency checks
-  Step 3: Fresh isolated profile creation (never touches `default`) + path hydration
-  Step 4: Guided agent-specific API keys (with referral links + live validation)
-  Step 5: Channel connection (Telegram auto-ID via getUpdates, or Slack Socket Mode) + launch
+Stdlib-only Python 3.10+ wizard:
+  Step 0: 24/7 server vs local computer check
+  Step 1: 3-category agent picker (For Founders, For Companies, For Everyone) + language
+  Step 2: Agent engine, Second Brain storage (if needed), and extra component checks
+  Step 3: Isolated agent profile setup + path hydration
+  Step 4: Guided provider accounts (prefills saved keys + live validation)
+  Step 5: 1-tap Telegram bot setup or 1-click Slack app setup + verified launch
 """
 
 from __future__ import annotations
@@ -16,10 +16,8 @@ import argparse
 import getpass
 import json
 import os
-import platform
 import re
 import shutil
-import stat
 import subprocess
 import sys
 import tempfile
@@ -30,8 +28,13 @@ import urllib.request
 from pathlib import Path
 from typing import Any
 
+try:
+    import termios
+except ImportError:  # pragma: no cover - Windows fallback
+    termios = None  # type: ignore[assignment]
+
 HERMES_INSTALL_CMD = "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"
-UV_INSTALL_CMD = "curl -LsSf https://astral.sh/uv/install.sh | sh"
+TUIK_RELAY_BASE_URL = os.environ.get("TUIK_RELAY_BASE_URL", "https://tuik.ai/brain-relay").rstrip("/")
 
 SUPPORTED_LANGUAGES: tuple[tuple[str, str], ...] = (
     ("en-US", "English"),
@@ -62,6 +65,17 @@ _LANG_ALIASES: dict[str, str] = {
     "portugues": "pt-PT",
 }
 
+_DEFAULT_BOT_PRESETS: dict[str, str] = {
+    "tuikbrain-agent": "tuikbrain",
+    "tuik-linkedin-agent": "linkedin_agent",
+    "tuik-competitor-analysis-agent": "competitor_agent",
+    "tuik-lead-sourcing-agent": "lead_sourcing_agent",
+    "tuik-recruiter-agent": "recruiter_agent",
+    "tuik-parenting-agent": "parenting_agent",
+    "tuik-astrology-agent": "astrology_agent",
+    "tuik-english-coach-agent": "english_coach",
+}
+
 
 def normalize_language(raw: str | None) -> str | None:
     if raw is None:
@@ -78,8 +92,21 @@ def language_label(code: str) -> str:
             return label
     return code
 
-# ANSI helpers (disabled automatically when not a TTY or NO_COLOR is set)
+
+# ── Terminal Formatting (ANSI + UTF-8 with clean ASCII fallback) ──────────────────────────────
+
 USE_COLOR = sys.stdout.isatty() and not os.environ.get("NO_COLOR")
+
+
+def _supports_utf8() -> bool:
+    enc = (getattr(sys.stdout, "encoding", None) or "").lower()
+    if "utf" in enc:
+        return True
+    locale_hint = f"{os.environ.get('LC_ALL', '')} {os.environ.get('LANG', '')}".lower()
+    return "utf" in locale_hint
+
+
+USE_UNICODE = _supports_utf8()
 
 
 def _c(code: str, text: str) -> str:
@@ -110,11 +137,53 @@ def cyan(text: str) -> str:
     return _c("36", text)
 
 
-# ── TTY Input Helpers (Safe under `curl ... | bash`) ──────────────────────────────────────────
+def _strip_ansi(text: str) -> str:
+    return re.sub(r"\033\[[0-9;]*m", "", text)
+
+
+def _sym(unicode_char: str, ascii_fallback: str) -> str:
+    return unicode_char if USE_UNICODE else ascii_fallback
+
+
+def print_box(lines: list[str], *, title: str = "", border_fn: Any = dim, width: int = 66) -> None:
+    content_width = max(width - 4, *(len(_strip_ansi(ln)) for ln in lines), len(_strip_ansi(title)) + 2)
+    tl, tr, bl, br, hz, vt = (
+        ("╭", "╮", "╰", "╯", "─", "│") if USE_UNICODE else ("+", "+", "+", "+", "-", "|")
+    )
+    if title:
+        clean_title = f" {title} "
+        rem = max(2, content_width + 2 - len(_strip_ansi(clean_title)))
+        top = f"{tl}{hz}{bold(clean_title)}{hz * max(0, rem - 1)}{tr}"
+    else:
+        top = f"{tl}{hz * (content_width + 2)}{tr}"
+    bot = f"{bl}{hz * (content_width + 2)}{br}"
+    print()
+    print(border_fn(top) if not title else f"{border_fn(tl + hz)}{bold(' ' + title + ' ')}{border_fn(hz * max(0, content_width + 2 - len(_strip_ansi(' ' + title + ' ')) - 1) + tr)}")
+    for ln in lines:
+        pad = max(0, content_width - len(_strip_ansi(ln)))
+        print(f"{border_fn(vt)} {ln}{' ' * pad} {border_fn(vt)}")
+    print(border_fn(bot))
+
+
+def print_step(step_num: int, total: int, title: str) -> None:
+    bar = _sym("─", "-") * 58
+    print(f"\n{dim(bar)}")
+    print(f"  {cyan(f'Step {step_num} of {total}')}  {bold(title)}")
+    print(dim(bar))
+
+
+def mask_secret_hint(value: str) -> str:
+    s = (value or "").strip()
+    if len(s) <= 8:
+        return "****"
+    return f"{s[:4]}...{s[-4:]}"
+
+
+# ── TTY Input Helpers (Safe under `curl ... | bash`, masked secrets, clean EOF) ──────────────
 
 
 class PromptIO:
-    """Reads interactive answers from stdin or /dev/tty when piped."""
+    """Reads interactive answers from stdin or /dev/tty when piped, with masked secrets."""
 
     def __init__(self, *, non_interactive: bool = False) -> None:
         self.non_interactive = non_interactive
@@ -133,36 +202,71 @@ class PromptIO:
                 pass
             self._tty_in = None
 
+    def has_tty(self) -> bool:
+        return bool(sys.stdin.isatty() or self._tty_in is not None)
+
+    def _active_stream(self) -> Any:
+        return self._tty_in if self._tty_in is not None else sys.stdin
+
     def ask(self, prompt: str, *, default: str = "") -> str:
         if self.non_interactive:
             return default
         suffix = f" [{default}]" if default else ""
         full_prompt = f"{prompt}{suffix}: "
-        if self._tty_in is not None:
-            sys.stdout.write(full_prompt)
-            sys.stdout.flush()
-            line = self._tty_in.readline()
-            if not line:
-                return default
-            val = line.strip()
-            return val if val else default
-        try:
-            val = input(full_prompt).strip()
-        except EOFError:
-            return default
+        stream = self._active_stream()
+        sys.stdout.write(full_prompt)
+        sys.stdout.flush()
+        line = stream.readline()
+        if line == "":
+            raise EOFError("Input stream closed.")
+        val = line.strip()
         return val if val else default
 
     def ask_secret(self, prompt: str, *, default: str = "") -> str:
         if self.non_interactive:
             return default
-        if sys.stdin.isatty():
+        full_prompt = f"{prompt}: "
+        stream = self._active_stream()
+
+        # Prefer termios echo-masking directly on the active TTY (works for BOTH direct stdin and /dev/tty under curl | bash)
+        if termios is not None:
             try:
-                val = getpass.getpass(f"{prompt}: ").strip()
-                return val if val else default
-            except (EOFError, getpass.GetPassWarning):
-                return default
-        # Fallback when piped with /dev/tty
-        return self.ask(prompt, default=default)
+                fd = stream.fileno()
+                if os.isatty(fd):
+                    old_attrs = termios.tcgetattr(fd)
+                    new_attrs = list(old_attrs)
+                    new_attrs[3] = new_attrs[3] & ~termios.ECHO
+                    sys.stdout.write(full_prompt)
+                    sys.stdout.flush()
+                    try:
+                        termios.tcsetattr(fd, termios.TCSADRAIN, new_attrs)
+                        line = stream.readline()
+                    finally:
+                        termios.tcsetattr(fd, termios.TCSADRAIN, old_attrs)
+                        sys.stdout.write("\n")
+                        sys.stdout.flush()
+                    if line == "":
+                        raise EOFError("Input stream closed.")
+                    val = line.strip()
+                    return val if val else default
+            except EOFError:
+                raise
+            except (OSError, ValueError, AttributeError, termios.error):
+                pass
+
+        # Fallback to getpass when stdin is a TTY (e.g. Windows)
+        if sys.stdin.isatty():
+            val = getpass.getpass(full_prompt).strip()
+            return val if val else default
+
+        # Non-TTY piped stream (e.g. scripted tests): read a line without echoing, fail cleanly on EOF
+        sys.stdout.write(full_prompt)
+        sys.stdout.flush()
+        line = stream.readline()
+        if line == "":
+            raise EOFError("Input stream closed.")
+        val = line.strip()
+        return val if val else default
 
     def confirm(self, prompt: str, *, default: bool = True) -> bool:
         if self.non_interactive:
@@ -203,21 +307,159 @@ def resolve_agent(catalog: dict[str, Any], raw_query: str) -> dict[str, Any] | N
 
 def print_agent_list(catalog: dict[str, Any]) -> None:
     count = len(catalog.get("agents", []))
-    print(bold(f"\nTuik Agents Catalog ({count} self-hosted agents)\n"))
+    print(bold(f"\nTuik Agents Catalog ({count} free self-hosted agents)\n"))
     by_cat: dict[str, list[dict[str, Any]]] = {}
     for ag in catalog["agents"]:
         by_cat.setdefault(ag["category"], []).append(ag)
 
+    bullet = _sym("•", "-")
     for cat in catalog["categories"]:
         print(bold(cyan(f"  {cat['label']}")) + dim(f" - {cat['description']}"))
         for ag in by_cat.get(cat["id"], []):
             ch = " + ".join(c.title() for c in ag["channels"])
-            print(f"    - {bold(ag['slug'])} ({ch})")
+            print(f"    {bullet} {bold(ag['title'])} ({ch})  {dim(ag['short_slug'])}")
             print(f"      {ag['one_liner']}")
         print()
 
 
-# ── Live HTTPS Provider & Channel Validation ──────────────────────────────────────────────────
+# ── Pure-Stdlib Simple YAML Parser (for Slack 1-click manifest URLs, zero PyYAML needed) ──────
+
+
+def _parse_yaml_scalar(raw: str) -> Any:
+    s = raw.strip()
+    if not s:
+        return ""
+    if (s.startswith('"') and s.endswith('"')) or (s.startswith("'") and s.endswith("'")):
+        if s.startswith('"'):
+            try:
+                return json.loads(s)
+            except json.JSONDecodeError:
+                return s[1:-1]
+        return s[1:-1].replace("''", "'")
+    low = s.lower()
+    if low == "true":
+        return True
+    if low == "false":
+        return False
+    if low in ("null", "~"):
+        return None
+    if re.fullmatch(r"-?\d+", s):
+        return int(s)
+    if re.fullmatch(r"-?\d+\.\d+", s):
+        return float(s)
+    return s
+
+
+def _split_yaml_key_val(text: str) -> tuple[str, str] | None:
+    in_single = False
+    in_double = False
+    escaped = False
+    for idx, ch in enumerate(text):
+        if escaped:
+            escaped = False
+            continue
+        if ch == "\\" and in_double:
+            escaped = True
+            continue
+        if ch == "'" and not in_double:
+            in_single = not in_single
+        elif ch == '"' and not in_single:
+            in_double = not in_double
+        elif ch == ":" and not in_single and not in_double:
+            if idx + 1 == len(text) or text[idx + 1] in (" ", "\t"):
+                return text[:idx].strip(), text[idx + 1 :].strip()
+    return None
+
+
+def parse_simple_yaml(text: str) -> Any:
+    """Parse block-style YAML manifests (mappings + lists) using stdlib only."""
+    tokens: list[tuple[int, str]] = []
+    for raw_line in text.splitlines():
+        if not raw_line.strip() or raw_line.lstrip().startswith("#"):
+            continue
+        indent = len(raw_line) - len(raw_line.lstrip(" "))
+        tokens.append((indent, raw_line.strip()))
+
+    def _parse_block(index: int, min_indent: int) -> tuple[Any, int]:
+        if index >= len(tokens):
+            return {}, index
+        first_indent, first_content = tokens[index]
+        if first_content.startswith("- ") or first_content == "-":
+            items: list[Any] = []
+            while index < len(tokens):
+                ind, content = tokens[index]
+                if ind < min_indent or ind != first_indent or not (content.startswith("- ") or content == "-"):
+                    break
+                rest = content[2:].strip() if content.startswith("- ") else ""
+                index += 1
+                if not rest:
+                    child, index = _parse_block(index, ind + 1)
+                    items.append(child)
+                    continue
+                kv = _split_yaml_key_val(rest)
+                if kv is not None:
+                    item_dict: dict[str, Any] = {}
+                    k, v = kv
+                    if v:
+                        item_dict[k] = _parse_yaml_scalar(v)
+                    else:
+                        child, index = _parse_block(index, ind + 2)
+                        item_dict[k] = child
+                    while index < len(tokens) and tokens[index][0] > ind:
+                        sub_ind, sub_content = tokens[index]
+                        sub_kv = _split_yaml_key_val(sub_content)
+                        if sub_kv is None:
+                            break
+                        sk, sv = sub_kv
+                        index += 1
+                        if sv:
+                            item_dict[sk] = _parse_yaml_scalar(sv)
+                        else:
+                            sub_child, index = _parse_block(index, sub_ind + 1)
+                            item_dict[sk] = sub_child
+                    items.append(item_dict)
+                else:
+                    items.append(_parse_yaml_scalar(rest))
+            return items, index
+
+        mapping: dict[str, Any] = {}
+        while index < len(tokens):
+            ind, content = tokens[index]
+            if ind < min_indent or ind != first_indent:
+                break
+            kv = _split_yaml_key_val(content)
+            if kv is None:
+                break
+            k, v = kv
+            index += 1
+            if v:
+                mapping[k] = _parse_yaml_scalar(v)
+            elif index < len(tokens) and tokens[index][0] > ind:
+                child, index = _parse_block(index, ind + 1)
+                mapping[k] = child
+            else:
+                mapping[k] = None
+        return mapping, index
+
+    parsed, _ = _parse_block(0, 0)
+    return parsed
+
+
+def build_slack_one_click_url(manifest_path: Path) -> str | None:
+    """Build Slack's 1-click prefilled App creation URL from a bundled YAML manifest."""
+    if not manifest_path.is_file():
+        return None
+    try:
+        manifest_obj = parse_simple_yaml(manifest_path.read_text(encoding="utf-8"))
+        if not isinstance(manifest_obj, dict) or "features" not in manifest_obj:
+            return None
+        compact = json.dumps(manifest_obj, separators=(",", ":"), ensure_ascii=False)
+        return "https://api.slack.com/apps?new_app=1&manifest_json=" + urllib.parse.quote(compact, safe="")
+    except Exception:
+        return None
+
+
+# ── Live HTTPS Provider, Relay & Channel Validation ──────────────────────────────────────────
 
 
 def _https_request(
@@ -226,13 +468,17 @@ def _https_request(
     headers: dict[str, str] | None = None,
     method: str = "GET",
     body: dict[str, Any] | None = None,
-    timeout: float = 8.0,
+    timeout: float = 10.0,
 ) -> tuple[int | None, dict[str, Any] | None, str]:
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or not parsed.netloc:
         return None, None, "invalid_url"
-    data = json.dumps(body).encode("utf-8") if body is not None else None
-    req = urllib.request.Request(url, data=data, headers=headers or {}, method=method)
+    req_headers = dict(headers or {})
+    data = None
+    if body is not None:
+        data = json.dumps(body).encode("utf-8")
+        req_headers.setdefault("Content-Type", "application/json")
+    req = urllib.request.Request(url, data=data, headers=req_headers, method=method)
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:
             raw = resp.read().decode("utf-8", errors="ignore")
@@ -243,7 +489,13 @@ def _https_request(
                 parsed_json = None
             return int(resp.status), parsed_json, ""
     except urllib.error.HTTPError as exc:
-        return int(exc.code), None, str(exc.reason or "")
+        err_json = None
+        try:
+            raw_err = exc.read().decode("utf-8", errors="ignore")
+            err_json = json.loads(raw_err) if raw_err.strip() else None
+        except Exception:
+            err_json = None
+        return int(exc.code), err_json, str(exc.reason or "")
     except Exception as exc:
         return None, None, type(exc).__name__
 
@@ -252,7 +504,7 @@ def validate_provider_key(provider_key: str, raw_value: str) -> tuple[str, str]:
     """Validate an API key live without spending credits. Returns (valid|invalid|unverified, detail)."""
     val = (raw_value or "").strip().strip("`\"'")
     if len(val) < 12 or any(ch.isspace() for ch in val):
-        return "invalid", "Key looks too short or contains spaces."
+        return "invalid", "That key looks too short or contains spaces."
 
     if provider_key == "openrouter":
         code, _, _ = _https_request(
@@ -273,9 +525,9 @@ def validate_provider_key(provider_key: str, raw_value: str) -> tuple[str, str]:
             body={},
         )
         if code in (200, 400, 404, 422):
-            return "valid", "treg.to token verified."
+            return "valid", "treg.to key verified."
         if code in (401, 403):
-            return "invalid", "treg.to rejected this token as invalid or expired."
+            return "invalid", "treg.to rejected this key as invalid or expired."
         return "unverified", "Could not reach treg.to right now (saved anyway)."
 
     if provider_key == "zernio":
@@ -342,6 +594,76 @@ def validate_provider_key(provider_key: str, raw_value: str) -> tuple[str, str]:
     return "unverified", "Saved."
 
 
+def relay_create_public_slot(agent_preset: str) -> tuple[bool, dict[str, Any], str]:
+    """Request an ephemeral 10-minute 1-tap Telegram bot creation link from tuik.ai."""
+    code, payload, reason = _https_request(
+        f"{TUIK_RELAY_BASE_URL}/public/slot",
+        headers={"Accept": "application/json", "Content-Type": "application/json"},
+        method="POST",
+        body={"agent_type": agent_preset},
+        timeout=12.0,
+    )
+    if code == 200 and isinstance(payload, dict) and payload.get("ok") and payload.get("deep_link"):
+        return True, payload, ""
+    if code == 429:
+        return False, {}, "Too many quick bot links created from this network right now. Try again in a minute or paste a Telegram bot key."
+    detail = ""
+    if isinstance(payload, dict) and payload.get("error"):
+        detail = str(payload["error"])
+    elif reason:
+        detail = reason
+    return False, {}, detail or "Could not reach the 1-tap Telegram bot creator right now."
+
+
+def relay_ack_claim(provision_token: str) -> bool:
+    """Confirm claim so the temporary child bot token is wiped immediately from tuik.ai."""
+    for _ in range(3):
+        code, payload, _ = _https_request(
+            f"{TUIK_RELAY_BASE_URL}/claim/ack",
+            headers={
+                "Authorization": f"Bearer {provision_token}",
+                "Accept": "application/json",
+                "Content-Type": "application/json",
+            },
+            method="POST",
+            body={},
+            timeout=10.0,
+        )
+        if code == 200 and isinstance(payload, dict) and payload.get("ok"):
+            return True
+        time.sleep(0.5)
+    return False
+
+
+def relay_poll_claim(
+    provision_token: str,
+    *,
+    timeout_seconds: int = 600,
+    poll_interval: float = 2.5,
+) -> tuple[str, dict[str, Any]]:
+    """Poll tuik.ai/brain-relay/claim until the user taps Create in Telegram."""
+    deadline = time.monotonic() + max(15, int(timeout_seconds))
+    last_dot = time.monotonic()
+    while time.monotonic() < deadline:
+        code, payload, _ = _https_request(
+            f"{TUIK_RELAY_BASE_URL}/claim",
+            headers={"Authorization": f"Bearer {provision_token}", "Accept": "application/json"},
+            method="GET",
+            timeout=10.0,
+        )
+        if code == 200 and isinstance(payload, dict) and payload.get("status") == "ready" and payload.get("bot_token"):
+            return "ready", payload
+        if code in (404, 410):
+            return "expired", payload if isinstance(payload, dict) else {}
+        now = time.monotonic()
+        if now - last_dot >= 15.0:
+            remaining_min = max(1, int((deadline - now + 59) // 60))
+            print(dim(f"    Still waiting for you to tap Create in Telegram ({remaining_min} min left)..."))
+            last_dot = now
+        time.sleep(poll_interval)
+    return "timeout", {}
+
+
 def telegram_get_me(bot_token: str) -> tuple[bool, str]:
     code, payload, _ = _https_request(f"https://api.telegram.org/bot{bot_token}/getMe")
     if code == 200 and isinstance(payload, dict) and payload.get("ok"):
@@ -351,17 +673,39 @@ def telegram_get_me(bot_token: str) -> tuple[bool, str]:
 
 
 def telegram_detect_user_id(bot_token: str, *, timeout_seconds: int = 90) -> tuple[str, str] | None:
-    """Poll Telegram getUpdates until the owner sends /start to the bot."""
-    # Clear old update offset first so we detect a fresh message or recent /start
+    """Clear old updates first, then poll getUpdates until the owner taps Start."""
+    offset = 0
+    # Step 1: Drain any stale updates so we only react to a fresh tap
+    code0, payload0, _ = _https_request(
+        f"https://api.telegram.org/bot{bot_token}/getUpdates?limit=100&timeout=0",
+        timeout=8.0,
+    )
+    if code0 == 200 and isinstance(payload0, dict) and payload0.get("ok"):
+        old_results = payload0.get("result") or []
+        if old_results:
+            max_id = max(int(u.get("update_id", 0)) for u in old_results if isinstance(u, dict))
+            offset = max_id + 1
+            # Acknowledge cleared offset with Telegram
+            _https_request(
+                f"https://api.telegram.org/bot{bot_token}/getUpdates?offset={offset}&limit=1&timeout=0",
+                timeout=6.0,
+            )
+
     deadline = time.monotonic() + timeout_seconds
     while time.monotonic() < deadline:
+        query = f"timeout=5&offset={offset}" if offset else "timeout=5"
         code, payload, _ = _https_request(
-            f"https://api.telegram.org/bot{bot_token}/getUpdates?timeout=5",
+            f"https://api.telegram.org/bot{bot_token}/getUpdates?{query}",
             timeout=10.0,
         )
         if code == 200 and isinstance(payload, dict) and payload.get("ok"):
             results = payload.get("result") or []
-            for upd in reversed(results):
+            for upd in results:
+                if not isinstance(upd, dict):
+                    continue
+                upd_id = upd.get("update_id")
+                if isinstance(upd_id, int):
+                    offset = max(offset, upd_id + 1)
                 msg = upd.get("message") or upd.get("edited_message") or {}
                 sender = msg.get("from") or {}
                 chat = msg.get("chat") or {}
@@ -373,7 +717,8 @@ def telegram_detect_user_id(bot_token: str, *, timeout_seconds: int = 90) -> tup
     return None
 
 
-def slack_auth_test(bot_token: str) -> tuple[bool, str]:
+def slack_auth_test(bot_token: str) -> tuple[bool, str, str, str]:
+    """Validate Slack Bot Token and return (ok, summary, workspace_url, team_name)."""
     code, payload, _ = _https_request(
         "https://slack.com/api/auth.test",
         headers={"Authorization": f"Bearer {bot_token}", "Content-Type": "application/json"},
@@ -381,13 +726,36 @@ def slack_auth_test(bot_token: str) -> tuple[bool, str]:
         body={},
     )
     if code == 200 and isinstance(payload, dict) and payload.get("ok"):
-        team = payload.get("team") or "your Slack workspace"
-        bot_name = payload.get("user") or "bot"
-        return True, f"{bot_name} in {team}"
-    return False, ""
+        team = str(payload.get("team") or "your Slack workspace").strip()
+        bot_name = str(payload.get("user") or "bot").strip()
+        workspace_url = str(payload.get("url") or "").strip()
+        return True, f"{bot_name} in {team}", workspace_url, team
+    return False, "", "", ""
 
 
-# ── File & Profile Helpers ────────────────────────────────────────────────────────────────────
+# ── File, Env & Hermes Runtime Helpers ────────────────────────────────────────────────────────
+
+
+def read_env_file(env_path: Path) -> dict[str, str]:
+    """Read existing KEY=VALUE pairs from a profile .env file."""
+    data: dict[str, str] = {}
+    if not env_path.is_file():
+        return data
+    try:
+        for line in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = line.strip()
+            if not s or s.startswith("#") or "=" not in s:
+                continue
+            k, v = s.split("=", 1)
+            key = k.strip()
+            val = v.strip()
+            if len(val) >= 2 and ((val[0] == '"' and val[-1] == '"') or (val[0] == "'" and val[-1] == "'")):
+                val = val[1:-1]
+            if key and val:
+                data[key] = val
+    except OSError:
+        pass
+    return data
 
 
 def write_env_atomic(env_path: Path, updates: dict[str, str], *, template_path: Path | None = None) -> None:
@@ -507,25 +875,158 @@ def find_hermes_binary(home_dir: Path) -> str | None:
     return None
 
 
+def find_uv_binary(home_dir: Path) -> str | None:
+    direct = shutil.which("uv")
+    if direct:
+        return direct
+    for base in dict.fromkeys((home_dir, Path.home())):
+        local_uv = base / ".local" / "bin" / "uv"
+        if local_uv.is_file() and os.access(local_uv, os.X_OK):
+            return str(local_uv)
+        tools_dir = base / ".hermes" / "tools"
+        if tools_dir.is_dir():
+            matches = sorted(
+                tools_dir.glob("uv-*/uv"),
+                key=lambda p: p.stat().st_mtime if p.exists() else 0,
+                reverse=True,
+            )
+            for m in matches:
+                if m.is_file() and os.access(m, os.X_OK):
+                    return str(m)
+    return None
+
+
+def _python_in_venv(venv_dir: Path) -> Path | None:
+    for rel in ("bin/python3", "bin/python", "Scripts/python.exe"):
+        cand = venv_dir / rel
+        if cand.is_file() and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
 def find_hermes_venv_python(hermes_bin: str | None, home_dir: Path) -> str:
-    """Locate Hermes's Python venv so plugin pip deps land in the right interpreter."""
-    candidates = [
-        home_dir / ".hermes" / "hermes-agent" / "venv" / "bin" / "python3",
-        Path("/usr/local/lib/hermes-agent/venv/bin/python3"),
-    ]
+    """Locate Hermes's ACTIVE Python runtime (v1.0.6 lease-managed Python 3.14+ venv first)."""
+    runtime_py_fallback: str | None = None
+
+    # 1. Ask `hermes --print-runtime-command` for the exact active Python & checkout root
+    if hermes_bin and os.path.isfile(hermes_bin):
+        try:
+            proc = subprocess.run(
+                [hermes_bin, "--print-runtime-command"],
+                capture_output=True,
+                text=True,
+                timeout=6,
+                check=False,
+            )
+            if proc.returncode == 0 and proc.stdout.strip().startswith("["):
+                cmd = json.loads(proc.stdout.strip())
+                if isinstance(cmd, list) and cmd and isinstance(cmd[0], str) and os.path.isfile(cmd[0]):
+                    runtime_py_fallback = cmd[0]
+                    code_arg = cmd[3] if len(cmd) >= 4 and isinstance(cmd[3], str) else ""
+                    m = re.search(r"sys\.path\.insert\(0,\s*['\"]([^'\"]+)['\"]\)", code_arg)
+                    if m:
+                        checkout_root = m.group(1)
+                        probe = subprocess.run(
+                            [
+                                cmd[0],
+                                "-I",
+                                "-c",
+                                (
+                                    "import sys; "
+                                    f"sys.path.insert(0, {checkout_root!r}); "
+                                    "from pm.environments import selected_venv, venv_python; "
+                                    f"v = selected_venv({checkout_root!r}); "
+                                    "print(venv_python(v) if v else '')"
+                                ),
+                            ],
+                            capture_output=True,
+                            text=True,
+                            timeout=6,
+                            check=False,
+                        )
+                        selected = probe.stdout.strip()
+                        if selected and os.path.isfile(selected) and os.access(selected, os.X_OK):
+                            selected_path = Path(selected)
+                            py3_sibling = selected_path.parent / "python3"
+                            if py3_sibling.is_file() and os.access(py3_sibling, os.X_OK):
+                                return str(py3_sibling)
+                            return selected
+        except Exception:
+            pass
+
+    # 2. Inspect active ~/.hermes/installs/*/facts.json (newest mtime first)
+    search_homes = list(dict.fromkeys((home_dir, Path.home())))
+    fact_files: list[Path] = []
+    for base in search_homes:
+        installs_dir = base / ".hermes" / "installs"
+        if installs_dir.is_dir():
+            fact_files.extend(installs_dir.glob("*/facts.json"))
+    fact_files.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True)
+    for fpath in fact_files:
+        try:
+            doc = json.loads(fpath.read_text(encoding="utf-8"))
+            env_dir = doc.get("packages", {}).get("venv", {}).get("environment")
+            if env_dir:
+                py = _python_in_venv(Path(env_dir))
+                if py is not None:
+                    return str(py)
+        except Exception:
+            continue
+
+    # 3. Inspect ~/.hermes/installs/*/environments/*/venv/bin/python3 (newest mtime first)
+    env_pythons: list[Path] = []
+    for base in search_homes:
+        installs_dir = base / ".hermes" / "installs"
+        if installs_dir.is_dir():
+            env_pythons.extend(installs_dir.glob("*/environments/*/venv/bin/python3"))
+    env_pythons.sort(key=lambda p: p.stat().st_mtime if p.exists() else 0, reverse=True)
+    for py in env_pythons:
+        if py.is_file() and os.access(py, os.X_OK):
+            return str(py)
+
+    # 4. Runtime Python reported by `--print-runtime-command` (e.g. Python 3.14.9 tool)
+    if runtime_py_fallback and os.access(runtime_py_fallback, os.X_OK):
+        return runtime_py_fallback
+
+    # 5. Direct Python shebang on hermes binary (older installs)
     if hermes_bin:
         try:
             first_line = Path(hermes_bin).read_text(encoding="utf-8", errors="ignore").splitlines()[0]
             if first_line.startswith("#!") and "python" in first_line:
                 shebang_py = first_line[2:].strip().split()[0]
-                if os.path.isfile(shebang_py):
-                    candidates.insert(0, Path(shebang_py))
+                if os.path.isfile(shebang_py) and os.access(shebang_py, os.X_OK):
+                    return shebang_py
         except Exception:
             pass
-    for c in candidates:
-        if c.is_file() and os.access(c, os.X_OK):
-            return str(c)
+
+    # 6. Legacy fallbacks (only if no modern Hermes v1.0+ runtime was found)
+    for legacy in (
+        home_dir / ".hermes" / "hermes-agent" / "venv" / "bin" / "python3",
+        Path("/usr/local/lib/hermes-agent/venv/bin/python3"),
+    ):
+        if legacy.is_file() and os.access(legacy, os.X_OK):
+            return str(legacy)
+
     return sys.executable
+
+
+def install_python_packages(py_target: str, deps: list[str], home_dir: Path) -> bool:
+    """Install plugin Python dependencies into Hermes's active venv (uv-aware + pip fallback)."""
+    if not deps:
+        return True
+    uv_bin = find_uv_binary(home_dir)
+    if uv_bin:
+        res = subprocess.run(
+            [uv_bin, "pip", "install", "--quiet", "--python", py_target, *deps],
+            check=False,
+        )
+        if res.returncode == 0:
+            return True
+    res = subprocess.run(
+        [py_target, "-m", "pip", "install", "-q", *deps],
+        check=False,
+    )
+    return res.returncode == 0
 
 
 # Paths preserved verbatim during --upgrade so user secrets, settings, DBs, and notes are never overwritten.
@@ -572,15 +1073,14 @@ def upgrade_isolated_profile(
 
     profile_dir = home_dir / ".hermes" / "profiles" / slug
     if not profile_dir.is_dir():
-        print(red(f"Error: Profile '{slug}' does not exist at {profile_dir}."), file=sys.stderr)
-        print(f"Run a fresh install first (without --upgrade): install.sh --agent {slug}", file=sys.stderr)
+        print(red(f"\n  {agent['title']} is not installed on this machine yet."), file=sys.stderr)
+        print("  Run the standard setup first (without --upgrade) to install it.", file=sys.stderr)
         raise SystemExit(2)
 
     if not write_files:
         print(dim(f"  [preview] Would update {agent['title']} while keeping your keys, settings, and history safe."))
         return profile_dir
 
-    updated_count = 0
     for root_str, _, filenames in os.walk(src_agent_dir):
         root_path = Path(root_str)
         rel_root = root_path.relative_to(src_agent_dir)
@@ -593,9 +1093,7 @@ def upgrade_isolated_profile(
             if rel_file in UPGRADE_PROTECTED_FILES:
                 continue
             shutil.copy2(root_path / fname, dest_root / fname)
-            updated_count += 1
 
-    # Refresh required shared plugins
     shared_src_root = catalog_dir / "shared-plugins"
     shared_plugins = list(agent.get("shared_plugins") or [
         "openrouter-everything",
@@ -609,10 +1107,8 @@ def upgrade_isolated_profile(
                 shutil.rmtree(dest_plugin)
             shutil.copytree(src_plugin, dest_plugin)
 
-    # Hydrate placeholders ONLY in refreshed template files (never touch user config.yaml or .env)
     hydrate_profile_placeholders(profile_dir, home_dir, skip_rel_paths=UPGRADE_PROTECTED_FILES)
 
-    # Restore executable permissions on hooks and scripts
     for folder in ("agent-hooks", "scripts"):
         fdir = profile_dir / folder
         if fdir.is_dir():
@@ -620,13 +1116,12 @@ def upgrade_isolated_profile(
                 if item.is_file() and item.suffix in (".py", ".sh"):
                     os.chmod(item, 0o755)
 
-    # Ensure .env stays 0600 if present (never modifying its contents)
     env_file = profile_dir / ".env"
     if env_file.is_file():
         os.chmod(env_file, 0o600)
 
     tag = "[preview] Updated" if dry_run else "Updated"
-    print(green(f"  {tag} {agent['title']}. Your keys, settings, and history were kept safe."))
+    print(green(f"  {_sym('✓', '[ok]')} {tag} {agent['title']}. Your keys, settings, and history were kept safe."))
     return profile_dir
 
 
@@ -639,7 +1134,7 @@ def stage_isolated_profile(
     dry_run: bool,
     write_files: bool,
 ) -> Path:
-    """Copy template files + shared plugins into <home>/.hermes/profiles/<slug>."""
+    """Copy template files + shared plugins into an isolated agent directory."""
     slug = agent["slug"]
     if slug == "default":
         raise ValueError("Refusing to write to the default profile.")
@@ -654,7 +1149,6 @@ def stage_isolated_profile(
         print(dim(f"  [preview] Would set up {agent['title']} in its own private space."))
         return profile_dir
 
-    # Back up existing config.yaml before refreshing templates
     if (profile_dir / "config.yaml").is_file():
         backup_dir = profile_dir / "backups"
         backup_dir.mkdir(parents=True, exist_ok=True)
@@ -663,18 +1157,14 @@ def stage_isolated_profile(
 
     profile_dir.mkdir(parents=True, exist_ok=True)
 
-    # Copy template tree (preserving any existing user runtime data if reinstalling)
-    for root_str, dirnames, filenames in os.walk(src_agent_dir):
+    for root_str, _, filenames in os.walk(src_agent_dir):
         root_path = Path(root_str)
         rel_root = root_path.relative_to(src_agent_dir)
         dest_root = profile_dir / rel_root
         dest_root.mkdir(parents=True, exist_ok=True)
         for fname in filenames:
-            src_file = root_path / fname
-            dest_file = dest_root / fname
-            shutil.copy2(src_file, dest_file)
+            shutil.copy2(root_path / fname, dest_root / fname)
 
-    # Copy required shared plugins (always includes openrouter-everything + model-providers/openrouter-everything)
     shared_src_root = catalog_dir / "shared-plugins"
     shared_plugins = list(agent.get("shared_plugins") or [
         "openrouter-everything",
@@ -688,27 +1178,22 @@ def stage_isolated_profile(
                 shutil.rmtree(dest_plugin)
             shutil.copytree(src_plugin, dest_plugin)
 
-    # Create config.yaml from config.example.yaml if absent (or overwrite when freshly installing)
     cfg_example = profile_dir / "config.example.yaml"
     cfg_live = profile_dir / "config.yaml"
     if cfg_example.is_file():
         shutil.copy2(cfg_example, cfg_live)
         os.chmod(cfg_live, 0o600)
 
-    # Initialize cron/jobs.json if missing
     cron_example = profile_dir / "cron" / "jobs.example.json"
     cron_live = profile_dir / "cron" / "jobs.json"
     if cron_example.is_file() and not cron_live.is_file():
         shutil.copy2(cron_example, cron_live)
 
-    # Hydrate __HERMES_PROFILE_DIR__ and __TUIKBRAIN_VAULT__ across config, hooks, and scripts
     hydrate_profile_placeholders(profile_dir, home_dir)
 
-    # Ensure cache and export folders exist
     for sub in ("workspace/exports", "cache/images", "cache/audio", "audio_cache", "image_cache"):
         (profile_dir / sub).mkdir(parents=True, exist_ok=True)
 
-    # Mark hooks and scripts executable
     for folder in ("agent-hooks", "scripts"):
         fdir = profile_dir / folder
         if fdir.is_dir():
@@ -716,7 +1201,6 @@ def stage_isolated_profile(
                 if item.is_file() and item.suffix in (".py", ".sh"):
                     os.chmod(item, 0o755)
 
-    # Ensure .env exists with strict 0600 permissions and chosen TUIK_AGENT_LANG
     env_file = profile_dir / ".env"
     write_env_atomic(
         env_file,
@@ -724,10 +1208,11 @@ def stage_isolated_profile(
         template_path=profile_dir / ".env.example",
     )
 
+    ok_sym = _sym("✓", "[ok]")
     if dry_run:
-        print(green(f"  [preview] Set up {agent['title']} in its own private space."))
+        print(green(f"  {ok_sym} [preview] Set up {agent['title']} in its own private space."))
     else:
-        print(green(f"  Done. {agent['title']} is set up in its own private space."))
+        print(green(f"  {ok_sym} {agent['title']} is set up in its own private space."))
     return profile_dir
 
 
@@ -735,17 +1220,19 @@ def stage_isolated_profile(
 
 
 def step_0_vps_check(catalog: dict[str, Any], io: PromptIO, *, dry_run: bool) -> bool:
-    print(bold("\nStep 0 of 5: Where will this agent run?"))
+    print_step(0, 5, "Where will this agent run?")
     print("  Your agent runs privately on your own computer or a small 24/7 server.")
     print("  A 24/7 server keeps Telegram and Slack replies instant even when your laptop is closed.")
     print()
 
+    bullet = _sym("•", "-")
     vps_opts = catalog.get("vps_options", [])
-    print(bold("  Need an affordable 24/7 server?"))
-    for opt in vps_opts:
-        print(f"    - {bold(opt['label'])}: {opt['detail']}")
-        print(f"      {cyan(opt['url'])}")
-    print()
+    if vps_opts:
+        print(bold("  Need an affordable 24/7 server?"))
+        for opt in vps_opts:
+            print(f"    {bullet} {bold(opt['label'])}: {opt['detail']}")
+            print(f"      {cyan(opt['url'])}")
+        print()
 
     if io.non_interactive or dry_run:
         return True
@@ -753,31 +1240,33 @@ def step_0_vps_check(catalog: dict[str, Any], io: PromptIO, *, dry_run: bool) ->
     print("  1. I am already on my 24/7 server")
     print("  2. I am installing on my Mac or computer")
     print("  3. I want to grab a 24/7 server first and come back")
-    choice = io.ask("Choose 1, 2, or 3", default="1")
+    choice = io.ask("  Choose 1, 2, or 3", default="1")
     if choice == "3":
-        print("\nGrab a server from one of the links above, sign in to it, and run this command again:")
-        print(f"  {bold(catalog['install_command'])}")
+        print("\n  Grab a server from one of the links above, sign in to it, and run this command again:")
+        print(f"    {bold(catalog['install_command'])}\n")
         return False
     return True
 
 
 def step_1_pick_agent(catalog: dict[str, Any], io: PromptIO, requested: str | None) -> dict[str, Any]:
+    arrow = _sym("→", "->")
     if requested:
         found = resolve_agent(catalog, requested)
         if found is None:
-            print(red(f"\nCould not find an agent named '{requested}'."))
+            print(red(f"\n  Could not find an agent named '{requested}'."))
             print_agent_list(catalog)
             raise SystemExit(2)
-        print(bold("\nStep 1 of 5: Selected agent"))
-        print(f"  {green('->')} {bold(found['title'])} ({found['category_label']})")
-        print(f"     {found['one_liner']}")
+        print_step(1, 5, "Selected agent")
+        print(f"  {green(arrow)} {bold(found['title'])} ({found['category_label']})")
+        print(f"    {found['one_liner']}")
         return found
 
     if io.non_interactive:
-        print(red("Error: Pass --agent <name> when running in automated mode."), file=sys.stderr)
+        print(red("  Pass --agent <name> when running in automated mode."), file=sys.stderr)
         raise SystemExit(2)
 
-    print(bold("\nStep 1 of 5: Pick a free Tuik agent\n"))
+    print_step(1, 5, "Pick a free Tuik agent")
+    print()
     by_cat: dict[str, list[dict[str, Any]]] = {}
     for ag in catalog["agents"]:
         by_cat.setdefault(ag["category"], []).append(ag)
@@ -795,37 +1284,38 @@ def step_1_pick_agent(catalog: dict[str, Any], io: PromptIO, requested: str | No
         print()
 
     while True:
-        raw = io.ask(f"Pick a number (1-{len(ordered)})", default="1")
+        raw = io.ask(f"  Pick a number (1-{len(ordered)})", default="1")
         if raw.isdigit():
             num = int(raw)
             if 1 <= num <= len(ordered):
                 chosen = ordered[num - 1]
-                print(f"  {green('->')} Selected {bold(chosen['title'])}")
+                print(f"  {green(arrow)} Selected {bold(chosen['title'])}")
                 return chosen
         found = resolve_agent(catalog, raw)
         if found is not None:
-            print(f"  {green('->')} Selected {bold(found['title'])}")
+            print(f"  {green(arrow)} Selected {bold(found['title'])}")
             return found
         print(yellow(f"  Please enter a number from 1 to {len(ordered)}."))
 
 
 def step_1b_pick_language(io: PromptIO, requested_lang: str | None, *, dry_run: bool) -> str:
+    arrow = _sym("→", "->")
     if requested_lang is not None:
         resolved = normalize_language(requested_lang)
         if resolved is None:
-            valid = ", ".join(code for code, _ in SUPPORTED_LANGUAGES)
-            print(red(f"\nUnsupported language: '{requested_lang}'. Supported options: {valid}"), file=sys.stderr)
+            valid = ", ".join(label for _, label in SUPPORTED_LANGUAGES)
+            print(red(f"\n  Unsupported language '{requested_lang}'. Choose from: {valid}"), file=sys.stderr)
             raise SystemExit(2)
-        print(f"  {green('->')} Language: {bold(language_label(resolved))}")
+        print(f"  {green(arrow)} Language: {bold(language_label(resolved))}")
         return resolved
 
     if io.non_interactive or dry_run:
-        print(f"  {green('->')} Language: {bold('English')}")
+        print(f"  {green(arrow)} Language: {bold('English')}")
         return "en-US"
 
     print(bold("\n  Pick your agent's default language:"))
     for idx, (code, label) in enumerate(SUPPORTED_LANGUAGES, start=1):
-        default_tag = " [default]" if code == "en-US" else ""
+        default_tag = dim(" (default)") if code == "en-US" else ""
         print(f"    {bold(str(idx))}. {bold(label)}{default_tag}")
     while True:
         raw = io.ask("  Choose a language (1-4)", default="1")
@@ -833,13 +1323,95 @@ def step_1b_pick_language(io: PromptIO, requested_lang: str | None, *, dry_run: 
             num = int(raw)
             if 1 <= num <= len(SUPPORTED_LANGUAGES):
                 code, label = SUPPORTED_LANGUAGES[num - 1]
-                print(f"  {green('->')} Language: {bold(label)}")
+                print(f"  {green(arrow)} Language: {bold(label)}")
                 return code
         resolved = normalize_language(raw)
         if resolved is not None:
-            print(f"  {green('->')} Language: {bold(language_label(resolved))}")
+            print(f"  {green(arrow)} Language: {bold(language_label(resolved))}")
             return resolved
         print(yellow("  Please enter a number from 1 to 4."))
+
+
+def _check_docker_or_postgres() -> tuple[bool, str]:
+    """Check whether Docker (for pgvector database) or local PostgreSQL is ready."""
+    docker_bin = shutil.which("docker")
+    if docker_bin:
+        try:
+            res = subprocess.run([docker_bin, "info"], capture_output=True, timeout=6, check=False)
+            if res.returncode == 0:
+                return True, "Docker is running and ready for note storage."
+            return False, "Docker is installed, but not running yet. Start Docker before initializing note storage."
+        except Exception:
+            pass
+    pg_isready = shutil.which("pg_isready")
+    if pg_isready:
+        try:
+            res = subprocess.run([pg_isready], capture_output=True, timeout=5, check=False)
+            if res.returncode == 0:
+                return True, "Local PostgreSQL database is running."
+        except Exception:
+            pass
+    return False, "Docker (or PostgreSQL with pgvector) is needed for private Second Brain note storage."
+
+
+def _setup_tuikbrain_engine(io: PromptIO, *, home_dir: Path, dry_run: bool) -> None:
+    ok_sym = _sym("✓", "[ok]")
+    tb_bin = shutil.which("tuikbrain") or (
+        str(home_dir / ".local" / "bin" / "tuikbrain")
+        if (home_dir / ".local" / "bin" / "tuikbrain").is_file()
+        else None
+    )
+    if tb_bin:
+        print(green(f"  {ok_sym} Second Brain note engine is already installed."))
+    else:
+        print("\n  Second Brain Agent stores your notes privately on your own machine.")
+        uv_bin = find_uv_binary(home_dir)
+        if dry_run:
+            print(dim("  [preview] Would install the Second Brain note engine and initialize your note vault."))
+            return
+        if uv_bin and io.confirm("  Install the Second Brain note engine now?", default=True):
+            res = subprocess.run([uv_bin, "tool", "install", "tuikbrain"], check=False)
+            if res.returncode == 0:
+                tb_bin = shutil.which("tuikbrain") or (
+                    str(home_dir / ".local" / "bin" / "tuikbrain")
+                    if (home_dir / ".local" / "bin" / "tuikbrain").is_file()
+                    else None
+                )
+        if not tb_bin:
+            print("  Follow the 2-minute storage setup guide here: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
+            return
+
+    db_ok, db_msg = _check_docker_or_postgres()
+    if db_ok:
+        print(green(f"  {ok_sym} {db_msg}"))
+    else:
+        print(yellow(f"  Note: {db_msg}"))
+        print("  Setup guide: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
+
+    if dry_run or io.non_interactive:
+        print(dim("  [preview] Would verify your private Second Brain note vault."))
+        return
+
+    vault_dir = home_dir / "brain"
+    doctor_ok = False
+    try:
+        doc_res = subprocess.run([tb_bin, "doctor"], capture_output=True, text=True, timeout=15, check=False)
+        doctor_ok = doc_res.returncode == 0
+    except Exception:
+        doctor_ok = False
+
+    if doctor_ok and vault_dir.is_dir():
+        print(green(f"  {ok_sym} Your private Second Brain note vault is healthy and ready."))
+        return
+
+    if io.confirm("  Initialize and check your private Second Brain note vault now?", default=True):
+        init_res = subprocess.run([tb_bin, "init", "--vault", str(vault_dir)], check=False)
+        doc_res = subprocess.run([tb_bin, "doctor"], check=False)
+        if init_res.returncode == 0 and doc_res.returncode == 0:
+            print(green(f"  {ok_sym} Your private Second Brain note vault is ready."))
+        else:
+            print(yellow("  Note vault setup needs a quick look (make sure Docker or PostgreSQL is running)."))
+            print("  Guide: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
 
 
 def step_2_engine_check(
@@ -849,10 +1421,11 @@ def step_2_engine_check(
     home_dir: Path,
     dry_run: bool,
 ) -> str | None:
-    print(bold("\nStep 2 of 5: Getting everything ready"))
+    print_step(2, 5, "Getting everything ready")
+    ok_sym = _sym("✓", "[ok]")
     hermes_bin = find_hermes_binary(home_dir)
     if hermes_bin:
-        print(green("  All set. The agent engine is already installed."))
+        print(green(f"  {ok_sym} The agent engine is already installed."))
     else:
         print(yellow("  We need to install the free engine that runs your agent (takes about 1 minute)."))
         if dry_run:
@@ -863,29 +1436,19 @@ def step_2_engine_check(
                 print(yellow("  Engine setup did not finish cleanly. You can re-run setup anytime to retry."))
             hermes_bin = find_hermes_binary(home_dir)
 
-    # Extra engine guidance for Second Brain Agent (tuikbrain)
     if agent.get("needs_tuikbrain_engine"):
-        tb_bin = shutil.which("tuikbrain") or (
-            str(home_dir / ".local" / "bin" / "tuikbrain")
-            if (home_dir / ".local" / "bin" / "tuikbrain").is_file()
-            else None
-        )
-        if tb_bin:
-            print(green("  All set. Second Brain note storage is already installed."))
-        else:
-            print("\n  Second Brain Agent keeps your notes privately on your own machine.")
-            print("  Follow the 2-minute storage setup guide here: https://github.com/Tuik-AI/tuikbrain")
-            if not dry_run and shutil.which("uv") and io.confirm("  Install the Second Brain helper tool now?", default=True):
-                subprocess.run(["uv", "tool", "install", "tuikbrain"], check=False)
+        _setup_tuikbrain_engine(io, home_dir=home_dir, dry_run=dry_run)
 
-    # Plugin Python dependencies (e.g. for Astrology Agent)
     pip_deps = list(agent.get("pip_deps") or [])
     if pip_deps:
         py_target = find_hermes_venv_python(hermes_bin, home_dir)
         if dry_run:
             print(dim(f"  [preview] Would install extra components needed for {agent['title']}."))
         elif io.confirm(f"  Install the extra components needed for {agent['title']} now?", default=True):
-            subprocess.run([py_target, "-m", "pip", "install", "-q", *pip_deps], check=False)
+            if install_python_packages(py_target, pip_deps, home_dir):
+                print(green(f"  {ok_sym} Extra components for {agent['title']} are ready."))
+            else:
+                print(yellow(f"  Could not finish installing extra components for {agent['title']}. You can re-run setup to retry."))
 
     return hermes_bin
 
@@ -900,55 +1463,57 @@ def step_4_api_keys(
     write_files: bool,
     prefill_env: dict[str, str],
 ) -> dict[str, str]:
-    print(bold(f"\nStep 4 of 5: Connect your accounts for {agent['title']}"))
-    print("  Your keys stay private on your own machine and are never shared with Tuik.")
+    print_step(4, 5, f"Connect your accounts for {agent['title']}")
+    print("  Your keys stay strictly on your own machine and are never shared with Tuik.")
+    print("  Input is hidden as you type or paste.")
     print()
 
+    ok_sym = _sym("✓", "[ok]")
     collected: dict[str, str] = {}
-    all_specs = [
-        *(dict(item, _required=True) for item in agent.get("required_env", [])),
-        *(dict(item, _required=False) for item in agent.get("optional_env", [])),
-    ]
+    all_specs = list(agent.get("required_env", []))
 
     for spec in all_specs:
         env_var = spec["env_var"]
-        is_req = bool(spec["_required"])
-        badge = bold("Required") if is_req else dim("Optional, press Enter to skip")
-        print(f"  {bold(spec['label'])} [{badge}]")
+        print(f"  {bold(spec['label'])}")
         print(f"    Why: {spec['why']}")
         print(f"    Get key: {cyan(spec['url'])}")
         if spec.get("credits_url"):
             print(f"    Add $10 to $20 credits: {cyan(spec['credits_url'])}")
 
-        preset = prefill_env.get(env_var, "")
+        saved_val = prefill_env.get(env_var, "")
         if dry_run:
-            if preset:
-                collected[env_var] = preset
-                print(dim(f"    [preview] Using your saved {spec['label']}"))
+            if saved_val:
+                collected[env_var] = saved_val
+                print(dim(f"    [preview] Using your saved {spec['label']} ({mask_secret_hint(saved_val)})"))
             else:
                 print(dim(f"    [preview] Will ask you to paste your {spec['label']}"))
             print()
             continue
 
         if io.non_interactive:
-            if preset:
-                collected[env_var] = preset
+            if saved_val:
+                collected[env_var] = saved_val
             print()
             continue
 
+        if saved_val:
+            print(green(f"    Saved key found ({mask_secret_hint(saved_val)})"))
+
         while True:
-            val = preset or io.ask_secret(f"    Paste your {spec['label']}" + ("" if is_req else " (Enter to skip)"))
-            preset = ""
+            if saved_val:
+                val = io.ask_secret(f"    Press Enter to keep saved {spec['label']}, or paste a new one")
+                if not val:
+                    val = saved_val
+            else:
+                val = io.ask_secret(f"    Paste your {spec['label']}")
+
             if not val:
-                if is_req:
-                    print(yellow(f"    Please paste your {spec['label']} to continue. You can grab one here: {spec['url']}"))
-                    continue
-                print(dim("    Skipped (you can add it anytime later in chat)."))
-                break
+                print(yellow(f"    Please paste your {spec['label']} to continue. Get one here: {spec['url']}"))
+                continue
 
             status, detail = validate_provider_key(spec["provider"], val)
             if status == "valid":
-                print(green(f"    Connected: {detail}"))
+                print(green(f"    {ok_sym} Connected: {detail}"))
                 collected[env_var] = val
                 break
             if status == "unverified":
@@ -956,15 +1521,13 @@ def step_4_api_keys(
                 collected[env_var] = val
                 break
             print(red(f"    That key did not work: {detail}"))
+            saved_val = ""
             if io.confirm("    Try pasting it again?", default=True):
                 continue
             if io.confirm("    Save it anyway?", default=False):
                 collected[env_var] = val
                 break
-            if is_req:
-                print(yellow(f"    We need your {spec['label']} to continue. Grab it here: {spec['url']}"))
-                continue
-            break
+            print(yellow(f"    We need your {spec['label']} to continue. Get one here: {spec['url']}"))
         print()
 
     if write_files and collected:
@@ -978,20 +1541,258 @@ def step_4_api_keys(
     return collected
 
 
+def _connect_telegram_manual(
+    io: PromptIO,
+    env_updates: dict[str, str],
+) -> tuple[str, str]:
+    """Manual fallback when user already has a Telegram bot key or is offline."""
+    ok_sym = _sym("✓", "[ok]")
+    print()
+    print("    1. Open Telegram and create or open your bot")
+    print("    2. Copy your Telegram bot key and paste it below (input is hidden)")
+    bot_token = io.ask_secret("    Paste your Telegram bot key (or press Enter to finish later)")
+    if not bot_token:
+        return "", ""
+    ok, username = telegram_get_me(bot_token)
+    if not ok:
+        print(yellow("    Could not connect with that Telegram key yet. Re-run setup anytime to retry."))
+        return "", ""
+    print(green(f"    {ok_sym} Connected to @{username}!"))
+    env_updates["TELEGRAM_BOT_TOKEN"] = bot_token
+    bot_url = f"https://t.me/{username}" if username else ""
+    print(f"    Now open {cyan(bot_url)} in Telegram and tap Start once to link your private account.")
+    print(dim("    (Your agent will go live right after this link step finishes.)"))
+    print("    Waiting for your tap (up to 90 seconds)...")
+    detected = telegram_detect_user_id(bot_token, timeout_seconds=90)
+    if detected:
+        uid, cid = detected
+        print(green(f"    {ok_sym} Linked to your private Telegram account!"))
+        env_updates["TELEGRAM_ALLOWED_USERS"] = uid
+        env_updates["TELEGRAM_HOME_CHANNEL"] = cid
+    else:
+        print(yellow("    We did not see your tap yet."))
+        manual_id = io.ask("    Paste your numeric Telegram account ID (or press Enter to finish later)")
+        if manual_id:
+            env_updates["TELEGRAM_ALLOWED_USERS"] = manual_id
+            env_updates["TELEGRAM_HOME_CHANNEL"] = manual_id
+    return username, bot_url
+
+
+def _connect_telegram(
+    agent: dict[str, Any],
+    io: PromptIO,
+    *,
+    existing_env: dict[str, str],
+    env_updates: dict[str, str],
+    dry_run: bool,
+) -> tuple[str, str]:
+    """Connect Telegram via 1-tap @tuikmanagerbot handoff (Option A) with manual fallback."""
+    ok_sym = _sym("✓", "[ok]")
+    print(bold("\n  Telegram setup (takes 30 seconds):"))
+
+    if dry_run or io.non_interactive:
+        print(dim("    [preview] Will generate a 1-tap Telegram bot link and connect your account privately."))
+        return "", ""
+
+    # Offer to keep an already-configured Telegram bot when re-running setup
+    saved_tok = existing_env.get("TELEGRAM_BOT_TOKEN", "")
+    saved_uid = existing_env.get("TELEGRAM_ALLOWED_USERS", "")
+    if saved_tok and saved_uid:
+        ok, existing_user = telegram_get_me(saved_tok)
+        if ok and existing_user:
+            print(green(f"    {ok_sym} Existing Telegram bot found: @{existing_user}"))
+            if io.confirm(f"    Keep using @{existing_user}?", default=True):
+                return existing_user, f"https://t.me/{existing_user}"
+
+    print("    1. Create a new private Telegram bot in 1 tap (recommended)")
+    print("    2. Already have a Telegram bot key? Paste it instead")
+    mode = io.ask("    Choose 1 or 2", default="1")
+    if mode == "2":
+        return _connect_telegram_manual(io, env_updates)
+
+    preset = str(agent.get("bot_preset") or _DEFAULT_BOT_PRESETS.get(agent["slug"], "tuikbrain"))
+    ok, slot, err = relay_create_public_slot(preset)
+    if not ok:
+        print(yellow(f"    {err}"))
+        if io.confirm("    Paste an existing Telegram bot key instead?", default=True):
+            return _connect_telegram_manual(io, env_updates)
+        return "", ""
+
+    deep_link = str(slot["deep_link"])
+    provision_token = str(slot["provision_token"])
+    fallback_code = str(slot.get("fallback_code") or "")
+    expires_in = int(slot.get("expires_in") or 600)
+
+    box_lines = [
+        "1. Open this link in Telegram:",
+        f"   {cyan(deep_link)}",
+        "",
+        "2. Tap Create in Telegram (keep the suggested name for instant setup).",
+    ]
+    if fallback_code:
+        box_lines.extend([
+            "",
+            dim(f"If you customize the bot name, reply {fallback_code} to @tuikmanagerbot."),
+        ])
+    print_box(box_lines, title="1-Tap Telegram Bot Setup", border_fn=cyan)
+    print(dim("  Your bot key is handed off once and immediately wiped from tuik.ai."))
+    print("  Waiting for you to tap Create in Telegram...")
+
+    status, claimed = relay_poll_claim(provision_token, timeout_seconds=min(expires_in, 600))
+    if status == "ready":
+        child_token = str(claimed.get("bot_token") or "").strip()
+        owner_uid = str(claimed.get("owner_user_id") or "").strip()
+        bot_username = str(claimed.get("bot_username") or "").strip().lstrip("@")
+
+        # Immediately wipe child_bot_token from tuik.ai before doing anything else
+        relay_ack_claim(provision_token)
+
+        # Verify token directly with Telegram and resolve authoritative @username
+        verified, live_username = telegram_get_me(child_token)
+        if verified and live_username:
+            bot_username = live_username
+
+        env_updates["TELEGRAM_BOT_TOKEN"] = child_token
+        if owner_uid:
+            env_updates["TELEGRAM_ALLOWED_USERS"] = owner_uid
+            env_updates["TELEGRAM_HOME_CHANNEL"] = owner_uid
+
+        bot_url = f"https://t.me/{bot_username}" if bot_username else ""
+        print(green(f"  {ok_sym} Created and linked @{bot_username} privately on this machine!"))
+        return bot_username, bot_url
+
+    if status == "expired":
+        print(yellow("  That 1-tap link expired before finishing."))
+    else:
+        print(yellow("  Timed out waiting for Telegram."))
+
+    if io.confirm("  Already have a Telegram bot key to paste instead?", default=False):
+        return _connect_telegram_manual(io, env_updates)
+    return "", ""
+
+
+def _connect_slack(
+    agent: dict[str, Any],
+    io: PromptIO,
+    *,
+    catalog_dir: Path,
+    profile_dir: Path,
+    existing_env: dict[str, str],
+    env_updates: dict[str, str],
+    dry_run: bool,
+    write_files: bool,
+) -> tuple[str, str]:
+    """Connect Slack via 1-click prefilled Slack app URL and verify workspace."""
+    ok_sym = _sym("✓", "[ok]")
+    print(bold("\n  Slack setup (takes 2 minutes):"))
+
+    manifest_path = profile_dir / "slack-app-manifest.yaml"
+    if not manifest_path.is_file() and agent.get("slack_manifest"):
+        manifest_path = catalog_dir / str(agent["slack_manifest"])
+    one_click_url = build_slack_one_click_url(manifest_path)
+
+    if dry_run or io.non_interactive:
+        if one_click_url:
+            print(dim("    [preview] Will show your 1-click Slack app setup link (pre-filled with all commands and shortcuts)."))
+        print(dim("    [preview] Will ask for your Slack keys and your Slack Member ID so only approved teammates can use the bot."))
+        return "", ""
+
+    # Offer to keep existing Slack connection when re-running setup
+    saved_bot = existing_env.get("SLACK_BOT_TOKEN", "")
+    saved_app = existing_env.get("SLACK_APP_TOKEN", "")
+    if saved_bot and saved_app:
+        ok, info, ws_url, team = slack_auth_test(saved_bot)
+        if ok:
+            print(green(f"    {ok_sym} Existing Slack connection found: {info}"))
+            if io.confirm(f"    Keep using {team}?", default=True):
+                return ws_url, team
+
+    if one_click_url:
+        print_box(
+            [
+                "1. Open this 1-click link to create your Slack app (pre-filled):",
+                f"   {cyan(one_click_url)}",
+                "",
+                "2. Pick your Slack workspace, click Next, then click Create.",
+                "3. Click 'Install to Workspace' and copy your Bot key (starts with xoxb-).",
+                "4. Open Basic Information -> App-Level Tokens -> create an app token",
+                "   with socket access and copy your App key (starts with xapp-).",
+                "5. In Slack, click your profile -> three dots -> 'Copy member ID'.",
+            ],
+            title="1-Click Slack App Setup",
+            border_fn=cyan,
+        )
+    else:
+        print(f"    1. Open {cyan('https://api.slack.com/apps?new_app=1')} and create a new Slack app")
+        print("    2. Install it to your workspace and copy your Bot key (xoxb-...) and App key (xapp-...)")
+        print("    3. In Slack, click your profile -> three dots -> 'Copy member ID'")
+
+    bot_tok = io.ask_secret("    Paste your Slack Bot key (xoxb-..., or press Enter to finish later)")
+    if not bot_tok:
+        return "", ""
+
+    app_tok = io.ask_secret("    Paste your Slack App key (xapp-...)")
+    owner_id = io.ask("    Paste your Slack Member ID (e.g. U0123ABC)")
+
+    workspace_url = ""
+    team_name = ""
+    ok, info, ws_url, team = slack_auth_test(bot_tok)
+    if ok:
+        print(green(f"    {ok_sym} Connected to Slack: {info}"))
+        workspace_url = ws_url
+        team_name = team
+    else:
+        print(yellow("    Could not verify that Slack key right now (saved anyway)."))
+
+    env_updates["SLACK_BOT_TOKEN"] = bot_tok
+    if app_tok:
+        env_updates["SLACK_APP_TOKEN"] = app_tok
+    if owner_id:
+        env_updates["SLACK_ALLOWED_USERS"] = owner_id
+        owner_var = agent.get("slack_owner_env_var")
+        if owner_var:
+            env_updates[owner_var] = owner_id
+        if write_files:
+            update_slack_admin_in_config(profile_dir / "config.yaml", owner_id)
+    return workspace_url, team_name
+
+
+def _verify_gateway_running(hermes_bin: str, slug: str) -> bool:
+    """Confirm the installed gateway service is actively running."""
+    try:
+        res = subprocess.run(
+            [hermes_bin, "--profile", slug, "gateway", "status"],
+            capture_output=True,
+            text=True,
+            timeout=15,
+            check=False,
+        )
+        combined = f"{res.stdout}\n{res.stderr}".lower()
+        if res.returncode != 0:
+            return False
+        if any(bad in combined for bad in ("inactive", "not running", "stopped", "dead", "failed", "not installed")):
+            return False
+        return True
+    except Exception:
+        return False
+
+
 def step_5_channel_and_launch(
     agent: dict[str, Any],
     io: PromptIO,
     *,
+    catalog_dir: Path,
     profile_dir: Path,
     hermes_bin: str | None,
     channel_override: str | None,
+    existing_env: dict[str, str],
     dry_run: bool,
     write_files: bool,
-) -> None:
+) -> dict[str, Any]:
     slug = agent["slug"]
     channels: list[str] = list(agent["channels"])
     ch_title = " or ".join(c.title() for c in channels)
-    print(bold(f"\nStep 5 of 5: Connect {ch_title} and start your agent"))
+    print_step(5, 5, f"Connect {ch_title} and start your agent")
 
     if channel_override:
         chosen_channels = [c.strip().lower() for c in channel_override.split(",") if c.strip()]
@@ -1004,7 +1805,7 @@ def step_5_channel_and_launch(
         print("    1. Telegram (fastest for solo use)")
         print("    2. Slack (best for teams)")
         print("    3. Both Telegram and Slack")
-        pick = io.ask("Choose 1, 2, or 3", default="1")
+        pick = io.ask("  Choose 1, 2, or 3", default="1")
         if pick == "2":
             chosen_channels = ["slack"]
         elif pick == "3":
@@ -1013,76 +1814,37 @@ def step_5_channel_and_launch(
             chosen_channels = ["telegram"]
 
     env_updates: dict[str, str] = {}
+    tg_username = ""
+    tg_url = ""
+    slack_url = ""
+    slack_team = ""
 
     if "telegram" in chosen_channels:
-        print(bold("\n  Telegram setup (takes 1 minute):"))
-        print("    1. Open Telegram and message @BotFather")
-        print("    2. Send /newbot, pick a name for your bot, and copy the token it sends you")
-        if dry_run or io.non_interactive:
-            print(dim("    [preview] Will ask for your Telegram bot token and link your Telegram account automatically."))
-        else:
-            bot_token = io.ask_secret("    Paste your Telegram bot token (or press Enter to finish later)")
-            if bot_token:
-                ok, username = telegram_get_me(bot_token)
-                if ok:
-                    print(green(f"    Connected to @{username}!"))
-                    env_updates["TELEGRAM_BOT_TOKEN"] = bot_token
-                    print(f"    Now open https://t.me/{username} in Telegram and tap Start.")
-                    print("    Waiting for you to tap Start (up to 90 seconds)...")
-                    detected = telegram_detect_user_id(bot_token, timeout_seconds=90)
-                    if detected:
-                        uid, cid = detected
-                        print(green("    Connected to your Telegram account!"))
-                        env_updates["TELEGRAM_ALLOWED_USERS"] = uid
-                        env_updates["TELEGRAM_HOME_CHANNEL"] = cid
-                    else:
-                        print(yellow("    We didn't see you tap Start yet."))
-                        manual_id = io.ask("    Paste your Telegram ID from @userinfobot (or press Enter to finish later)")
-                        if manual_id:
-                            env_updates["TELEGRAM_ALLOWED_USERS"] = manual_id
-                            env_updates["TELEGRAM_HOME_CHANNEL"] = manual_id
-                else:
-                    print(yellow("    We couldn't connect with that Telegram token yet. You can run setup again anytime to finish."))
+        tg_username, tg_url = _connect_telegram(
+            agent,
+            io,
+            existing_env=existing_env,
+            env_updates=env_updates,
+            dry_run=dry_run,
+        )
 
     if "slack" in chosen_channels:
-        manifest_path = profile_dir / "slack-app-manifest.yaml"
-        print(bold("\n  Slack setup (takes 2 minutes):"))
-        print(f"    1. Open {cyan('https://api.slack.com/apps?new_app=1')} and click 'Create New App' -> 'From a manifest'")
-        print("    2. Pick your Slack workspace and paste the setup file saved here:")
-        print(f"       {bold(str(manifest_path))}")
-        print("    3. Click 'Install to Workspace' and copy the Bot User OAuth Token")
-        print("    4. Under 'Basic Information' -> 'App-Level Tokens', create an app token (check connections:write) and copy it")
-        print("    5. In Slack, click your profile -> three dots -> 'Copy member ID'")
-
-        if dry_run or io.non_interactive:
-            print(dim("    [preview] Will ask for your Slack tokens and Member ID so only you and approved teammates can use the bot."))
-        else:
-            bot_tok = io.ask_secret("    Paste your Slack Bot Token (or press Enter to finish later)")
-            app_tok = io.ask_secret("    Paste your Slack App Token") if bot_tok else ""
-            owner_id = io.ask("    Paste your Slack Member ID") if bot_tok else ""
-            if bot_tok:
-                ok, info = slack_auth_test(bot_tok)
-                if ok:
-                    print(green(f"    Connected to Slack: {info}"))
-                else:
-                    print(yellow("    Could not check that Slack token right now (saved anyway)."))
-                env_updates["SLACK_BOT_TOKEN"] = bot_tok
-            if app_tok:
-                env_updates["SLACK_APP_TOKEN"] = app_tok
-            if owner_id:
-                env_updates["SLACK_ALLOWED_USERS"] = owner_id
-                owner_var = agent.get("slack_owner_env_var")
-                if owner_var:
-                    env_updates[owner_var] = owner_id
-                if write_files:
-                    update_slack_admin_in_config(profile_dir / "config.yaml", owner_id)
+        slack_url, slack_team = _connect_slack(
+            agent,
+            io,
+            catalog_dir=catalog_dir,
+            profile_dir=profile_dir,
+            existing_env=existing_env,
+            env_updates=env_updates,
+            dry_run=dry_run,
+            write_files=write_files,
+        )
 
     if write_files and env_updates:
         write_env_atomic(profile_dir / ".env", env_updates, template_path=profile_dir / ".env.example")
 
-    # Notion OAuth for PM Agent
+    # 1-click Notion sign-in for Project Manager Agent
     if agent.get("needs_notion_oauth"):
-        notion_cmd = f"hermes --profile {slug} mcp login notion"
         print(bold("\n  Notion 1-click sign-in:"))
         if dry_run or io.non_interactive:
             print(dim("    [preview] Will open Notion 1-click sign-in so your agent can access your workspace."))
@@ -1090,26 +1852,116 @@ def step_5_channel_and_launch(
             if io.confirm("    Sign in to your Notion workspace now?", default=True):
                 subprocess.run([hermes_bin, "--profile", slug, "mcp", "login", "notion"], check=False)
         else:
-            print(f"    Once the engine is installed, run: {bold(notion_cmd)}")
+            print(yellow("    Finish installing the agent engine first, then re-run setup to sign in to Notion."))
 
-    # Launch gateway
-    install_cmd = f"hermes --profile {slug} gateway install"
-    run_cmd = f"hermes --profile {slug} gateway run"
+    # Start and verify agent
     print(bold("\n  Start your agent:"))
+    launch_info: dict[str, Any] = {
+        "started": False,
+        "mode": "skipped",
+        "channels": chosen_channels,
+        "telegram_username": tg_username,
+        "telegram_url": tg_url,
+        "slack_url": slack_url,
+        "slack_team": slack_team,
+    }
+
     if dry_run or io.non_interactive:
         print(dim("    [preview] Will offer to start your agent right away and keep it running 24/7."))
-    elif hermes_bin:
-        print("    1. Start now and keep running 24/7 in the background")
-        print("    2. Start once right here in this window")
-        print("    3. Don't start yet")
-        launch_pick = io.ask("Choose 1, 2, or 3", default="1")
-        if launch_pick == "1":
-            subprocess.run([hermes_bin, "--profile", slug, "gateway", "install"], check=False)
-        elif launch_pick == "2":
-            subprocess.run([hermes_bin, "--profile", slug, "gateway", "run"], check=False)
+        launch_info["mode"] = "preview"
+        return launch_info
+
+    if not hermes_bin:
+        print(yellow("    The agent engine is not installed yet, so your agent could not be started automatically."))
+        print("    Re-run setup once the engine is installed to start it.")
+        launch_info["mode"] = "failed"
+        return launch_info
+
+    print("    1. Start now and keep running 24/7 in the background (recommended)")
+    print("    2. Start once right here in this window")
+    print("    3. Don't start yet")
+    launch_pick = io.ask("  Choose 1, 2, or 3", default="1")
+
+    if launch_pick == "1":
+        res = subprocess.run(
+            [hermes_bin, "--profile", slug, "gateway", "install", "--start-now", "--start-on-login"],
+            check=False,
+        )
+        if res.returncode == 0 and _verify_gateway_running(hermes_bin, slug):
+            print(green(f"  {_sym('✓', '[ok]')} Your {agent['title']} is running in the background!"))
+            launch_info["started"] = True
+            launch_info["mode"] = "background"
+        else:
+            print(yellow(f"  Your {agent['title']} did not confirm as running yet."))
+            launch_info["started"] = False
+            launch_info["mode"] = "failed"
+    elif launch_pick == "2":
+        print(dim("  Starting your agent in this window (press Ctrl+C when you want to stop it)..."))
+        res = subprocess.run([hermes_bin, "--profile", slug, "gateway", "run"], check=False)
+        launch_info["started"] = res.returncode == 0
+        launch_info["mode"] = "foreground"
     else:
-        print("    Once the engine is installed, start your agent with:")
-        print(f"      {bold(install_cmd)}")
+        launch_info["started"] = False
+        launch_info["mode"] = "skipped"
+
+    return launch_info
+
+
+def _print_final_banner(
+    catalog: dict[str, Any],
+    agent: dict[str, Any],
+    launch_info: dict[str, Any],
+) -> None:
+    ok_sym = _sym("✓", "[ok]")
+    arrow = _sym("→", "->")
+    mode = launch_info.get("mode", "skipped")
+    started = bool(launch_info.get("started"))
+    tg_url = str(launch_info.get("telegram_url") or "")
+    slack_url = str(launch_info.get("slack_url") or "")
+    slack_team = str(launch_info.get("slack_team") or "Slack")
+
+    lines: list[str] = []
+    if mode == "preview":
+        lines.append(bold(f"Preview complete for {agent['title']}."))
+        lines.append("Run setup without --dry-run whenever you are ready to go live.")
+        title = "Setup Preview"
+        border = cyan
+    elif started:
+        lines.append(green(f"{ok_sym} All set! Your {agent['title']} is live."))
+        if tg_url:
+            lines.append("")
+            lines.append(bold(f"{arrow} Open Telegram and say hi: {cyan(tg_url)}"))
+        if slack_url:
+            lines.append("")
+            lines.append(bold(f"{arrow} Open {slack_team} and message {agent['title']}: {cyan(slack_url)}"))
+        if not tg_url and not slack_url:
+            ch_label = " or ".join(c.title() for c in launch_info.get("channels") or agent["channels"])
+            lines.append(f"Open {ch_label} and say hi to get started.")
+        title = "Ready to Chat"
+        border = green
+    elif mode == "skipped":
+        lines.append(bold(f"Setup saved for {agent['title']} (not started yet)."))
+        lines.append("Re-run setup anytime when you are ready to turn it on.")
+        if tg_url:
+            lines.append(f"Your bot link once started: {cyan(tg_url)}")
+        if slack_url:
+            lines.append(f"Your Slack workspace once started: {cyan(slack_url)}")
+        title = "Setup Saved"
+        border = yellow
+    else:
+        lines.append(yellow(f"Setup files for {agent['title']} are saved, but the agent is not running yet."))
+        lines.append("Re-run setup to retry starting it in the background.")
+        if tg_url:
+            lines.append(f"Once running, chat here: {cyan(tg_url)}")
+        if slack_url:
+            lines.append(f"Once running, open Slack here: {cyan(slack_url)}")
+        title = "Almost Ready"
+        border = yellow
+
+    lines.append("")
+    lines.append(dim(f"Need a custom agent for your team? Visit {catalog['website']}"))
+    print_box(lines, title=title, border_fn=border)
+    print()
 
 
 # ── Main CLI Entrypoint ───────────────────────────────────────────────────────────────────────
@@ -1118,18 +1970,18 @@ def step_5_channel_and_launch(
 def parse_args(argv: list[str]) -> argparse.Namespace:
     parser = argparse.ArgumentParser(
         prog="install.sh",
-        description="Install any self-hosted agent from the Tuik Agents Catalog.",
+        description="Install any free self-hosted agent from the Tuik Agents Catalog.",
     )
-    parser.add_argument("positional_agent", nargs="?", default=None, help="Agent slug or alias (e.g. tuik-linkedin-agent, linkedin)")
-    parser.add_argument("--agent", "-a", dest="agent_flag", default=None, help="Agent slug or alias")
-    parser.add_argument("--lang", "-l", dest="lang", default=None, help="Default agent language: en-US (default), es-ES, fr-FR, or pt-PT")
-    parser.add_argument("--channel", default=None, help="Channel for dual-channel agents: telegram, slack, or telegram,slack")
-    parser.add_argument("--home", type=Path, default=None, help="Override $HOME for isolated sandbox installs/tests")
-    parser.add_argument("--catalog-dir", type=Path, default=Path(__file__).resolve().parent.parent, help="Path to local catalog directory")
-    parser.add_argument("--upgrade", action="store_true", help="Refresh an existing profile's templates/hooks/plugins/skills without overwriting .env, config.yaml, DBs, or workspace")
-    parser.add_argument("--dry-run", action="store_true", help="Preview install steps (stages files only if --home is also set)")
-    parser.add_argument("--non-interactive", action="store_true", help="Do not prompt; use flags and defaults")
-    parser.add_argument("--list", action="store_true", help="List all catalog agents by category and exit")
+    parser.add_argument("positional_agent", nargs="?", default=None, help="Agent name (e.g. linkedin, recruiter, parenting)")
+    parser.add_argument("--agent", "-a", dest="agent_flag", default=None, help="Agent name to install")
+    parser.add_argument("--lang", "-l", dest="lang", default=None, help="Default language: English, Spanish, French, or Portuguese")
+    parser.add_argument("--channel", default=None, help="Chat app for dual-channel agents: telegram, slack, or telegram,slack")
+    parser.add_argument("--home", type=Path, default=None, help="Custom home directory for testing")
+    parser.add_argument("--catalog-dir", type=Path, default=Path(__file__).resolve().parent.parent, help="Local catalog folder")
+    parser.add_argument("--upgrade", action="store_true", help="Update an existing agent while keeping your keys, settings, and history safe")
+    parser.add_argument("--dry-run", action="store_true", help="Preview setup steps without making live changes")
+    parser.add_argument("--non-interactive", action="store_true", help="Run without interactive prompts using defaults")
+    parser.add_argument("--list", action="store_true", help="Show all available agents by category and exit")
     return parser.parse_args(argv)
 
 
@@ -1143,31 +1995,42 @@ def main(argv: list[str] | None = None) -> int:
         return 0
 
     home_dir = args.home.resolve() if args.home is not None else Path.home().resolve()
-    # Write files when not dry-run, OR when dry-run targets an explicit sandbox --home
     write_files = (not args.dry_run) or (args.home is not None)
     requested_agent = args.agent_flag or args.positional_agent
 
-    print(bold("\n============================================================"))
-    print(bold("  Tuik Free Agents Setup"))
-    print(dim("  Private AI agents on your own computer or server, free forever"))
-    print(bold("============================================================"))
+    print_box(
+        [
+            bold("Tuik Agents Setup"),
+            dim("Private AI agents on your own computer or server, free forever"),
+        ],
+        border_fn=cyan,
+    )
 
     io = PromptIO(non_interactive=args.non_interactive)
     try:
         if args.upgrade:
             agent = step_1_pick_agent(catalog, io, requested_agent)
-            print(bold(f"\nUpdating your {agent['title']} (your keys, settings, and history stay safe)"))
-            profile_dir = upgrade_isolated_profile(
+            print(bold(f"\n  Updating your {agent['title']} (your keys, settings, and history stay safe)"))
+            upgrade_isolated_profile(
                 catalog_dir=catalog_dir,
                 agent=agent,
                 home_dir=home_dir,
                 dry_run=args.dry_run,
                 write_files=write_files,
             )
-            print(bold("\n------------------------------------------------------------"))
-            print(green(f"  Your {agent['title']} is up to date!"))
-            print(f"  Restart your agent anytime with: hermes --profile {agent['slug']} gateway restart")
-            print(bold("------------------------------------------------------------\n"))
+            hermes_bin = find_hermes_binary(home_dir)
+            restarted = False
+            if not args.dry_run and not io.non_interactive and hermes_bin:
+                if io.confirm(f"  Restart your {agent['title']} now so updates take effect?", default=True):
+                    r = subprocess.run([hermes_bin, "--profile", agent["slug"], "gateway", "restart"], check=False)
+                    restarted = r.returncode == 0
+            msg = (
+                f"{_sym('✓', '[ok]')} Your {agent['title']} is updated and running!"
+                if restarted
+                else f"{_sym('✓', '[ok]')} Your {agent['title']} is up to date!"
+            )
+            print_box([green(msg)], title="Update Complete", border_fn=green)
+            print()
             return 0
 
         if not step_0_vps_check(catalog, io, dry_run=args.dry_run):
@@ -1177,7 +2040,11 @@ def main(argv: list[str] | None = None) -> int:
         chosen_lang = step_1b_pick_language(io, args.lang, dry_run=args.dry_run)
         hermes_bin = step_2_engine_check(agent, io, home_dir=home_dir, dry_run=args.dry_run)
 
-        print(bold(f"\nStep 3 of 5: Setting up your {agent['title']}"))
+        # Load any existing keys from previous setup BEFORE staging
+        existing_profile_dir = home_dir / ".hermes" / "profiles" / agent["slug"]
+        existing_env = read_env_file(existing_profile_dir / ".env")
+
+        print_step(3, 5, f"Setting up your {agent['title']}")
         profile_dir = stage_isolated_profile(
             catalog_dir=catalog_dir,
             agent=agent,
@@ -1187,17 +2054,20 @@ def main(argv: list[str] | None = None) -> int:
             write_files=write_files,
         )
 
-        prefill_env = {
-            k: os.environ[k]
-            for k in (
-                "OPENROUTER_API_KEY",
-                "TREG_TOKEN",
-                "ZERNIO_API_KEY",
-                "COMPOSIO_API_KEY",
-                "CONTEXT_DEV_API_KEY",
-            )
-            if os.environ.get(k)
-        }
+        # Merge saved keys from existing profile .env with explicit environment variables
+        prefill_env: dict[str, str] = {}
+        for k in (
+            "OPENROUTER_API_KEY",
+            "TREG_TOKEN",
+            "ZERNIO_API_KEY",
+            "COMPOSIO_API_KEY",
+            "CONTEXT_DEV_API_KEY",
+        ):
+            if os.environ.get(k):
+                prefill_env[k] = os.environ[k]
+            elif existing_env.get(k):
+                prefill_env[k] = existing_env[k]
+
         step_4_api_keys(
             agent,
             io,
@@ -1208,23 +2078,26 @@ def main(argv: list[str] | None = None) -> int:
             prefill_env=prefill_env,
         )
 
-        step_5_channel_and_launch(
+        launch_info = step_5_channel_and_launch(
             agent,
             io,
+            catalog_dir=catalog_dir,
             profile_dir=profile_dir,
             hermes_bin=hermes_bin,
             channel_override=args.channel,
+            existing_env=existing_env,
             dry_run=args.dry_run,
             write_files=write_files,
         )
 
-        ch_label = " or ".join(c.title() for c in agent["channels"])
-        print(bold("\n------------------------------------------------------------"))
-        print(green(f"  All set! Your {agent['title']} is ready."))
-        print(f"  Open {ch_label} and say hi to get started.")
-        print(f"  Need a custom agent for your team? Visit {cyan(catalog['website'])}")
-        print(bold("------------------------------------------------------------\n"))
+        _print_final_banner(catalog, agent, launch_info)
         return 0
+    except KeyboardInterrupt:
+        print(yellow("\n\n  Setup cancelled. Run the setup command again anytime to pick up where you left off.\n"))
+        return 130
+    except EOFError:
+        print(yellow("\n\n  Setup paused because input ended. Run setup in an interactive terminal to finish.\n"))
+        return 1
     finally:
         io.close()
 

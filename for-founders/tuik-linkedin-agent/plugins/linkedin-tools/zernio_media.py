@@ -56,7 +56,7 @@ def _resolve_existing_image(raw: str) -> tuple[Path | None, str]:
     try:
         resolved = path.resolve(strict=True)
     except FileNotFoundError:
-        return None, "Image file not found on disk — please generate or attach the image first."
+        return None, "Image file wasn't found. Please generate or attach the image first."
     except OSError:
         return None, "Invalid image path."
     if not resolved.is_file():

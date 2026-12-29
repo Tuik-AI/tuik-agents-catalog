@@ -25,6 +25,7 @@ from ._status import (
     mark_tool_finished,
     mark_tool_started,
     record_gateway_loop,
+    start_slow_status,
     suppress_slow_status,
     touch_status_activity,
     update_status_label,
@@ -254,6 +255,7 @@ async def _dispatch_user_message(
         runtime.LAST_USER_MSG[chat_id] = text[:1000]
     begin_turn(source, gateway=gateway)
     clear_slow_status(source)
+    start_slow_status(source)
     return None
 
 
@@ -282,6 +284,7 @@ async def _dispatch_slash_command(
             if chat_id and result.get("text"):
                 runtime.LAST_USER_MSG[chat_id] = str(result["text"])[:1000]
             clear_slow_status(source)
+            start_slow_status(source)
         else:
             suppress_slow_status(source)
 
@@ -428,9 +431,9 @@ def register(ctx: Any) -> None:
 
     reg_cmd = getattr(ctx, "register_command", None)
     if callable(reg_cmd):
-        reg_cmd("family", reg_cmd_family, description="View what Nina remembers about your family and kids")
+        reg_cmd("family", reg_cmd_family, description="View saved notes about your family and kids")
         reg_cmd("log", reg_cmd_log, description="View recent baby/family logs and export handoff or visit-prep PDFs")
         reg_cmd("sleep", reg_cmd_prompt("pa:act:sleep"), description="Get help with sleep, naps, or night wakes")
         reg_cmd("solids", reg_cmd_solids, description="Track BLW foods tried, rejections, safe cuts, and 30-day PDFs")
-        reg_cmd("milk", reg_cmd_milk, description="Manage living pumped milk stash, expiry alerts, and 7-day FIFO PDFs")
+        reg_cmd("milk", reg_cmd_milk, description="Manage living pumped milk stash, expiry alerts, and 7-day oldest-first PDFs")
         reg_cmd("reminders", reg_cmd_reminders, description="View, pause, or delete your parenting reminders")

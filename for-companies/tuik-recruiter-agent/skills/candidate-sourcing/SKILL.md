@@ -28,7 +28,7 @@ description: Source matching LinkedIn profiles and active #OpenToWork talent sig
    - End with a short question: **"Ready to run this LinkedIn search?"** (never say "Reply yes", buttons attach automatically).
 
 3. **Execute & Present Ranked Candidate Cards:**
-   - Once approved, run `rc_linkedin_search(role_id=..., score_against_role=true, limit=...)`. For highly descriptive or niche candidate specs (e.g. *"staff Rust engineers in Berlin who built distributed databases"*), pass `query: "<plain-English description>"` (~0.8s, ~$0.007–$0.03) instead of rigid keyword filters.
+   - Once approved, run `rc_linkedin_search(role_id=..., score_against_role=true, limit=...)`. For highly descriptive or niche candidate specs (e.g. *"staff Rust engineers in Berlin who built distributed databases"*), pass `query: "<plain-English description>"` (~0.8s, ~$0.007-$0.03) instead of rigid keyword filters.
    - Every candidate returned is persisted to the Talent Pool and scored 0-100 against the Role Scorecard.
    - Present up to 20 top-scored candidates inline with clickable `[Full Name](linkedin_url)`, score/tier, current title & company, location, matched skills, gap to probe, and source.
    - If `>20` and `<=100`, show the top 15-20 inline and let the recruiter paginate (`rc_shortlist_manage`), NEVER auto-export CSV unless `>100` or explicitly requested.

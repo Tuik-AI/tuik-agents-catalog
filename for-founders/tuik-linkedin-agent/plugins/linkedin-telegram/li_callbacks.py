@@ -1,4 +1,4 @@
-"""Inline-button callback dispatch for LinkedIn actions."""
+"""Inline-button callback dispatch for LinkedIn actions and button-only HITL."""
 
 from __future__ import annotations
 
@@ -10,58 +10,54 @@ from typing import Any
 
 logger = logging.getLogger(__name__)
 
-from li_buttons import build_inline_keyboard_rows, to_ptb_markup
-from li_config import LINKEDIN_PROFILE
-from li_crons import format_reminders_message, mutate_user_reminder
+from li_buttons import build_inline_keyboard_rows, confirmation_rows, to_ptb_markup
+from li_config import LINKEDIN_PROFILE, profile_dir
+from li_crons import find_user_reminder, format_reminders_message, mutate_user_reminder
 import li_i18n
+from li_rules import pop_pending_confirmation, queue_pending_confirmation
 from li_send import send_plain
 from li_sessions import is_allowed_telegram_user, session_has_live_entry, session_key_for
 from li_status import clear_slow_status, start_slow_status
 import li_state as rt
 import store
+import zernio_client
 
-PROMPT_MAP = {
-    "li:publish": "Approved, please publish that draft to LinkedIn right now (and attach the draft's image_path if we generated or attached an image).",
-    "li:schedule": "Approved, please schedule that draft for the next best LinkedIn posting window (and attach the draft's image_path if we generated or attached an image).",
-    "li:rewrite": "Please pitch 3 sharper, more disruptive Hook + Re-hook pairs (~8 words max each) so I can pick one.",
-    "li:humanize": "Please run another strict humanize & anti-AI-slop pass on that draft so it sounds even more natural in my voice.",
-    "li:add_image": (
-        "I want to add a corporate or founder LinkedIn image to that draft. "
-        "Using linkedin-image-creator, suggest the 2 best visual directions for this post "
-        "and invite me to drop up to 3 reference photos (like a headshot, product shot, or brand style) "
-        "or tell you Option 1/2 to generate right away."
-    ),
-    "li:infographic": (
-        "I want to add a clean infographic for that draft. "
-        "Using linkedin-infographic, suggest the 2 best layout and visual look options for this post "
-        "using only friendly, plain-English names (never technical slugs or internal names), "
-        "and invite me to reply 1, 2, or drop a brand logo/color screenshot to match."
-    ),
-    "li:keep_text": (
-        "Keep this post text-only, I'm happy with the story as-is. "
-        "Please mark it ready to publish now or schedule for the next best slot."
-    ),
-    "li:opt:1": "Approved, go with Option 1 and generate that visual now.",
-    "li:opt:2": "Approved, go with Option 2 and generate that visual now.",
-    "li:opt:other": (
-        "Neither Option 1 nor Option 2 feels quite right, pitch 2 fresh visual concepts first "
-        "and wait for my approval before generating anything."
-    ),
-    "li:retry_visual": (
-        "Let's try a different visual for this draft, pitch 2 fresh visual concepts first "
-        "and wait for my approval before generating anything."
-    ),
-    "li:pick_hook:1": "I pick Hook 1, please write the full LinkedIn post using Hook 1 in my voice.",
-    "li:pick_hook:2": "I pick Hook 2, please write the full LinkedIn post using Hook 2 in my voice.",
-    "li:pick_hook:3": "I pick Hook 3, please write the full LinkedIn post using Hook 3 in my voice.",
-    "li:fresh_hooks": "None of those 3 quite hit, please pitch 3 fresh, more disruptive Hook + Re-hook pairs from different angles.",
-    "li:paste_examples": "I want to paste my example posts/articles now so you can learn my writing style.",
-    "li:import_url": "I want to import my writing style automatically from my LinkedIn profile URL.",
-    "li:interview": "Let's do a quick 5-question style and Story Bank interview so you learn my voice.",
-    "li:add_anti_example": "I want to save a 'never sound like this' anti-example post so you know what tone or style I hate.",
-    "li:drafts": "Show me my recent saved LinkedIn drafts and scheduled posts.",
-    "li:ideas": "Pitch 3 fresh, sharp LinkedIn post hook ideas in my voice.",
+_PROMPT_I18N_KEYS: dict[str, str] = {
+    "li:publish": "prompt_publish",
+    "li:schedule": "prompt_schedule",
+    "li:rewrite": "prompt_rewrite",
+    "li:humanize": "prompt_humanize",
+    "li:add_image": "prompt_add_image",
+    "li:infographic": "prompt_infographic",
+    "li:keep_text": "prompt_keep_text",
+    "li:opt:1": "prompt_opt_1",
+    "li:opt:2": "prompt_opt_2",
+    "li:opt:other": "prompt_opt_other",
+    "li:retry_visual": "prompt_retry_visual",
+    "li:pick_hook:1": "prompt_pick_hook_1",
+    "li:pick_hook:2": "prompt_pick_hook_2",
+    "li:pick_hook:3": "prompt_pick_hook_3",
+    "li:fresh_hooks": "prompt_fresh_hooks",
+    "li:paste_examples": "prompt_paste_examples",
+    "li:import_url": "prompt_import_url",
+    "li:interview": "prompt_interview",
+    "li:add_anti_example": "prompt_add_anti_example",
+    "li:drafts": "prompt_drafts",
+    "li:ideas": "prompt_ideas",
 }
+
+# Backwards-compatible default English map; active turns resolve via get_prompt_for_callback().
+PROMPT_MAP: dict[str, str] = {
+    cb_id: li_i18n.t(key, lang="en-US") for cb_id, key in _PROMPT_I18N_KEYS.items()
+}
+
+
+def get_prompt_for_callback(data: str, *, lang: str | None = None) -> str:
+    i18n_key = _PROMPT_I18N_KEYS.get(data)
+    if i18n_key:
+        return li_i18n.t(i18n_key, lang=lang)
+    return PROMPT_MAP.get(data, "")
+
 
 _ONBOARDING_ACTIONS = {"li:paste_examples", "li:import_url", "li:interview", "li:add_anti_example"}
 _PUBLISH_ACTIONS = {"li:publish", "li:schedule"}
@@ -101,29 +97,169 @@ async def _is_authorized(adapter: Any, query: Any, user_id: str, chat_id: str) -
     return is_allowed_telegram_user(user_id)
 
 
-async def _refresh_reminder_message(adapter: Any, query: Any, chat_id: str) -> None:
-    new_text, _ = format_reminders_message()
-    markup = to_ptb_markup(build_inline_keyboard_rows(new_text))
+async def _edit_or_send(adapter: Any, query: Any, chat_id: str, text: str, markup: Any) -> None:
     format_fn = getattr(adapter, "format_message", None)
     try:
         if callable(format_fn):
-            await query.edit_message_text(format_fn(new_text), parse_mode="MarkdownV2", reply_markup=markup)
+            await query.edit_message_text(format_fn(text), parse_mode="MarkdownV2", reply_markup=markup)
         else:
-            await query.edit_message_text(new_text, reply_markup=markup)
+            await query.edit_message_text(text, reply_markup=markup)
     except Exception:
-        await send_plain(adapter, chat_id, new_text)
+        await send_plain(adapter, chat_id, text)
+
+
+async def _refresh_reminder_message(adapter: Any, query: Any, chat_id: str, *, page: int = 0) -> None:
+    new_text, _ = format_reminders_message(page=page)
+    markup = to_ptb_markup(build_inline_keyboard_rows(new_text, page=page))
+    await _edit_or_send(adapter, query, chat_id, new_text, markup)
+
+
+def _split_id_and_page(raw: str) -> tuple[str, int]:
+    text = (raw or "").strip()
+    if ":" in text:
+        head, tail = text.rsplit(":", 1)
+        if tail.isdigit():
+            return head.strip(), int(tail)
+    return text, 0
+
+
+async def _prompt_reminder_delete_confirmation(
+    adapter: Any,
+    query: Any,
+    chat_id: str,
+    job_id: str,
+    page: int,
+) -> None:
+    target = find_user_reminder(job_id)
+    if target is None:
+        await query.answer(li_i18n.t("cron_not_found"), show_alert=True)
+        await _refresh_reminder_message(adapter, query, chat_id, page=page)
+        return
+    name = str(target.get("name") or "Posting reminder").strip()
+    entry = queue_pending_confirmation(
+        profile_dir(),
+        kind="reminder_delete",
+        summary=f"Remove reminder '{name}'",
+        args={"job_id": job_id, "name": name, "from_reminders_ui": True, "page": page},
+        chat_id=chat_id,
+        attached=True,
+    )
+    prompt_text = li_i18n.t("confirm_reminder_delete", name=name)
+    markup = to_ptb_markup(confirmation_rows([entry]))
+    await query.answer()
+    await _edit_or_send(adapter, query, chat_id, prompt_text, markup)
 
 
 async def _handle_reminder_callback(adapter: Any, query: Any, chat_id: str, data: str) -> None:
+    if data.startswith("li:rem_del:"):
+        job_id, page = _split_id_and_page(data[len("li:rem_del:") :])
+        if not job_id:
+            await query.answer(li_i18n.t("cb_reminder_invalid"), show_alert=True)
+            return
+        await _prompt_reminder_delete_confirmation(adapter, query, chat_id, job_id, page)
+        return
+
     parts = data.split(":", 3)
     if len(parts) != 4:
         await query.answer(li_i18n.t("cb_reminder_invalid"), show_alert=True)
         return
-    operation = {"p": "pause", "r": "resume", "d": "remove"}.get(parts[2], "")
-    ok, note = mutate_user_reminder(operation, parts[3])
+    op_code = parts[2]
+    if op_code == "pg":
+        page = int(parts[3]) if parts[3].isdigit() else 0
+        await query.answer()
+        await _refresh_reminder_message(adapter, query, chat_id, page=page)
+        return
+    job_id, page = _split_id_and_page(parts[3])
+    if op_code == "d":
+        await _prompt_reminder_delete_confirmation(adapter, query, chat_id, job_id, page)
+        return
+    operation = {"p": "pause", "r": "resume"}.get(op_code, "")
+    ok, note = mutate_user_reminder(operation, job_id)
     await query.answer(note, show_alert=not ok)
     if ok:
-        await _refresh_reminder_message(adapter, query, chat_id)
+        await _refresh_reminder_message(adapter, query, chat_id, page=page)
+
+
+async def _execute_confirmed_action(entry: dict[str, Any]) -> tuple[bool, str]:
+    kind = str(entry.get("kind") or "").strip()
+    args = entry.get("args") if isinstance(entry.get("args"), dict) else {}
+
+    if kind == "cancel_post":
+        post_id = str(args.get("post_id") or "").strip()
+        res = await asyncio.to_thread(zernio_client.cancel_post, post_id, approved_by_user=True)
+        if res.get("ok"):
+            return True, li_i18n.t("cb_post_cancelled")
+        return False, li_i18n.t("cb_action_failed", error=str(res.get("error") or ""))
+
+    if kind == "voice_reset":
+        res = await asyncio.to_thread(
+            store.reset_voice_state,
+            clear_examples=bool(args.get("clear_examples", True)),
+            clear_profile=bool(args.get("clear_profile", False)),
+            clear_negative_examples=bool(args.get("clear_negative_examples", False)),
+        )
+        if res.get("ok"):
+            return True, li_i18n.t("cb_voice_reset_done")
+        return False, li_i18n.t("cb_action_failed", error=str(res.get("error") or ""))
+
+    if kind == "draft_delete":
+        res = await asyncio.to_thread(
+            store.delete_draft,
+            draft_id=str(args.get("draft_id") or ""),
+            title_or_query=str(args.get("title_or_query") or ""),
+        )
+        if res.get("ok"):
+            title = str(res.get("deleted_title") or args.get("title") or "Untitled")
+            return True, li_i18n.t("cb_draft_deleted", title=title)
+        return False, li_i18n.t("cb_action_failed", error=str(res.get("error") or ""))
+
+    if kind == "reminder_delete":
+        job_id = str(args.get("job_id") or "").strip()
+        name = str(args.get("name") or "Reminder").strip()
+        ok, note = mutate_user_reminder("remove", job_id)
+        if ok:
+            return True, li_i18n.t("cb_reminder_removed", name=name)
+        return False, li_i18n.t("cb_action_failed", error=note)
+
+    return False, li_i18n.t("cb_out_of_date")
+
+
+async def _handle_confirmation_callback(adapter: Any, query: Any, chat_id: str, data: str) -> None:
+    parts = data.split(":", 3)
+    if len(parts) != 4 or parts[2] not in {"ok", "no"}:
+        await query.answer(li_i18n.t("cb_out_of_date"), show_alert=False)
+        return
+    approve = parts[2] == "ok"
+    token = parts[3].strip()
+    entry = pop_pending_confirmation(profile_dir(), token, chat_id=chat_id)
+    if entry is None:
+        await query.answer(li_i18n.t("cb_confirm_expired"), show_alert=True)
+        with contextlib.suppress(Exception):
+            await query.edit_message_reply_markup(reply_markup=None)
+        return
+
+    args = entry.get("args") if isinstance(entry.get("args"), dict) else {}
+    from_reminders_ui = bool(args.get("from_reminders_ui"))
+    page = int(args.get("page") or 0) if str(args.get("page") or "0").isdigit() else 0
+
+    if not approve:
+        await query.answer(li_i18n.t("cb_cancelled"))
+        if from_reminders_ui:
+            await _refresh_reminder_message(adapter, query, chat_id, page=page)
+            return
+        with contextlib.suppress(Exception):
+            await query.edit_message_reply_markup(reply_markup=None)
+        await send_plain(adapter, chat_id, li_i18n.t("cb_cancelled_msg"))
+        return
+
+    ok, note = await _execute_confirmed_action(entry)
+    await query.answer(note.replace("*", "")[:180], show_alert=not ok)
+    if from_reminders_ui:
+        await _refresh_reminder_message(adapter, query, chat_id, page=page)
+        return
+    with contextlib.suppress(Exception):
+        await query.edit_message_reply_markup(reply_markup=None)
+    await send_plain(adapter, chat_id, note)
 
 
 def _inject_synthetic_turn(
@@ -196,7 +332,7 @@ async def _dispatch_prompt(
     ctx: Any,
     user_id: str,
 ) -> None:
-    synthetic = PROMPT_MAP[data]
+    synthetic = get_prompt_for_callback(data)
     rt.LAST_CHAT_ID = chat_id
     rt.PHASE_BY_CHAT.pop(chat_id, None)
     store.begin_turn_approval_gate(
@@ -275,10 +411,13 @@ async def handle_li_callback(
     if data == "li:tts":
         await query.answer()
         return
-    if data.startswith("li:cr:"):
+    if data.startswith("li:cf:"):
+        await _handle_confirmation_callback(adapter, query, chat_id, data)
+        return
+    if data.startswith(("li:cr:", "li:rem_del:")):
         await _handle_reminder_callback(adapter, query, chat_id, data)
         return
-    if data in PROMPT_MAP:
+    if data in _PROMPT_I18N_KEYS:
         await _dispatch_prompt(adapter, query, data, chat_id, message, gateway, ctx or rt.CTX, user_id)
         return
     await query.answer(li_i18n.t("cb_out_of_date"), show_alert=False)

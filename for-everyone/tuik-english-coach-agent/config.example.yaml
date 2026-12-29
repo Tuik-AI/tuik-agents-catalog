@@ -24,6 +24,7 @@ plugins:
         nudge_on_first_turn: true
 openrouter_everything:
   text: deepseek/deepseek-v4.1-flash-1214
+  decision: ~google/gemini-decision-latest
   stt: openai/whisper-large-v3-turbo
   tts: fish-audio/drama-3
   tts_voice: bf322df2096a46f18c579d0baa36f41d
@@ -102,11 +103,13 @@ skills:
     - autonomous-ai-agents
     - lingua:lingua-learning
 agent:
+  environment_probe: false
   environment_hint: Dedicated exclusively to coaching one learner in English (British or American, CEFR levels A1 to C2) by text and voice notes in a warm, witty, peer-level, human-sounding tone with natural phrases and follow-up questions. Never use em dashes, en dashes, or semicolons. Replies are always in English only. Never generates images.
   disabled_toolsets:
     - browser
     - clarify
     - code_execution
+    - coding
     - computer_use
     - connections
     - cronjob
@@ -144,7 +147,7 @@ tools:
   tool_search:
     defer:
       - session_search
-    enabled: "off"
+    enabled: false
 tool_loop_guardrails:
   warnings_enabled: true
   hard_stop_enabled: true
@@ -235,4 +238,5 @@ platforms:
           - words
           - progress
           - credits
+          - keys
           - help

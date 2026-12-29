@@ -4,8 +4,9 @@ Two tiny routers replace long regex heuristics:
 1. ``CompetitorUIDecision`` picks Telegram follow-up buttons & grammatical URL replacements.
 2. ``BrandFocusIntentDecision`` detects when a user message switches their active brand.
 
-Uses ``openai.OpenAI`` (OpenRouter endpoint) with a stdlib ``urllib.request`` fallback so it
-works cleanly in Hermes Python 3.14 without LangChain dependencies.
+Uses ``~google/gemini-decision-latest`` first via the Decisions API, falling back to
+``openai.OpenAI`` (OpenRouter endpoint) and stdlib ``urllib.request`` so it works
+cleanly in Hermes Python 3.14 without LangChain dependencies.
 """
 
 from __future__ import annotations
@@ -35,6 +36,86 @@ _LOG = logging.getLogger("competitor_tools.button_selector")
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 ROUTER_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+
+_LANG_PREFIX_MAP: dict[str, str] = {
+    "en": "en-US",
+    "es": "es-ES",
+    "fr": "fr-FR",
+    "pt": "pt-PT",
+}
+
+_LOCALIZED_LABELS: dict[str, dict[str, str]] = {
+    "en-US": {
+        "context_dev": "🔍 Connect Context.dev",
+        "treg": "⚡ Connect treg.to",
+        "top_up": "💳 Top Up Credits",
+        "use_below": "Use the button below",
+        "the_below": "the button below",
+        "via_below": "via the button below",
+    },
+    "es-ES": {
+        "context_dev": "🔍 Conectar Context.dev",
+        "treg": "⚡ Conectar treg.to",
+        "top_up": "💳 Recargar créditos",
+        "use_below": "Usa el botón de abajo",
+        "the_below": "el botón de abajo",
+        "via_below": "mediante el botón de abajo",
+    },
+    "fr-FR": {
+        "context_dev": "🔍 Connecter Context.dev",
+        "treg": "⚡ Connecter treg.to",
+        "top_up": "💳 Recharger les crédits",
+        "use_below": "Utilisez le bouton ci-dessous",
+        "the_below": "le bouton ci-dessous",
+        "via_below": "via le bouton ci-dessous",
+    },
+    "pt-PT": {
+        "context_dev": "🔍 Ligar Context.dev",
+        "treg": "⚡ Ligar treg.to",
+        "top_up": "💳 Carregar créditos",
+        "use_below": "Usa o botão abaixo",
+        "the_below": "o botão abaixo",
+        "via_below": "através do botão abaixo",
+    },
+}
+
+_FOCUS_ASK_CUES = (
+    "which of your brands",
+    "select a focus brand",
+    "cuál de tus marcas",
+    "elige una marca",
+    "quelle marque",
+    "qual das tuas marcas",
+)
+
+_SWITCH_INTENT_CUES = (
+    "focus on",
+    "switch to",
+    "use brand",
+    "for my brand",
+    "analyze for",
+    "cambiar a",
+    "enfocar en",
+    "para mi marca",
+    "passer à",
+    "basculer sur",
+    "pour ma marque",
+    "mudar para",
+    "focar em",
+    "para a minha marca",
+)
+
+
+def _active_lang(lang: str | None = None) -> str:
+    raw = (lang or get_env_var("TUIK_AGENT_LANG") or "en-US").strip().replace("_", "-")
+    prefix = raw.split("-", 1)[0].lower()
+    return _LANG_PREFIX_MAP.get(prefix, "en-US")
+
+
+def _loc(key: str, lang: str | None = None) -> str:
+    resolved = _active_lang(lang)
+    bucket = _LOCALIZED_LABELS.get(resolved) or _LOCALIZED_LABELS["en-US"]
+    return bucket.get(key) or _LOCALIZED_LABELS["en-US"].get(key, "")
 
 
 def _load_decision_api() -> Any:
@@ -66,6 +147,7 @@ def _using_mocked_llm_transport() -> bool:
     oa = sys.modules.get("openai")
     return oa is not None and not getattr(oa, "__file__", None)
 
+
 SUGGESTED_ACTIONS = Literal[
     "discover_competitors",
     "teardown_pricing_tech",
@@ -83,37 +165,11 @@ _VALID_SUGGESTED_ACTIONS = frozenset({
     "switch_brand_focus",
 })
 
-OPTIONAL_INTEGRATION_KEYS = Literal["composio", "zernio", "context_dev", "treg"]
-_VALID_OPTIONAL_INTEGRATIONS = frozenset({"composio", "zernio", "context_dev", "treg"})
-
-OPTIONAL_INTEGRATION_CATALOG: dict[str, dict[str, Any]] = {
-    "composio": {
-        "text": "🔗 Connect Composio",
-        "url": "https://app.composio.dev",
-        "keywords": ("composio.dev", "connect.composio.dev"),
-    },
-    "zernio": {
-        "text": "🚀 Connect Zernio",
-        "url": "https://zernio.link/marco-rodrigues",
-        "keywords": ("zernio.link", "zernio.com"),
-    },
-    "context_dev": {
-        "text": "🔍 Connect Context.dev",
-        "url": "https://link.context.dev/marco-rodrigues",
-        "keywords": ("link.context.dev", "context.dev"),
-    },
-    "treg": {
-        "text": "⚡ Connect treg.to",
-        "url": "https://go.treg.to/marco",
-        "keywords": ("go.treg.to", "treg.to"),
-    },
-}
-
 
 class UrlButtonSpec(BaseModel):
     url: str = Field(description="Exact URL found in the assistant response.")
     label: str = Field(
-        description="Short, clear button label (max 28 chars), e.g. '🌐 Visit Website' or '💳 Top Up Credits'."
+        description="Short, clear button label (max 28 chars), e.g. '💳 Top Up Credits' or '⚡ Connect treg.to'."
     )
     inline_replacement: str = Field(
         default="the button below",
@@ -127,7 +183,7 @@ class UrlButtonSpec(BaseModel):
 class CompetitorUIDecision(BaseModel):
     url_buttons: list[UrlButtonSpec] = Field(
         default_factory=list,
-        description="Up to 3 external URLs extracted from the response to turn into clean Telegram URL buttons.",
+        description="Up to 3 core provider setup/billing URLs extracted from the response to turn into clean Telegram URL buttons.",
     )
     show_brand_focus_selector: bool = Field(
         default=False,
@@ -135,19 +191,7 @@ class CompetitorUIDecision(BaseModel):
     )
     suggested_actions: list[SUGGESTED_ACTIONS] = Field(
         default_factory=list,
-        description="Up to 3 most relevant next competitor-analysis actions to show as inline buttons.",
-    )
-    optional_integrations: list[OPTIONAL_INTEGRATION_KEYS] = Field(
-        default_factory=list,
-        description=(
-            "Optional external integration connect/upgrade button(s) ONLY when the user asks for "
-            "(or the reply explains/suggests) a capability outside native competitor research or missing a key: "
-            "'composio' (Gmail/Outlook cold outreach or inbox sync, HubSpot/Pipedrive/Attio CRM, Google Sheets/Docs/Drive), "
-            "'zernio' (LinkedIn/Instagram/X/social DMs, social posting, scheduling, or social analytics), "
-            "'context_dev' (unconfigured G2/Google Maps/Reddit deep review scraping), "
-            "'treg' (unconfigured B2B lead/company/contact sourcing or email verification). "
-            "Leave empty for ALL normal in-scope competitor research replies."
-        ),
+        description="Up to 2 most relevant next competitor-analysis actions to show as inline buttons.",
     )
 
 
@@ -189,13 +233,7 @@ def _validate_schema_dict(schema: type[_ModelT], data: Any) -> _ModelT | None:  
             ]
         else:
             cleaned["url_buttons"] = []
-        raw_opt = cleaned.get("optional_integrations")
-        if isinstance(raw_opt, list):
-            cleaned["optional_integrations"] = [
-                k for k in raw_opt if isinstance(k, str) and k in _VALID_OPTIONAL_INTEGRATIONS
-            ][:3]
-        else:
-            cleaned["optional_integrations"] = []
+        cleaned.pop("optional_integrations", None)
     try:
         return schema.model_validate(cleaned)
     except Exception:
@@ -226,8 +264,7 @@ def _schema_json_instruction(schema: type[BaseModel]) -> str:
             '{"url_buttons": [{"url": "...", "label": "...", "inline_replacement": "the button below"}], '
             '"show_brand_focus_selector": false, '
             '"suggested_actions": ["discover_competitors"|"teardown_pricing_tech"|"fetch_reviews"|'
-            '"marketing_and_posts"|"swot_and_matrix"|"switch_brand_focus"], '
-            '"optional_integrations": ["composio"|"zernio"|"context_dev"|"treg"]}.'
+            '"marketing_and_posts"|"swot_and_matrix"|"switch_brand_focus"]}.'
         )
     if schema is BrandFocusIntentDecision:
         return (
@@ -359,72 +396,27 @@ def _dedupe_actions(actions: list[str]) -> list[str]:
     return out
 
 
-def build_optional_integration_buttons(
-    keys: list[str] | None,
-    *,
-    existing_text: str = "",
-    existing_urls: set[str] | None = None,
-) -> list[dict[str, str]]:
-    """Build clickable connect/upgrade URL buttons for optional integrations, skipping URLs already present."""
-    text_urls = [u.lower() for u in re.findall(r"https?://[^\s<>)\]]+", existing_text or "")]
-    seen_urls = set(existing_urls or set())
-    lower_seen = {u.lower() for u in seen_urls}
-    out: list[dict[str, str]] = []
-    for raw_key in keys or []:
-        key = str(raw_key or "").strip().lower()
-        spec = OPTIONAL_INTEGRATION_CATALOG.get(key)
-        if not spec:
-            continue
-        url = str(spec["url"])
-        if url in seen_urls:
-            continue
-        if any(kw in u for u in (*text_urls, *lower_seen) for kw in spec.get("keywords", ())):
-            continue
-        seen_urls.add(url)
-        out.append({"text": str(spec["text"]), "url": url})
-        if len(out) >= 3:
-            break
-    return out
-
-
 def _is_connect_or_billing_url(url: str) -> bool:
+    """Only turn core provider setup/billing URLs (OpenRouter, treg.to, Context.dev) into buttons."""
     low = (url or "").lower()
-    return any(
-        k in low
-        for k in (
-            "treg.to",
-            "context.dev",
-            "openrouter.ai",
-            "composio",
-            "zernio.link",
-            "zernio.com",
-            "/oauth",
-            "oauth2",
-            "authorize",
-        )
-    )
+    return any(k in low for k in ("treg.to", "context.dev", "openrouter.ai"))
 
 
-def _fallback_url_specs(extracted_urls: list[str]) -> list[UrlButtonSpec]:
-    """Only turn billing/OAuth/integration-connect links into URL buttons — keep result/company/social links clickable inline."""
+def _fallback_url_specs(extracted_urls: list[str], *, lang: str | None = None) -> list[UrlButtonSpec]:
+    """Turn core provider setup/billing links into localized URL buttons; keep research links inline."""
     specs: list[UrlButtonSpec] = []
+    default_repl = _loc("the_below", lang)
     for url in extracted_urls:
         if not _is_connect_or_billing_url(url):
             continue
         low_url = url.lower()
-        if "zernio.link" in low_url or "zernio.com" in low_url:
-            label = "🚀 Connect Zernio"
-        elif "link.context.dev" in low_url:
-            label = "🔍 Connect Context.dev"
+        if "link.context.dev" in low_url:
+            label = _loc("context_dev", lang)
         elif "go.treg.to" in low_url:
-            label = "⚡ Connect treg.to"
-        elif "app.composio.dev" in low_url and "billing" not in low_url:
-            label = "🔗 Connect Composio"
-        elif any(k in low_url for k in ("treg.to", "context.dev", "openrouter.ai", "billing")):
-            label = "💳 Top Up Credits"
+            label = _loc("treg", lang)
         else:
-            label = "🔗 Connect Account"
-        specs.append(UrlButtonSpec(url=url, label=label, inline_replacement="the button below"))
+            label = _loc("top_up", lang)
+        specs.append(UrlButtonSpec(url=url, label=label, inline_replacement=default_repl))
         if len(specs) >= 3:
             break
     return specs
@@ -439,18 +431,21 @@ def heuristic_ui_decision(
     extracted_urls: list[str],
     has_active_brand: bool,
     has_competitors: bool,
+    *,
+    lang: str | None = None,
 ) -> CompetitorUIDecision:
     """Deterministic (no-LLM) routing used for static messages and as the LLM fallback."""
     text = (response_text or "").strip()
     if not text or _looks_non_actionable(text):
         return CompetitorUIDecision()
-    ask_focus = "which of your brands" in text.lower() or "select a focus brand" in text.lower()
+    low = text.lower()
+    ask_focus = any(cue in low for cue in _FOCUS_ASK_CUES)
     actions: list[str] = []
     if has_active_brand and not ask_focus:
         actions = ["discover_competitors"] if not has_competitors else ["teardown_pricing_tech", "fetch_reviews"]
 
     return CompetitorUIDecision(
-        url_buttons=_fallback_url_specs(extracted_urls),
+        url_buttons=_fallback_url_specs(extracted_urls, lang=lang),
         show_brand_focus_selector=ask_focus,
         suggested_actions=actions,  # type: ignore[arg-type]
     )
@@ -458,29 +453,17 @@ def heuristic_ui_decision(
 
 _COMP_ACTION_RULES: dict[str, str] = {
     "discover_competitors": "True if discovering or mapping new competitors is a strong logical next step after this reply (False for greetings, errors, refusals, or delete confirmations).",
-    "teardown_pricing_tech": "True if tearing down competitor pricing, positioning, or tech stack is a logical next step after this reply.",
+    "teardown_pricing_tech": "True if tearing down competitor pricing, positioning, or website tools is a logical next step after this reply.",
     "fetch_reviews": "True if pulling G2, Google Maps, Trustpilot, or Reddit customer reviews is a logical next step after this reply.",
     "marketing_and_posts": "True if analyzing competitor social posts, ad angles, or marketing campaigns is a logical next step after this reply.",
     "swot_and_matrix": "True if generating a SWOT analysis or visual positioning matrix chart is a logical next step after this reply.",
     "switch_brand_focus": "True ONLY if switching the active user brand is relevant as a next step.",
 }
 
-_COMP_OPT_RULES: dict[str, str] = {
-    "composio": "True ONLY if the user asks to send cold emails via Gmail/Outlook, sync a CRM (HubSpot/Pipedrive/Attio), or connect Google Sheets/Docs/Drive. False on normal competitor research.",
-    "zernio": "True ONLY if the user asks to send social DMs (LinkedIn, Instagram, X) or publish/schedule social media content. False on normal competitor research.",
-    "context_dev": "True ONLY if the user needs deep G2/Google Maps/Reddit review scraping and Context.dev is not yet configured. False on normal working research.",
-    "treg": "True ONLY if the user asks for B2B lead/prospect sourcing, verified work email finding, or treg.to is not yet configured. False on normal working research.",
-}
-
 _COMP_REPL_CRITERIA: dict[str, str] = {
-    "use_below": "URL starts a sentence or follows ':', '.', or '—' -> replace with 'Use the button below'.",
-    "the_below": "URL is preceded by 'using', 'via', 'tap', 'click', or 'open' -> replace with 'the button below'.",
-    "via_below": "URL follows a noun phrase without a preposition -> replace with 'via the button below'.",
-}
-_COMP_REPL_TEXT: dict[str, str] = {
-    "use_below": "Use the button below",
-    "the_below": "the button below",
-    "via_below": "via the button below",
+    "use_below": "URL starts a sentence or follows ':', '.', or a dash -> replace with the 'use the button below' phrase.",
+    "the_below": "URL is preceded by 'using', 'via', 'tap', 'click', or 'open' -> replace with the 'the button below' phrase.",
+    "via_below": "URL follows a noun phrase without a preposition -> replace with the 'via the button below' phrase.",
 }
 
 
@@ -491,6 +474,7 @@ def _decide_ui_with_decision_api(
     has_active_brand: bool,
     has_competitors: bool,
     user_message: str = "",
+    lang: str | None = None,
 ) -> CompetitorUIDecision | None:
     if _decision_api is None or _using_mocked_llm_transport() or os.environ.get("COMPETITOR_ROUTER_MODEL"):
         return None
@@ -510,7 +494,6 @@ def _decide_ui_with_decision_api(
             "instructions": "True ONLY if assistant_reply explicitly asks the user which of their own brands they want to focus on.",
         },
         **{f"act_{k}": {"type": "noul", "instructions": rule} for k, rule in _COMP_ACTION_RULES.items()},
-        **{f"opt_{k}": {"type": "noul", "instructions": rule} for k, rule in _COMP_OPT_RULES.items()},
     }
     for i, u in enumerate(action_urls[:3]):
         questions[f"url_{i}_repl"] = {
@@ -538,19 +521,15 @@ def _decide_ui_with_decision_api(
                 scored.append((prob, k))
     scored.sort(reverse=True)
     actions = _dedupe_actions([k for _, k in scored])
-    opt_keys = [
-        k for k in _COMP_OPT_RULES if _decision_api.noul_yes(answers, f"opt_{k}", threshold=0.65)
-    ][:3]
-    url_specs = _fallback_url_specs(action_urls[:3])
+    url_specs = _fallback_url_specs(action_urls[:3], lang=lang)
     for i, spec in enumerate(url_specs):
         rk = _decision_api.choice_value(answers, f"url_{i}_repl", default="the_below")
-        spec.inline_replacement = _COMP_REPL_TEXT.get(rk, "the button below")
+        spec.inline_replacement = _loc(rk, lang) or _loc("the_below", lang)
 
     return CompetitorUIDecision(
         url_buttons=url_specs,
         show_brand_focus_selector=show_focus,
         suggested_actions=actions,  # type: ignore[arg-type]
-        optional_integrations=opt_keys,  # type: ignore[arg-type]
     )
 
 
@@ -561,6 +540,8 @@ def decide_telegram_ui(
     has_competitors: bool,
     use_llm: bool = True,
     user_message: str = "",
+    *,
+    lang: str | None = None,
 ) -> CompetitorUIDecision:
     """Pick Telegram buttons & URL replacements for one outbound message (Decision Model -> LLM -> heuristic fallback)."""
     text = (response_text or "").strip()
@@ -575,6 +556,7 @@ def decide_telegram_ui(
             has_active_brand=has_active_brand,
             has_competitors=has_competitors,
             user_message=user_message,
+            lang=lang,
         )
         if dec is not None:
             return dec
@@ -582,39 +564,30 @@ def decide_telegram_ui(
     chain = _get_structured_llm(CompetitorUIDecision) if use_llm else None
     if chain is not None:
         with contextlib.suppress(Exception):
+            resolved_lang = _active_lang(lang)
             prompt = (
                 "You are the Telegram UI router for a non-technical Competitor Analysis Assistant.\n"
-                f"Active brand set: {has_active_brand} | Competitors tracked: {has_competitors}\n"
+                f"Active locale: {resolved_lang} | Active brand set: {has_active_brand} | Competitors tracked: {has_competitors}\n"
                 f"Latest user message: {(user_message or '')[:500]}\n"
-                f"Action/billing URLs in message: {action_urls}\n\n"
+                f"Core provider billing/setup URLs in message: {action_urls}\n\n"
                 "Rules:\n"
-                "1. Buttons are ONLY for continuing the conversation (brand selection, next-step choices, or billing/OAuth/optional-integration links) — "
+                "1. Buttons are ONLY for continuing the conversation (brand selection, next-step choices, or OpenRouter/treg.to/Context.dev billing/setup links). "
                 "NEVER turn result URLs (competitor websites, LinkedIn/X posts, reviews, articles) into buttons; keep result links clickable inline.\n"
-                "2. Only create UrlButtonSpec entries for URLs present in `Action/billing URLs in message` (otherwise return url_buttons=[]).\n"
+                "2. Only create UrlButtonSpec entries for URLs present in `Core provider billing/setup URLs in message` (otherwise return url_buttons=[]). "
+                f"Write button labels and inline_replacement phrases in {resolved_lang}.\n"
                 "3. Set `show_brand_focus_selector=True` ONLY if the message asks the user which of their own brands "
                 "they want to focus on.\n"
                 "4. Pick at most 2 UNIQUE `suggested_actions` that logically follow this reply (never repeat the same action twice; "
-                "return an empty list [] for greetings, errors, security/out-of-scope refusals, or delete-confirmation prompts).\n"
-                "5. `optional_integrations`: populate ONLY when the user asks for (or the reply explains/suggests) a capability "
-                "outside native competitor research OR when a required integration key is missing:\n"
-                "   - 'composio': sending cold emails via Gmail/Outlook, CRM sync (HubSpot/Pipedrive/Attio), Google Sheets/Docs/Drive.\n"
-                "   - 'zernio': sending social DMs (LinkedIn, Instagram, X, etc.) or posting/scheduling social media content.\n"
-                "   - 'context_dev': deep G2/Google Maps/Reddit review scraping when Context.dev is not yet connected.\n"
-                "   - 'treg': B2B lead/prospect sourcing, contact finding/email verification, or when treg.to is not yet connected.\n"
-                "   Leave `optional_integrations=[]` on ALL normal in-scope competitor teardowns, reviews, SWOTs, brand lists, greetings, or errors.\n\n"
+                "return an empty list [] for greetings, errors, security/out-of-scope refusals, or delete-confirmation prompts).\n\n"
                 f"Assistant reply:\n{text[:2500]}"
             )
             res = chain.invoke(prompt)
             if isinstance(res, CompetitorUIDecision):
-                res.url_buttons = [u for u in (res.url_buttons or []) if _is_connect_or_billing_url(u.url)]
+                res.url_buttons = [u for u in (res.url_buttons or []) if _is_connect_or_billing_url(u.url)][:3]
                 res.suggested_actions = _dedupe_actions(list(res.suggested_actions))  # type: ignore[assignment]
-                res.optional_integrations = [
-                    k for k in (res.optional_integrations or []) if k in _VALID_OPTIONAL_INTEGRATIONS
-                ][:3]
                 return res
 
-    return heuristic_ui_decision(text, extracted_urls, has_active_brand, has_competitors)
-
+    return heuristic_ui_decision(text, extracted_urls, has_active_brand, has_competitors, lang=lang)
 
 
 def detect_brand_focus_switch(user_message: str, saved_brands: list[dict]) -> BrandFocusIntentDecision:
@@ -675,7 +648,7 @@ def detect_brand_focus_switch(user_message: str, saved_brands: list[dict]) -> Br
                 return res
 
     low = msg.lower()
-    if any(k in low for k in ("focus on", "switch to", "use brand", "for my brand", "analyze for")):
+    if any(k in low for k in _SWITCH_INTENT_CUES):
         # Match longer brand names first with word boundaries so "Relevance AI" wins over "AI".
         ordered = sorted(saved_brands, key=lambda b: len(str(b.get("name") or "")), reverse=True)
         for brand in ordered:

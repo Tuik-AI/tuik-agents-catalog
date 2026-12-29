@@ -74,7 +74,7 @@
       "env_var": "",
       "url": "https://www.notion.so",
       "affiliate": false,
-      "summary": "1-click Notion sign-in via 'hermes --profile tuik-pm-agent mcp login notion'. No API key needed."
+      "summary": "1-click Notion sign-in during setup. No API key needed."
     }
   },
   "categories": [
@@ -104,6 +104,7 @@
       "category_label": "For Founders",
       "path": "for-founders/tuikbrain-agent",
       "channels": ["telegram"],
+      "bot_preset": "tuikbrain",
       "languages": ["en-US", "es-ES", "fr-FR", "pt-PT"],
       "one_liner": "Your private Second Brain on Telegram for notes, meetings, voice memos, contact research, and follow-up reminders.",
       "needs_tuikbrain_engine": true,
@@ -158,6 +159,7 @@
       "category_label": "For Founders",
       "path": "for-founders/tuik-linkedin-agent",
       "channels": ["telegram"],
+      "bot_preset": "linkedin_agent",
       "languages": ["en-US", "es-ES", "fr-FR", "pt-PT"],
       "one_liner": "Turn a 60-second Telegram voice note into a LinkedIn post in your real voice, with hook choices, optional visuals, and approval-first publishing.",
       "needs_tuikbrain_engine": false,
@@ -210,12 +212,14 @@
       "category_label": "For Founders",
       "path": "for-founders/tuik-competitor-analysis-agent",
       "channels": ["telegram"],
+      "bot_preset": "competitor_agent",
       "languages": ["en-US", "es-ES", "fr-FR", "pt-PT"],
       "one_liner": "Track up to 3 brands on Telegram, inspect competitor pricing and sites, pull real customer reviews, and generate positioning maps.",
       "needs_tuikbrain_engine": false,
       "needs_notion_oauth": false,
       "shared_plugins": ["openrouter-everything", "model-providers/openrouter-everything"],
       "guard_hook": "agent-hooks/guard-competitor.py",
+      "pip_deps": ["Pillow"],
       "model": {
         "provider": "openrouter-everything",
         "default": "deepseek/deepseek-v4.1-flash-1214",
@@ -250,7 +254,8 @@
       ],
       "optional_env": [],
       "post_install_hooks": [
-        "chmod_executables"
+        "chmod_executables",
+        "install_python_requirements"
       ]
     },
     {
@@ -301,6 +306,7 @@
       "category_label": "For Companies",
       "path": "for-companies/tuik-lead-sourcing-agent",
       "channels": ["telegram", "slack"],
+      "bot_preset": "lead_sourcing_agent",
       "languages": ["en-US", "es-ES", "fr-FR", "pt-PT"],
       "one_liner": "Define up to 3 customer profiles, find B2B and B2C prospects with buying signals, verify emails and phones, and sync lists to your CRM or Sheets.",
       "needs_tuikbrain_engine": false,
@@ -363,6 +369,7 @@
       "category_label": "For Companies",
       "path": "for-companies/tuik-recruiter-agent",
       "channels": ["telegram", "slack"],
+      "bot_preset": "recruiter_agent",
       "languages": ["en-US", "es-ES", "fr-FR", "pt-PT"],
       "one_liner": "Screen resumes, pull applicant CVs from Gmail or Outlook, source LinkedIn profiles, verify contacts, and build hiring manager briefs.",
       "needs_tuikbrain_engine": false,
@@ -417,6 +424,7 @@
       "category_label": "For Everyone",
       "path": "for-everyone/tuik-parenting-agent",
       "channels": ["telegram"],
+      "bot_preset": "parenting_agent",
       "languages": ["en-US", "es-ES", "fr-FR", "pt-PT"],
       "one_liner": "A warm, multilingual parenting companion on Telegram for baby logs, sleep, pumped milk expiry, safe first foods, and printable fridge checklists.",
       "needs_tuikbrain_engine": false,
@@ -453,6 +461,7 @@
       "category_label": "For Everyone",
       "path": "for-everyone/tuik-astrology-agent",
       "channels": ["telegram"],
+      "bot_preset": "astrology_agent",
       "languages": ["en-US", "es-ES", "fr-FR", "pt-PT"],
       "one_liner": "A personal astrology companion on Telegram for natal charts, daily transits, moon cycles, synastry, and custom chart illustrations with real ephemeris math.",
       "needs_tuikbrain_engine": false,
@@ -491,6 +500,7 @@
       "category_label": "For Everyone",
       "path": "for-everyone/tuik-english-coach-agent",
       "channels": ["telegram"],
+      "bot_preset": "english_coach",
       "languages": ["en-US", "es-ES", "fr-FR", "pt-PT"],
       "one_liner": "A patient daily English tutor on Telegram that practices voice and text at your exact level, corrects mistakes gently, and remembers what you need next.",
       "needs_tuikbrain_engine": false,

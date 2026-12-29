@@ -14,7 +14,7 @@ description: Enrich candidate LinkedIn profiles and find/verify work emails and 
    - Present a crisp confirm-first preview:
      - **Candidates:** Count (e.g. Top 10 shortlisted candidates missing email)
      - **Lookup Scope:** Verified work email (plus optional personal email fallback or phone only if requested)
-     - **Estimated Cost:** ~$0.002–$0.005 per contact for verified work email (+ ~$0.05–$0.07 if personal email fallback is enabled on misses, + ~$0.06 per verified phone if enabled). Cached contacts cost $0
+     - **Estimated Cost:** ~$0.002-$0.005 per contact for verified work email (+ ~$0.05-$0.07 if personal email fallback is enabled on misses, + ~$0.06 per verified phone if enabled). Cached contacts cost $0
    - Ask: **"Ready to enrich these contacts?"** and wait for explicit approval.
 
 2. **Run Enrichment & Report Verification Honestly:**

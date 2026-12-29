@@ -1,0 +1,4 @@
+name: competitor-commands
+description: White-label Telegram slash command menu and help card for Competitor Analysis Agent
+events:
+  - "command:*"

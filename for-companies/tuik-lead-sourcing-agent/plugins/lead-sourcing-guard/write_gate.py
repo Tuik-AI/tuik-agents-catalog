@@ -1,4 +1,4 @@
-"""Turn-scoped confirmation gate for paid sourcing/enrichment, CRM/Sheets/Docs writes, and ICP deletes."""
+"""Turn-scoped confirmation gate for paid sourcing/enrichment, CRM/Sheets/Docs writes, email & social outreach, and ICP deletes."""
 from __future__ import annotations
 
 import contextlib
@@ -66,9 +66,14 @@ EXTERNAL_WRITE_TOOLS = frozenset({
     "ls_sheets_export",
     "ls_docs_create",
     "ls_email_outreach",
+    "ls_social_outreach",
 })
 _EXTERNAL_PREVIEW_RE = re.compile(
-    r"(?i)(?:\*\*(?:destination|recipient|to|subject):\*\*|\b(?:send|draft)\s+(?:this\s+|an?\s+)?email\b|\b(?:push|sync|export)\b[^.\n]{0,40}\b(?:hubspot|pipedrive|attio|google\s+sheets?|google\s+docs?)\b|\bdelete\s+(?:the\s+|your\s+)?icp\b)"
+    r"(?i)(?:\*\*(?:destination|recipient|to|subject|platform|post|comment|dm):\*\*|"
+    r"\b(?:send|draft)\s+(?:this\s+|an?\s+)?(?:email|dm|direct\s+message|comment)\b|"
+    r"\b(?:publish|schedule)\s+(?:this\s+|a\s+)?(?:linkedin|x|social)?\s*post\b|"
+    r"\b(?:push|sync|export)\b[^.\n]{0,40}\b(?:hubspot|pipedrive|attio|google\s+sheets?|google\s+docs?)\b|"
+    r"\bdelete\s+(?:the\s+|your\s+)?icp\b)"
 )
 
 _PREVIEW_FIELD_RE = re.compile(r"^\s*(?:[-•]\s*)?\*{1,2}([^*:\n]{1,40}):\*{1,2}\s*(.+?)\s*$")
@@ -557,12 +562,16 @@ def requires_confirmation(tool_name: str, args: dict[str, Any] | None = None) ->
         return True
     if tool_name == "ls_email_outreach":
         return str(a.get("action") or "draft").strip().lower() != "list_drafts"
+    if tool_name == "ls_social_outreach":
+        return str(a.get("action") or "").strip().lower() not in {"connect_url", "list_accounts"}
     return tool_name == "ls_icp_manage" and str(a.get("action") or "").strip().lower() == "delete"
 
 
 def _block_message_for_tool(tool_name: str) -> str:
     if tool_name == "ls_email_outreach":
         return _i18n.t("gate_email_msg")
+    if tool_name == "ls_social_outreach":
+        return _i18n.t("gate_social_msg")
     if tool_name in {"ls_crm_push_leads", "ls_sheets_export", "ls_docs_create"}:
         return _i18n.t("gate_crm_msg")
     if tool_name == "ls_icp_manage":

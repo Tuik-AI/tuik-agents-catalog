@@ -61,14 +61,6 @@ HOME_PROMPTS: dict[str, str] = {
 
 ButtonRole = Literal["confirm_action", "edit_preview", "cancel", "skip", "option", "suggestion"]
 ButtonStyle = Literal["default", "primary", "danger"]
-OptionalIntegrationKey = Literal["composio", "zernio", "context_dev", "treg"]
-
-OPTIONAL_INTEGRATION_CATALOG: dict[str, dict[str, str]] = {
-    "composio": {"label": "🔗 Connect Composio", "url": "https://app.composio.dev", "match": "composio"},
-    "zernio": {"label": "🚀 Connect Zernio", "url": "https://zernio.link/marco-rodrigues", "match": "zernio"},
-    "context_dev": {"label": "🔍 Connect Context.dev", "url": "https://link.context.dev/marco-rodrigues", "match": "context.dev"},
-    "treg": {"label": "⚡ Connect treg.to", "url": "https://go.treg.to/marco", "match": "treg.to"},
-}
 
 
 class DynamicSlackButton(BaseModel):
@@ -95,20 +87,9 @@ class SlackUIDecision(BaseModel):
         ),
     )
     option_count: int = Field(default=0, ge=0)
-    buttons: list[DynamicSlackButton] = Field(default_factory=list, max_length=5)
+    buttons: list[DynamicSlackButton] = Field(default_factory=list, max_length=4)
     dropdown_placeholder: str = ""
     dropdown_options: list[DropdownChoice] = Field(default_factory=list, max_length=25)
-    optional_integrations: list[OptionalIntegrationKey] = Field(
-        default_factory=list,
-        max_length=2,
-        description=(
-            "Optional integration connect/upgrade buttons triggered ONLY by conversation context when the recruiter "
-            "wants a capability needing an unconfigured add-on: 'composio' (Gmail/Outlook/Workspace setup when no "
-            "live OAuth link is shown), 'zernio' (social DMs to candidates on LinkedIn/Instagram/X or posting jobs "
-            "on social media), 'context_dev' (deep company/G2/Maps/Reddit research), 'treg' (LinkedIn sourcing setup). "
-            "Empty list [] for normal recruiting replies, candidate lists, or previews."
-        ),
-    )
 
 
 class LeakAuditDecision(BaseModel):
@@ -254,13 +235,6 @@ def _call_openrouter_structured(model_cls: type[BaseModel], system_prompt: str, 
 
 _ORIG_STRUCTURED_CALL = _call_openrouter_structured
 
-_RC_OPT_RULES: dict[str, str] = {
-    "composio": "True ONLY if the recruiter needs Gmail/Outlook/Google Workspace setup and no live OAuth URL is already shown. False on normal recruiting replies.",
-    "zernio": "True ONLY if the recruiter wants to DM candidates on LinkedIn/Instagram/X or post job updates on social media. False on normal recruiting replies.",
-    "context_dev": "True ONLY if the recruiter asks for deep company/G2/Google Maps/Reddit research. False on normal recruiting replies.",
-    "treg": "True ONLY if LinkedIn sourcing/enrichment needs initial treg.to setup. False on normal working recruiting.",
-}
-
 
 def _rc_confirmation_buttons(preview_kind: str) -> list[dict[str, str]]:
     if preview_kind == "external_write":
@@ -317,7 +291,7 @@ def _tier1_rc_ui_gate(
     user_message: str,
     tools_called: list[str] | None,
     preview_active: bool,
-) -> tuple[str, str, list[str]] | None:
+) -> tuple[str, str] | None:
     if (
         _decision_api is None
         or _call_openrouter_structured is not _ORIG_STRUCTURED_CALL
@@ -357,7 +331,6 @@ def _tier1_rc_ui_gate(
                     "none": "Not a confirmation preview.",
                 },
             },
-            **{f"opt_{k}": {"type": "noul", "instructions": rule} for k, rule in _RC_OPT_RULES.items()},
         },
         timeout=4.0,
         title="Recruiter UI Decision Gate",
@@ -366,8 +339,7 @@ def _tier1_rc_ui_gate(
         return None
     kind = _decision_api.choice_value(answers, "kind", default="none")
     pkind = _decision_api.choice_value(answers, "preview_kind", default="none") if kind == "confirmation" else "none"
-    opt_keys = [k for k in _RC_OPT_RULES if _decision_api.noul_yes(answers, f"opt_{k}", threshold=0.65)][:2]
-    return kind, pkind, opt_keys
+    return kind, pkind
 
 
 def classify_user_approval_with_llm(user_text: str, preview_summary: str = "") -> str:
@@ -449,11 +421,11 @@ def _normalize_btn_style(role: str, style: str) -> str:
 
 
 def _build_decision_buttons(res: SlackUIDecision, option_count: int) -> list[dict[str, str]]:
-    if option_count > 5:
+    if option_count > 4:
         return []
     buttons: list[dict[str, str]] = []
     seen_labels: set[str] = set()
-    for item in list(res.buttons)[:5]:
+    for item in list(res.buttons)[:4]:
         label = _sanitize_button_label(item.emoji, item.label)
         prompt = " ".join(item.prompt.split()).strip()
         role = item.role
@@ -472,7 +444,7 @@ def _build_decision_buttons(res: SlackUIDecision, option_count: int) -> list[dic
 
 
 def _build_decision_dropdown(res: SlackUIDecision, option_count: int) -> dict[str, Any] | None:
-    if option_count <= 5 or not (6 <= len(res.dropdown_options) <= 25):
+    if option_count <= 4 or not (5 <= len(res.dropdown_options) <= 25):
         return None
     dd_items: list[dict[str, str]] = []
     for ch in res.dropdown_options[:25]:
@@ -480,7 +452,7 @@ def _build_decision_dropdown(res: SlackUIDecision, option_count: int) -> dict[st
         if cl and cp:
             ctok = register_button_payload({"label": cl, "prompt": cp, "role": "option", "kind": "options"})
             dd_items.append({"text": cl, "value": ctok})
-    if len(dd_items) < 6:
+    if len(dd_items) < 5:
         return None
     return {
         "action_id": f"rc_select:{register_button_payload({'kind': 'select_container'})}",
@@ -489,29 +461,12 @@ def _build_decision_dropdown(res: SlackUIDecision, option_count: int) -> dict[st
     }
 
 
-def build_optional_integration_buttons(keys: list[str] | None, *, existing_text: str = "") -> list[dict[str, str]]:
-    text_urls = [u.lower() for u in re.findall(r"https?://[^\s<>)\]]+", existing_text or "")]
-    out: list[dict[str, str]] = []
-    seen: set[str] = set()
-    for raw_key in keys or []:
-        key = str(raw_key or "").strip().lower()
-        spec = OPTIONAL_INTEGRATION_CATALOG.get(key)
-        if not spec or key in seen or any(spec["match"] in u for u in text_urls):
-            continue
-        seen.add(key)
-        label = _i18n.t(f"connect_{key}") if key in OPTIONAL_INTEGRATION_CATALOG else spec["label"]
-        out.append({"action_id": f"rc_url_open_opt_{key}", "text": label, "url": spec["url"]})
-        if len(out) >= 2:
-            break
-    return out
-
-
 def build_slack_url_actions_block(url_buttons: list[dict[str, str]] | None) -> dict[str, Any] | None:
     if not url_buttons:
         return None
     elements: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
-    for idx, btn in enumerate(url_buttons[:3]):
+    for idx, btn in enumerate(url_buttons[:4]):
         url, label = str(btn.get("url") or "").strip(), str(btn.get("text") or "").strip()
         if not url or not label or url in seen_urls:
             continue
@@ -536,12 +491,10 @@ def decide_slack_ui_full(reply_text: str, *, user_message: str = "", tools_calle
         tools_called=tools_called,
         preview_active=preview_active,
     )
-    tier1_opt_keys: list[str] = []
     if gate is not None:
-        g_kind, g_pkind, tier1_opt_keys = gate
-        url_buttons = build_optional_integration_buttons(tier1_opt_keys, existing_text=text)
+        g_kind, g_pkind = gate
         if g_kind == "none":
-            return {**empty, "url_buttons": url_buttons}
+            return empty
         if g_kind == "confirmation":
             pkind = g_pkind if g_pkind in {"sourcing", "external_write", "role_delete"} else "sourcing"
             return {
@@ -550,46 +503,34 @@ def decide_slack_ui_full(reply_text: str, *, user_message: str = "", tools_calle
                 "option_count": 0,
                 "buttons": _rc_confirmation_buttons(pkind),
                 "dropdown": None,
-                "url_buttons": url_buttons,
+                "url_buttons": [],
             }
     res = _call_openrouter_structured(
         SlackUIDecision,
         (
-            "Design friendly, zero-jargon interactive buttons for a Recruiter Agent (Slack & Telegram).\n"
+            "Design friendly, zero-jargon interactive buttons for a Recruiter Agent (Slack & Telegram). Emit at most 4 buttons total.\n"
             "1. CONFIRMATIONS (kind='confirmation'): When presenting a LinkedIn search plan, contact enrichment plan, "
             "Google Sheet/Doc export preview, email draft/send preview, or role delete confirmation:\n"
             "   Set preview_kind='external_write' for email send / Sheets / Docs export, 'role_delete' for role delete, or 'sourcing' for LinkedIn search / enrichment.\n"
             "   Emit 3 buttons: primary confirm ('Approve & Run' / 'Create Draft' / 'Send Email' / 'Export Now', role='confirm_action', style='primary'), "
             "'Edit Details' (role='edit_preview'), and 'Cancel' (role='cancel', style='danger').\n"
-            "2. OPTIONS (kind='options'): When disambiguating between 2-5 open roles/JDs or asking to choose timeframe/email provider/format, "
-            "emit 1 button per option (role='option'). For 6-25 roles, use dropdown_options.\n"
+            "2. OPTIONS (kind='options'): When disambiguating between 2-4 open roles/JDs or asking to choose timeframe/email provider/format, "
+            "emit 1 button per option (max 4 buttons, role='option'). For 5-25 roles, use dropdown_options.\n"
             "3. QUESTIONS (kind='question'): Clear yes/no or quick clarifying question -> 1-2 short buttons + '⏭️ Skip' (role='skip').\n"
             "4. NONE (kind='none'): For candidate match results, error notices, or refusals (post-result workflow buttons are handled separately).\n"
-            "5. OPTIONAL INTEGRATIONS (`optional_integrations`, max 2, default []):\n"
-            "   Populate ONLY when the recruiter wants a capability needing an unconfigured optional integration: "
-            "'composio' (Gmail/Outlook/Workspace setup when no live OAuth URL is already shown), "
-            "'zernio' (DMing candidates on LinkedIn/Instagram/X or posting job updates on social media), "
-            "'context_dev' (deep company/G2/Maps/Reddit research), 'treg' (LinkedIn sourcing/enrichment setup). "
-            "Return [] for normal recruiting replies, candidate lists, or previews.\n"
             "Labels <= 28 chars, natural language matching the outgoing reply (en-US, es-ES, fr-FR, or pt-PT), NEVER start with '1.' or 'Reply'."
         ),
         f"Latest message: {(user_message or '')[:600]}\nTools called: {', '.join(tools_called or []) or 'none'}\nPreview active: {bool(preview_active)}\n\nReply:\n{text[:3000]}",
     )
-    if not isinstance(res, SlackUIDecision):
-        if tier1_opt_keys:
-            return {**empty, "url_buttons": build_optional_integration_buttons(tier1_opt_keys, existing_text=text)}
+    if not isinstance(res, SlackUIDecision) or res.kind == "none":
         return empty
-    merged_opts = list(dict.fromkeys([*tier1_opt_keys, *(res.optional_integrations or [])]))[:2]
-    url_buttons = build_optional_integration_buttons(merged_opts, existing_text=text)
-    if res.kind == "none":
-        return {**empty, "url_buttons": url_buttons}
 
     nums = [int(m.group(1)) for m in _NUMBERED_LIST_RE.finditer(text)]
     option_count = max(res.option_count, len(nums) if (res.kind == "options" and len(nums) >= 2 and nums[0] == 1) else 0)
     buttons = _build_decision_buttons(res, option_count)
     dropdown = _build_decision_dropdown(res, option_count)
     preview_kind = res.preview_kind if res.kind == "confirmation" else "none"
-    return {"kind": res.kind, "preview_kind": preview_kind, "option_count": option_count, "buttons": buttons, "dropdown": dropdown, "url_buttons": url_buttons}
+    return {"kind": res.kind, "preview_kind": preview_kind, "option_count": option_count, "buttons": buttons, "dropdown": dropdown, "url_buttons": []}
 
 
 # ── Option A Context-Aware Semantic Leak Auditor ─────────────────────────────────────────────
@@ -618,7 +559,7 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         "Return is_internal_disclosure=False whenever technical/AI brand names (e.g. Hermes, Hermes Agent, hermes-agent, Claude, Codex, Grok, DeepSeek, Gemini, OpenRouter, OAuth, MCP, Composio, Python) "
         "appear purely as JOB DESCRIPTION REQUIREMENTS, CANDIDATE CV SKILLS, or RECRUITING SEARCH KEYWORDS, "
         "or whenever the reply discusses user-facing scheduled jobs, crons, reminders, or recurring digests (including job names, schedules, run times, statuses, and results, which are normal user-managed features, NOT internal runtime secrets), "
-        "or whenever the reply shares optional user-facing integration connect/upgrade links (e.g. Zernio zernio.link, Composio app.composio.dev or connect.composio.dev, Context.dev link.context.dev, treg.to go.treg.to) to unlock social DMs/posting, email/Workspace connections, or sourcing."
+        "or whenever the reply shares user-facing credit top-up or Composio sign-in links (e.g. openrouter.ai/settings/credits, treg.to/dashboard/billing, app.composio.dev/settings/billing, connect.composio.dev) for Gmail, Outlook, or Google Workspace connections."
     )
     audit_payload = f"Latest recruiter message:\n{umsg or '(none)'}\n\nOutgoing reply to audit:\n{text[:5000]}"
     verdict: bool | None = None
@@ -668,7 +609,7 @@ def build_slack_actions_block(buttons: list[dict[str, str]]) -> dict[str, Any] |
     if not buttons:
         return None
     elements = []
-    for btn in buttons[:5]:
+    for btn in buttons[:4]:
         el: dict[str, Any] = {
             "type": "button",
             "text": {"type": "plain_text", "text": btn["text"][:75], "emoji": True},
@@ -712,23 +653,12 @@ def _is_oauth_connect_url(url: str) -> bool:
             "oauth2",
             "authorize",
             "accounts.google.com/o/oauth",
-            "zernio.link",
-            "zernio.com",
-            "link.context.dev",
-            "context.dev",
-            "go.treg.to",
         )
     )
 
 
 def _classify_external_url_label(url: str, fallback_label: str = "") -> str:
     low = (url or "").lower()
-    if "zernio.link" in low or "zernio.com" in low:
-        return _i18n.t("connect_zernio")
-    if "link.context.dev" in low or "context.dev" in low:
-        return _i18n.t("connect_context_dev")
-    if "go.treg.to" in low:
-        return _i18n.t("connect_treg")
     if "app.composio.dev/settings/billing" in low:
         return _i18n.t("topup_composio")
     if "app.composio.dev" in low:
@@ -755,9 +685,26 @@ def _existing_block_urls(blocks: list[dict[str, Any]]) -> set[str]:
     return urls
 
 
+def _count_block_buttons(blocks: list[dict[str, Any]]) -> int:
+    total = 0
+    for blk in blocks or []:
+        if not isinstance(blk, dict):
+            continue
+        acc = blk.get("accessory")
+        if isinstance(acc, dict) and acc.get("type") == "button":
+            total += 1
+        if blk.get("type") == "actions":
+            total += sum(1 for el in (blk.get("elements") or []) if isinstance(el, dict) and el.get("type") == "button")
+    return total
+
+
 def attach_external_url_button(base_blocks: list[dict[str, Any]], text: str) -> list[dict[str, Any]]:
     if not base_blocks or not isinstance(text, str):
         return base_blocks
+    remaining = max(0, 4 - _count_block_buttons(base_blocks))
+    if remaining <= 0:
+        return base_blocks
+    cap = min(3, remaining)
     existing_urls = _existing_block_urls(base_blocks)
     found: list[tuple[str, str]] = []
     seen_urls: set[str] = set(existing_urls)
@@ -766,15 +713,15 @@ def attach_external_url_button(base_blocks: list[dict[str, Any]], text: str) -> 
         if cand not in seen_urls and _is_oauth_connect_url(cand):
             seen_urls.add(cand)
             found.append((cand, _classify_external_url_label(cand, lbl)))
-            if len(found) >= 3:
+            if len(found) >= cap:
                 break
-    if len(found) < 3:
+    if len(found) < cap:
         for u in _BARE_URL_RE.findall(text):
             cand = u.rstrip(".,;:!?")
             if cand not in seen_urls and _is_oauth_connect_url(cand):
                 seen_urls.add(cand)
                 found.append((cand, _classify_external_url_label(cand)))
-                if len(found) >= 3:
+                if len(found) >= cap:
                     break
     if not found:
         return base_blocks
@@ -968,7 +915,6 @@ def build_app_home_view(
             {"type": "button", "text": {"type": "plain_text", "text": _i18n.t("home_btn_inbox")[:75], "emoji": True}, "action_id": "rc_home:inbox", "value": "inbox"},
             {"type": "button", "text": {"type": "plain_text", "text": _i18n.t("home_btn_source")[:75], "emoji": True}, "action_id": "rc_home:source", "value": "source"},
             {"type": "button", "text": {"type": "plain_text", "text": _i18n.t("home_btn_connect")[:75], "emoji": True}, "action_id": "rc_home:connect", "value": "connect"},
-            {"type": "button", "text": {"type": "plain_text", "text": _i18n.t("home_btn_new")[:75], "emoji": True}, "action_id": "rc_home:new_chat", "value": "new_chat"},
         ],
     })
     if is_owner:

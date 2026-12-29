@@ -37,31 +37,31 @@ _i18n = _load_i18n()
 
 # Human-friendly, white-labeled phase messages for Slack's live status indicator.
 TOOL_PHASE_LABELS: dict[str, str] = {
-    "mcp__notion__notion_search": "Searching your Notion workspace…",
-    "mcp__notion__notion_fetch": "Reading Notion page details…",
-    "mcp__notion__notion_query_data_sources": "Querying Notion database…",
-    "mcp__notion__notion_create_pages": "Creating page in Notion…",
-    "mcp__notion__notion_update_page": "Updating page in Notion…",
-    "mcp__notion__notion_create_comment": "Adding comment in Notion…",
-    "mcp__notion__notion_get_comments": "Checking Notion comments…",
-    "mcp__notion__notion_get_users": "Looking up workspace members…",
-    "get_bug_routing": "Checking bug routing preferences…",
-    "web_search": "Researching market & product context…",
-    "vision_analyze": "Reviewing your screenshot…",
-    "delegate_task": "Drafting detailed PRD…",
-    "cronjob_manage": "Updating scheduled reminders…",
-    "cronjob": "Updating scheduled reminders…",
-    "schedule_cronjob": "Setting up reminder…",
-    "remove_cronjob": "Removing reminder…",
+    "mcp__notion__notion_search": "🔍 Searching your Notion workspace…",
+    "mcp__notion__notion_fetch": "📄 Reading Notion page details…",
+    "mcp__notion__notion_query_data_sources": "📊 Querying Notion database…",
+    "mcp__notion__notion_create_pages": "📝 Creating page in Notion…",
+    "mcp__notion__notion_update_page": "✏️ Updating page in Notion…",
+    "mcp__notion__notion_create_comment": "💬 Adding comment in Notion…",
+    "mcp__notion__notion_get_comments": "💬 Checking Notion comments…",
+    "mcp__notion__notion_get_users": "👥 Looking up workspace members…",
+    "get_bug_routing": "🐛 Checking bug routing preferences…",
+    "web_search": "🌐 Researching market & product context…",
+    "vision_analyze": "🖼️ Reviewing your screenshot…",
+    "delegate_task": "📝 Drafting detailed PRD…",
+    "cronjob_manage": "⏰ Updating scheduled reminders…",
+    "cronjob": "⏰ Updating scheduled reminders…",
+    "schedule_cronjob": "⏰ Setting up reminder…",
+    "remove_cronjob": "🗑️ Removing reminder…",
 }
 
 _ACTIVE_TASKS: dict[str, asyncio.Task[Any]] = {}
 _ACTIVE_FALLBACK_MSG: dict[str, tuple[Any, Any, str, str, str]] = {}  # key -> (adapter, client, chat_id, msg_ts, team_id)
 _DELEGATION_PENDING: set[str] = set()
 _DELEGATION_STEPS: tuple[str, ...] = (
-    "Drafting detailed PRD…",
-    "Structuring requirements & acceptance criteria…",
-    "Polishing the final PRD…",
+    "📝 Drafting detailed PRD…",
+    "📋 Structuring requirements & acceptance criteria…",
+    "✨ Polishing the final PRD…",
 )
 _CURRENT_PHASE: dict[str, str] = {}
 _PHASE_HISTORY: dict[str, list[dict[str, str]]] = {}
@@ -184,6 +184,11 @@ def _resolve_client(adapter: Any, client: Any, chat_id: str, team_id: str) -> An
     return None
 
 
+def _has_leading_emoji(text: str) -> bool:
+    s = (text or "").lstrip()
+    return bool(s) and ord(s[0]) > 127
+
+
 async def _post_or_update_fallback_msg(
     adapter: Any,
     key: str,
@@ -199,7 +204,7 @@ async def _post_or_update_fallback_msg(
         return
 
     existing = _ACTIVE_FALLBACK_MSG.get(key)
-    rendered = f"⏳ {text}"
+    rendered = text if _has_leading_emoji(text) else f"⏳ {text}"
     if existing:
         _ad, _old_cli, _cid, ts, _tid = existing
         with contextlib.suppress(Exception):

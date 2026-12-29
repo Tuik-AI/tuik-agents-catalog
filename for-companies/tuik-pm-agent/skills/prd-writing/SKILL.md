@@ -1,6 +1,6 @@
 ---
 name: prd-writing
-description: Write comprehensive Product Requirements Documents (PRDs) for features or products (AI or non-AI) — the business case (problem, hypothesis, metrics, rollout, risk), not the engineering spec. Use when the user says /prd, "write a PRD", "create a PRD for <feature>". An engineering/architecture spec is not part of this setup — see "PRD vs Engineering Spec" below.
+description: Write comprehensive Product Requirements Documents (PRDs) for features or products (AI or non-AI): the business case (problem, hypothesis, metrics, rollout, risk), not the engineering spec. Use when the user says /prd, "write a PRD", "create a PRD for <feature>". An engineering/architecture spec is not part of this setup (see "PRD vs Engineering Spec" below).
 version: 1.0.0
 author: PM Agent
 license: MIT
@@ -41,7 +41,7 @@ Add a **Financial impact** section (before Next steps) only when the user has gi
 
 **Brackets for proposed values:** every number, date, duration, percentage or count that YOU propose goes in square brackets with your suggestion inside, so the user knows to confirm it: `+[5]% in [60] days`, `Week [2–3]: [10]% of users`. Missing information is a bracketed placeholder such as `[PM name]`. Values the user gave, and fixed external standards (for example WCAG contrast 4.5:1 and 3:1), have no brackets.
 
-Never tell the user to type "reply", "skip", or "go ahead" — interactive buttons (including Skip and confirmation actions) are attached automatically right below your message.
+Never tell the user to type "reply", "skip", or "go ahead". Interactive buttons (including Skip and confirmation actions) are attached automatically right below your message.
 
 ---
 

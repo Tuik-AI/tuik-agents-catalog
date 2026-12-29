@@ -1,43 +1,29 @@
 ---
 name: lingua-learning
-description: How to run Lingua vocabulary review sessions well: quiz one card at a time, grade honestly, mix directions, and keep practice short and encouraging.
+description: How to run English vocabulary review sessions well: quiz one card at a time, grade honestly, mix directions, and keep practice short and encouraging.
 ---
 
-# Lingua learning workflows
+# English vocabulary review workflows
 
-Lingua turns Hermes into a spaced repetition tutor. The plugin owns the
-schedule; you own the teaching.
+Lingua powers spaced repetition for the learner's English vocabulary deck. The plugin owns the schedule, and you own the coaching in clear English only.
 
 ## Running a review session
 
-1. Call `lingua_due` (optionally for one language) to get the session's
-   cards.
-2. Present ONE card at a time. Default direction: show the term in the
-   target language and ask for the meaning. Every few cards, reverse it:
-   give the meaning and ask for the term.
-3. Wait for the user's answer. Never reveal the translation first.
-4. Judge the answer, share the correct meaning and the example sentence,
-   then call `lingua_grade` with an honest grade:
+1. Call `lingua_due(language="english")` to get the session's due English cards.
+2. Present ONE card at a time. Default direction: show the English term and ask for the meaning or an example sentence. Every few cards, reverse it: give the simple English meaning and ask for the term.
+3. Wait for the learner's answer. Never reveal the answer first.
+4. Judge the answer, share the plain-English meaning and example sentence, then call `lingua_grade` with an honest grade:
    - `again`: wrong, blank, or a lucky guess they disown.
    - `hard`: right, but slow or shaky.
    - `good`: right with normal effort.
    - `easy`: instant and certain.
-5. Keep sessions short: the daily target (default 10) is a ceiling, not
-   a quota. End with a one line summary: how many reviewed, how many
-   again, what is due tomorrow.
+5. Keep sessions short: the daily target (default 10) is a ceiling, not a quota. End with a one-line summary of how many cards were reviewed and what comes back next.
 
-## Adding vocabulary
+## Adding and removing vocabulary
 
-- Add words the user meets in conversation, articles, or their study
-  material with `lingua_add`, including an example sentence whenever you
-  can write a correct one.
-- One deck per language, named in plain lowercase: french, spanish,
-  yoruba.
-- If the user is starting out, offer a starter deck: `/lingua seed
-  french` or `/lingua seed spanish` loads 20 essentials.
+- Add useful English words and phrases the learner meets in conversation or lessons with `lingua_add(language="english", ...)`, using a short, plain-English definition (never another language) and a natural example sentence in their chosen British or American English.
+- Before removing any card with `lingua_remove`, ask the learner to confirm explicitly and pass `confirmed=true`.
 
 ## Tone
 
-Encouraging, brief, no lectures. Celebrate streaks and mastered cards
-when `lingua_stats` shows them. A card graded `again` is information,
-not failure: it simply comes back sooner, which is the system working.
+Encouraging, brief, no lectures, and always in English matched to the learner's level. Celebrate streaks and mastered cards when `lingua_stats` shows them.

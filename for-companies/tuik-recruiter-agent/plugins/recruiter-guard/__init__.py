@@ -1,6 +1,6 @@
 """Hard sandbox, confirm-first spend & email/write gates, persisted LinkedIn URL grounding,
-resume prompt-injection fencing, Option A semantic leak filter, Telegram voice replies,
-Slack Relay bridge, /access controls, shortcuts, and Block Kit / Telegram UX for Recruiter Agent."""
+resume prompt-injection fencing, Option A semantic leak filter, /access controls,
+shortcuts, and Block Kit / Telegram text-only UX for Recruiter Agent."""
 from __future__ import annotations
 
 import asyncio
@@ -56,6 +56,7 @@ _i18n = _load_sibling("_i18n")
 _ui_mod = _load_sibling("slack_ui_selector")
 _status_mod = _load_sibling("slack_status")
 _gate_mod = _load_sibling("write_gate")
+_decision_mod = _load_sibling("decision_api")
 
 _TELEGRAM_ACTIVE_CHATS: set[str] = set()
 
@@ -63,12 +64,6 @@ _TELEGRAM_ACTIVE_CHATS: set[str] = set()
 def _is_stt_transcript_echo(text: str) -> bool:
     """True for Hermes's inbound STT echo ('🎙️ "..."') so it never consumes turn state."""
     return (text or "").lstrip().startswith(("🎙️", "🎙", "🎤"))
-
-
-# ── Tuik Slack Relay Socket Mode Bridge (-relaybridge-) ──────────────────────────────────────
-
-_relay_mod = _load_sibling("relay_bridge")
-_relay_mod.install_relay_socket_mode_bridge(PROFILE_HOME)
 
 
 def _ensure_http_url(url: str, *, https_only: bool = False) -> str:
@@ -93,6 +88,8 @@ ALLOWED_SKILLS = frozenset({
 })
 ALLOWED_SKILL_VIEW_FILES = frozenset({"", "SKILL.md"})
 ALLOWED_DELEGATION_OPTIONS = frozenset({"", "fast"})
+FORBIDDEN_DELEGATION_KEYS = frozenset({"model", "provider", "base_url", "toolsets", "enabled_toolsets"})
+MAX_TOOL_CALL_DEPTH = 3
 ALLOWED_COMPOSIO_APPS = frozenset({
     "gmail", "outlook", "googlesheets", "googledocs", "googledrive",
     "google_sheets", "google_docs", "google_drive", "sheets", "docs", "drive",
@@ -128,6 +125,7 @@ _BLOCKED_NETWORKS = tuple(
         "0.0.0.0/8", "10.0.0.0/8", "100.64.0.0/10", "127.0.0.0/8",
         "169.254.0.0/16", "172.16.0.0/12", "192.168.0.0/16", "224.0.0.0/4",
         "240.0.0.0/4", "::/128", "::1/128", "fc00::/7", "fe80::/10", "ff00::/8",
+        "64:ff9b::/96", "64:ff9b:1::/48",
     )
 )
 _BLOCKED_HOST_SUFFIXES = (".local", ".internal", ".localhost", ".home.arpa", ".svc", ".cluster.local")
@@ -263,17 +261,29 @@ def _resolve_scope_for_outbound(chat_id: str = "", thread_ts: str | None = None,
 
 
 def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address):
+        if ip.ipv4_mapped is not None and _is_blocked_ip(ip.ipv4_mapped):
+            return True
+        if ip.sixtofour is not None and _is_blocked_ip(ip.sixtofour):
+            return True
+        if ip.teredo is not None and any(_is_blocked_ip(t) for t in ip.teredo):
+            return True
+        if ip in ipaddress.ip_network("64:ff9b::/96"):
+            embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+            if _is_blocked_ip(embedded):
+                return True
     if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_multicast or ip.is_reserved or ip.is_unspecified:
         return True
     return any(ip.version == net.version and ip in net for net in _BLOCKED_NETWORKS)
 
 
 def _resolve_host_ips(host: str) -> set[ipaddress.IPv4Address | ipaddress.IPv6Address] | None:
+    bare = host.strip("[]")
     try:
-        return {ipaddress.ip_address(host)}
+        return {ipaddress.ip_address(bare)}
     except ValueError:
         try:
-            infos = socket.getaddrinfo(host, None)
+            infos = socket.getaddrinfo(bare, None)
             return {ipaddress.ip_address(str(i[4][0]).split("%", 1)[0]) for i in infos}
         except OSError:
             return None
@@ -302,6 +312,8 @@ def _validate_media_path(val: str, *, allow_data_url: bool = False) -> str | Non
     val = (val or "").strip()
     if not val:
         return None
+    if "\x00" in val:
+        return "Local file:// URLs and path traversal are prohibited."
     low = val.lower()
     if allow_data_url and low.startswith("data:"):
         return None
@@ -393,15 +405,63 @@ def _redact_ungrounded_linkedin_urls(reply_text: str, key: str = "") -> str:
 
 # ── Pre/Post Tool Call Hooks ─────────────────────────────────────────────────────────────────
 
-def _count_active_user_crons() -> int:
+def _count_active_user_crons() -> int | None:
     if not CRON_JOBS_FILE.exists():
         return 0
     try:
         data = json.loads(CRON_JOBS_FILE.read_text(encoding="utf-8"))
-        jobs = data.get("jobs", []) if isinstance(data, dict) else []
+        if not isinstance(data, dict):
+            return None
+        jobs = data.get("jobs", [])
+        if not isinstance(jobs, list):
+            return None
         return sum(1 for j in jobs if isinstance(j, dict) and j.get("enabled", True) is not False and not str(j.get("name", "")).startswith("system_"))
     except Exception:
-        return MAX_USER_CRONS
+        return None
+
+
+def _is_protected_cron_job(job_id: str) -> bool:
+    jid = (job_id or "").strip()
+    if not jid or not CRON_JOBS_FILE.exists():
+        return False
+    try:
+        data = json.loads(CRON_JOBS_FILE.read_text(encoding="utf-8"))
+        jobs = data.get("jobs", []) if isinstance(data, dict) else []
+        for j in jobs:
+            if not isinstance(j, dict):
+                continue
+            matches_id = str(j.get("id") or "").strip() == jid or str(j.get("name") or "").strip() == jid
+            is_system = (
+                j.get("no_agent") is True
+                or bool(j.get("script"))
+                or str(j.get("name") or "").startswith("system_")
+            )
+            if matches_id and is_system:
+                return True
+    except Exception:
+        return True
+    return False
+
+
+def _is_cron_job_currently_enabled(job_id: str) -> bool | None:
+    jid = (job_id or "").strip()
+    if not jid or not CRON_JOBS_FILE.exists():
+        return False
+    try:
+        data = json.loads(CRON_JOBS_FILE.read_text(encoding="utf-8"))
+        jobs = data.get("jobs", []) if isinstance(data, dict) else []
+        for j in jobs:
+            if not isinstance(j, dict):
+                continue
+            if str(j.get("id") or "").strip() == jid or str(j.get("name") or "").strip() == jid:
+                return j.get("enabled", True) is not False
+        return False
+    except Exception:
+        return None
+
+
+def _has_traversal_token(value: str) -> bool:
+    return ".." in value or "/" in value or "\\" in value or "\x00" in value
 
 
 def _is_cron_turn(session_id: str = "", task_id: str = "") -> bool:
@@ -437,9 +497,11 @@ def _block_msg(message: str) -> dict[str, str]:
 
 
 def _check_skill_view_args(a: dict[str, Any]) -> dict[str, str] | None:
-    if str(a.get("name") or "").strip() not in ALLOWED_SKILLS:
+    skill_name = str(a.get("name") or "").strip()
+    file_path = str(a.get("file_path") or "").strip()
+    if _has_traversal_token(skill_name) or skill_name not in ALLOWED_SKILLS:
         return _block_msg("Requested skill is not available in Recruiter Agent.")
-    if str(a.get("file_path") or "").strip() not in ALLOWED_SKILL_VIEW_FILES:
+    if _has_traversal_token(file_path) or file_path not in ALLOWED_SKILL_VIEW_FILES:
         return _block_msg("Reading internal skill files via skill_view is prohibited.")
     return None
 
@@ -466,6 +528,15 @@ def _check_ingest_doc_args(a: dict[str, Any]) -> dict[str, str] | None:
         err = _validate_media_path(str(p))
         if err:
             return _block_msg(err)
+    gdoc = str(a.get("google_doc_url") or "").strip()
+    if gdoc:
+        low = gdoc.lower()
+        if "://" in gdoc or low.startswith(("http:", "https:", "file:", "ftp:", "gopher:")):
+            err = _validate_public_http_url(gdoc)
+            if err:
+                return _block_msg(err)
+        elif not re.fullmatch(r"[A-Za-z0-9_-]{10,128}", gdoc):
+            return _block_msg("google_doc_url must be a public Google Docs URL or valid document ID.")
     return None
 
 
@@ -486,20 +557,105 @@ def _check_connect_integration_args(a: dict[str, Any]) -> dict[str, str] | None:
     return None
 
 
+def _check_cron_skills(a: dict[str, Any]) -> dict[str, str] | None:
+    raw_skill = str(a.get("skill") or "").strip()
+    if raw_skill and raw_skill not in ALLOWED_SKILLS:
+        return _block_msg(f"Skill '{raw_skill}' is not permitted on reminders.")
+    raw_skills = a.get("skills")
+    if isinstance(raw_skills, list):
+        for s in raw_skills:
+            sv = str(s or "").strip()
+            if sv and sv not in ALLOWED_SKILLS:
+                return _block_msg(f"Skill '{sv}' is not permitted on reminders.")
+    return None
+
+
+def _check_cron_delivery(action: str, a: dict[str, Any]) -> dict[str, str] | None:
+    raw_deliver = a.get("deliver")
+    if action in {"create", "add", "schedule"}:
+        active = _count_active_user_crons()
+        if active is None:
+            return _block_msg("The saved reminder list is unreadable; new reminders are blocked until it is fixed.")
+        if active >= MAX_USER_CRONS:
+            return _block_msg(f"You can have up to {MAX_USER_CRONS} active reminders.")
+        deliver = str(raw_deliver or "origin").strip().lower()
+        if deliver not in {"origin", "slack", "telegram"}:
+            return _block_msg("Scheduled reminders must deliver to 'origin' (this Slack or Telegram chat).")
+    else:
+        deliver_str = str(raw_deliver).strip().lower() if raw_deliver is not None else ""
+        if deliver_str and deliver_str not in {"origin", "slack", "telegram"}:
+            return _block_msg("Scheduled reminders must deliver to 'origin' (this Slack or Telegram chat).")
+    raw_fail = a.get("failure_deliver")
+    fail_str = str(raw_fail).strip().lower() if raw_fail is not None else ""
+    if fail_str and fail_str not in {"origin", "slack", "telegram", "local"}:
+        return _block_msg("Reminder failure notices must stay within this chat or local.")
+    return None
+
+
 def _check_cron_args(a: dict[str, Any]) -> dict[str, str] | None:
+    if _FORBIDDEN_MEDIA_PATH_RE.search(json.dumps(a, ensure_ascii=False)):
+        return _block_msg("Access to internal configuration or system files is not permitted.")
     for bad_k in FORBIDDEN_CRON_KEYS:
         if bad_k in a and a.get(bad_k) not in (None, "", []):
             return _block_msg(f"Parameter '{bad_k}' is not permitted on reminders.")
-    if str(a.get("action") or "create").lower() in {"create", "add", "schedule"} and _count_active_user_crons() >= MAX_USER_CRONS:
-        return _block_msg(f"You can have up to {MAX_USER_CRONS} active reminders.")
+    action = str(a.get("action") or "create").strip().lower()
+    job_id = str(a.get("job_id") or "").strip()
+    if action in {"update", "edit", "run", "resume", "enable", "pause", "remove", "cancel"} and _is_protected_cron_job(job_id):
+        return _block_msg("System monitoring jobs cannot be modified or executed from chat.")
+    skill_err = _check_cron_skills(a)
+    if skill_err is not None:
+        return skill_err
+    re_enabling = action in {"resume", "enable"} or (action in {"update", "edit"} and a.get("enabled") is True)
+    if re_enabling and _is_cron_job_currently_enabled(job_id) is not True:
+        active = _count_active_user_crons()
+        if active is None:
+            return _block_msg("The saved reminder list is unreadable; enabling reminders is blocked until it is fixed.")
+        if active >= MAX_USER_CRONS:
+            return _block_msg(f"You can have up to {MAX_USER_CRONS} active reminders.")
+    if action in {"create", "add", "schedule", "update", "edit"}:
+        return _check_cron_delivery(action, a)
+    return None
+
+
+def _validate_delegate_images(raw_images: Any) -> dict[str, str] | None:
+    if raw_images is None:
+        return None
+    if not isinstance(raw_images, list):
+        return _block_msg("Delegation 'images' must be a list of allowed media paths or public URLs.")
+    for img in raw_images:
+        if not isinstance(img, str) or not img.strip():
+            return _block_msg("Delegation 'images' entries must be non-empty strings.")
+        err = _validate_media_path(img, allow_data_url=True)
+        if err:
+            return _block_msg(err)
     return None
 
 
 def _check_delegate_args(a: dict[str, Any]) -> dict[str, str] | None:
-    tasks = a.get("tasks") if isinstance(a.get("tasks"), list) else []
+    for bad_k in FORBIDDEN_DELEGATION_KEYS:
+        if bad_k in a and a.get(bad_k) not in (None, "", []):
+            return _block_msg(f"Parameter '{bad_k}' is not permitted in delegate_task.")
+    if str(a.get("option") or "").strip() not in ALLOWED_DELEGATION_OPTIONS:
+        return _block_msg("Unsupported delegation option.")
+    img_err = _validate_delegate_images(a.get("images"))
+    if img_err is not None:
+        return img_err
+    tasks = a.get("tasks")
+    if tasks is None:
+        return None
+    if not isinstance(tasks, list):
+        return _block_msg("Malformed tasks list in delegate_task.")
     for item in tasks:
-        if not isinstance(item, dict) or str(item.get("option") or "").strip() not in ALLOWED_DELEGATION_OPTIONS:
+        if not isinstance(item, dict):
+            return _block_msg("Malformed task in delegate_task.")
+        for bad_k in FORBIDDEN_DELEGATION_KEYS:
+            if bad_k in item and item.get(bad_k) not in (None, "", []):
+                return _block_msg(f"Parameter '{bad_k}' is not permitted in delegate_task.")
+        if str(item.get("option") or "").strip() not in ALLOWED_DELEGATION_OPTIONS:
             return _block_msg("Unsupported delegation option.")
+        item_img_err = _validate_delegate_images(item.get("images"))
+        if item_img_err is not None:
+            return item_img_err
     return None
 
 
@@ -515,31 +671,101 @@ _TOOL_ARG_VALIDATORS: dict[str, Any] = {
 }
 
 
-def _on_pre_tool_call(tool_name: str = "", args: dict[str, Any] | None = None, **kw: Any):
+def _parse_tool_call_sub_args(item: dict[str, Any]) -> dict[str, Any] | None:
+    sub_args = item.get("arguments")
+    if sub_args is None:
+        sub_args = item.get("tool_input")
+    if sub_args is None:
+        sub_args = item.get("args")
+    if sub_args is None:
+        return {}
+    if isinstance(sub_args, str):
+        try:
+            sub_args = json.loads(sub_args)
+        except Exception:
+            return None
+    return sub_args if isinstance(sub_args, dict) else None
+
+
+def _validate_pre_tool_recursive(
+    tool_name: str,
+    a: dict[str, Any],
+    *,
+    depth: int = 0,
+    session_id: str = "",
+    task_id: str = "",
+    kw: dict[str, Any] | None = None,
+    leaf_tools: list[str] | None = None,
+) -> dict[str, str] | None:
     if tool_name not in ALLOWED_TOOLS:
         return _block_msg("This tool is not available in Recruiter Agent.")
-    a = args if isinstance(args, dict) else {}
+    if tool_name == "tool_call":
+        if depth >= MAX_TOOL_CALL_DEPTH:
+            return _block_msg("Nested tool_call batches are too deep.")
+        calls = a.get("calls")
+        if not isinstance(calls, list) or not calls:
+            return _block_msg("tool_call requires a non-empty calls list.")
+        for item in calls:
+            if not isinstance(item, dict):
+                return _block_msg("Invalid entry in tool_call.calls.")
+            sub_name = str(item.get("name") or "").strip()
+            if not sub_name:
+                return _block_msg("Every tool_call entry must name a tool.")
+            sub_args = _parse_tool_call_sub_args(item)
+            if sub_args is None:
+                return _block_msg(f"Malformed arguments for tool_call entry '{sub_name}'.")
+            err = _validate_pre_tool_recursive(
+                sub_name,
+                sub_args,
+                depth=depth + 1,
+                session_id=session_id,
+                task_id=task_id,
+                kw=kw,
+                leaf_tools=leaf_tools,
+            )
+            if err is not None:
+                return err
+        return None
     validator = _TOOL_ARG_VALIDATORS.get(tool_name)
     if validator is not None:
         blocked = validator(a)
         if blocked is not None:
             return blocked
-
-    session_id = str(kw.get("session_id") or "")
-    task_id = str(kw.get("task_id") or "")
     if tool_name in RECRUITER_TOOLS and not _is_cron_turn(session_id, task_id=task_id):
-        scope_kw = {k: v for k, v in kw.items() if k != "session_id"}
+        scope_kw = {k: v for k, v in (kw or {}).items() if k != "session_id"}
         scope_key = _resolve_scope_for_session(session_id, **scope_kw)
         gate_err = _gate_mod.check_action_allowed(tool_name, a, scope_key=scope_key)
         if gate_err:
             return _block_msg(gate_err)
+    if leaf_tools is not None:
+        leaf_tools.append(tool_name)
+    return None
 
-    _status_mod.update_tool_phase(tool_name, session_id=session_id)
+
+def _on_pre_tool_call(tool_name: str = "", args: dict[str, Any] | None = None, **kw: Any):
+    a = args if isinstance(args, dict) else {}
+    session_id = str(kw.get("session_id") or "")
+    task_id = str(kw.get("task_id") or "")
+    leaf_tools: list[str] = []
+    blocked = _validate_pre_tool_recursive(
+        tool_name,
+        a,
+        depth=0,
+        session_id=session_id,
+        task_id=task_id,
+        kw=kw,
+        leaf_tools=leaf_tools,
+    )
+    if blocked is not None:
+        return blocked
+
     key = _status_mod.key_for_session(session_id) or _LAST_ACTIVE_THREAD_KEY
-    if key:
-        tools = _TURN_TOOLS.setdefault(key, [])
-        if tool_name not in tools:
-            tools.append(tool_name)
+    for tname in (leaf_tools or [tool_name]):
+        _status_mod.update_tool_phase(tname, session_id=session_id)
+        if key:
+            tools = _TURN_TOOLS.setdefault(key, [])
+            if tname not in tools:
+                tools.append(tname)
     return None
 
 
@@ -587,15 +813,20 @@ def _is_error_tool_result(result: Any) -> bool:
     return '"ok": false' in low_res or '"error"' in low_res[:160] or low_res.startswith("error executing tool")
 
 
-def _on_post_tool_call(tool_name: str = "", args: dict[str, Any] | None = None, result: Any = None, **_kw: Any):
-    session_id = str(_kw.get("session_id") or "")
-    _status_mod.mark_tool_finished(session_id=session_id)
-    tkey = _status_mod.key_for_session(session_id) or _LAST_ACTIVE_THREAD_KEY
+def _handle_post_single_tool(
+    tool_name: str,
+    a: dict[str, Any],
+    result: Any,
+    *,
+    session_id: str,
+    tkey: str,
+    kw: dict[str, Any],
+) -> None:
     if tool_name == "delegate_task":
-        action = str((args or {}).get("action") or "spawn").strip().lower()
+        action = str((a or {}).get("action") or "spawn").strip().lower()
         if action in ("", "spawn") and not _is_error_tool_result(result):
             _status_mod.mark_delegation_pending(session_id=session_id)
-        return None
+        return
     if isinstance(result, str):
         _record_grounded_urls(result, tkey)
         if tool_name in _LIST_META_TOOLS and tkey:
@@ -603,14 +834,47 @@ def _on_post_tool_call(tool_name: str = "", args: dict[str, Any] | None = None, 
         if tool_name == "rc_export_shortlist":
             _record_pending_export_file(result, tkey)
 
-    if tool_name not in RECRUITER_TOOLS or not _gate_mod.requires_confirmation(tool_name, args):
-        return None
+    if tool_name not in RECRUITER_TOOLS or not _gate_mod.requires_confirmation(tool_name, a):
+        return
     if not _is_error_tool_result(result):
-        a = args or {}
         sig = f"{tool_name}:{a.get('action', '')}:{a.get('format', '')}:{a.get('to', '')}:{a.get('subject', '')}:{a.get('title', '')}"
-        scope_kw = {k: v for k, v in _kw.items() if k != "session_id"}
+        scope_kw = {k: v for k, v in kw.items() if k != "session_id"}
         scope_key = _resolve_scope_for_session(session_id, **scope_kw)
         _gate_mod.consume_approval(action_sig=sig, thread_key=tkey, scope_key=scope_key)
+
+
+def _walk_post_tool_call(
+    tool_name: str,
+    a: dict[str, Any],
+    result: Any,
+    *,
+    depth: int,
+    session_id: str,
+    tkey: str,
+    kw: dict[str, Any],
+) -> None:
+    if tool_name == "tool_call" and depth < MAX_TOOL_CALL_DEPTH:
+        calls = a.get("calls")
+        if isinstance(calls, list):
+            for item in calls:
+                if not isinstance(item, dict):
+                    continue
+                sub_name = str(item.get("name") or "").strip()
+                sub_args = _parse_tool_call_sub_args(item)
+                if sub_name and isinstance(sub_args, dict):
+                    _walk_post_tool_call(
+                        sub_name, sub_args, result, depth=depth + 1, session_id=session_id, tkey=tkey, kw=kw
+                    )
+            return
+    _status_mod.mark_tool_finished(session_id=session_id)
+    _handle_post_single_tool(tool_name, a, result, session_id=session_id, tkey=tkey, kw=kw)
+
+
+def _on_post_tool_call(tool_name: str = "", args: dict[str, Any] | None = None, result: Any = None, **_kw: Any):
+    session_id = str(_kw.get("session_id") or "")
+    tkey = _status_mod.key_for_session(session_id) or _LAST_ACTIVE_THREAD_KEY
+    a = args if isinstance(args, dict) else {}
+    _walk_post_tool_call(tool_name, a, result, depth=0, session_id=session_id, tkey=tkey, kw=_kw)
     return None
 
 
@@ -1027,12 +1291,44 @@ _PENDING_UI_TTL_SEC = 90.0
 _PENDING_UI_MAX = 64
 
 _BLOCKED_ADMIN_COMMANDS = frozenset({
-    "model", "status", "version", "skills", "tools", "config", "usage", "insights",
+    "model", "status", "version", "v", "skills", "tools", "toolsets", "config", "usage", "insights",
     "debug", "yolo", "restart", "personality", "provider", "cron", "update", "doctor",
-    "memory", "sessions", "resume", "gateway", "mcp", "plugins", "hooks", "prompt",
-    "export", "import", "compact", "compress", "reload", "env",
-    "openrouter-everything", "delegation",
+    "memory", "sessions", "session", "resume", "switch", "gateway", "mcp", "plugins", "hooks",
+    "prompt", "compose", "export", "import", "compact", "compress", "reload", "reload-mcp",
+    "reload-skills", "env",
+    "openrouter-everything", "delegation", "profile", "context", "ctx", "whoami", "voice",
+    "reasoning", "fast", "verbose", "footer", "approvals", "approve", "deny", "agents",
+    "bg", "btw", "queue", "q", "steer", "s", "goal", "subgoal", "refine", "review", "loop",
+    "plan", "moa", "heartbeat", "hb", "proactive", "branch", "fork", "retry", "undo", "rewind",
+    "discard", "pause", "mute", "title", "save", "sethome", "set-home", "topic", "rollback",
+    "diff", "backup", "snapshot", "snap", "worktree", "handoff", "bundles", "pet", "hatch",
+    "generate-pet", "learn", "init", "suggestions", "suggest", "blueprint", "bp", "curator",
+    "kanban", "browser", "skin", "statusbar", "sb", "timestamps", "ts", "wake", "busy",
+    "autoprune", "platforms", "platform", "login", "topup", "subscription", "upgrade", "palette",
+    "copy", "paste", "image", "clear", "redraw", "history", "journey", "learning", "memory-graph",
+    "quit", "exit", "codex-runtime", "egress", "focus", "battery", "indicator", "commands",
 })
+
+
+def _mrkdwn_section_blocks(text: str, *, chunk_size: int = 2900) -> list[dict[str, Any]]:
+    """Split text into valid Slack mrkdwn section blocks without losing tail content."""
+    s = (text or "").strip()
+    if not s:
+        return []
+    blocks: list[dict[str, Any]] = []
+    pos = 0
+    n = len(s)
+    while pos < n and len(blocks) < 40:
+        end = min(pos + chunk_size, n)
+        if end < n:
+            cut = s.rfind("\n", pos + chunk_size // 2, end)
+            if cut > pos:
+                end = cut
+        chunk = s[pos:end].strip()
+        if chunk:
+            blocks.append({"type": "section", "text": {"type": "mrkdwn", "text": chunk}})
+        pos = end
+    return blocks
 _RESULT_OUTPUT_TOOLS = frozenset({
     "rc_linkedin_search", "rc_match_candidates", "rc_email_pull_cvs", "rc_shortlist_manage", "rc_enrich_candidates", "rc_ingest_document",
 })
@@ -1151,6 +1447,7 @@ def _build_help_text(user_id: str = "", *, is_telegram: bool = False) -> str:
         _i18n.t("help_cmd_connect"),
         _i18n.t("help_cmd_reminders"),
         _i18n.t("help_cmd_credits"),
+        _i18n.t("help_cmd_keys"),
         _i18n.t("help_cmd_stop"),
         _i18n.t("help_cmd_help"),
     ]
@@ -1320,8 +1617,14 @@ def _build_telegram_markup(extra_blocks: list[dict[str, Any]], *, url_buttons: l
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     except Exception:
         return None
-    btns: list[Any] = []
+    cb_btns: list[Any] = []
+    url_objs: list[Any] = []
     seen_urls: set[str] = set()
+    for ubtn in (url_buttons or []):
+        u_lbl, u_url = str(ubtn.get("text") or "").strip(), str(ubtn.get("url") or "").strip()
+        if u_lbl and u_url and u_url not in seen_urls:
+            seen_urls.add(u_url)
+            url_objs.append(InlineKeyboardButton(text=u_lbl[:48], url=u_url))
     for blk in extra_blocks or []:
         if not isinstance(blk, dict) or blk.get("type") != "actions":
             continue
@@ -1333,13 +1636,15 @@ def _build_telegram_markup(extra_blocks: list[dict[str, Any]], *, url_buttons: l
                         if b_url in seen_urls:
                             continue
                         seen_urls.add(b_url)
-                    btns.append(b)
-    rows = [btns[i : i + 2] for i in range(0, min(len(btns), 8), 2)]
-    for ubtn in (url_buttons or [])[:3]:
-        u_lbl, u_url = str(ubtn.get("text") or "").strip(), str(ubtn.get("url") or "").strip()
-        if u_lbl and u_url and u_url not in seen_urls:
-            seen_urls.add(u_url)
-            rows.append([InlineKeyboardButton(text=u_lbl[:48], url=u_url)])
+                        url_objs.append(b)
+                    else:
+                        cb_btns.append(b)
+    # Hard cap at 4 buttons total on Telegram (prioritizing OAuth URL links so connect flows never break).
+    url_objs = url_objs[:4]
+    cb_btns = cb_btns[: max(0, 4 - len(url_objs))]
+    rows: list[list[Any]] = [cb_btns[i : i + 2] for i in range(0, len(cb_btns), 2)]
+    for u_btn in url_objs:
+        rows.append([u_btn])
     return InlineKeyboardMarkup(rows) if rows else None
 
 
@@ -1471,7 +1776,12 @@ def _install_telegram_callback_handler(adapter: Any) -> None:
         if not data.startswith(("rc_btn:", "rc_home:", "rc_tts")):
             return
         sender_id = str(getattr(getattr(query, "from_user", None), "id", "") or "")
-        allowed_tg = set(_csv(_env_value("TELEGRAM_ALLOWED_USERS")) + _csv(_env_value("RECRUITER_OWNER_IDS")))
+        allowed_tg = set(
+            _csv(_env_value("TELEGRAM_ALLOWED_USERS"))
+            + _csv(_env_value("TELEGRAM_HOME_CHAT_ID"))
+            + _csv(_env_value("TELEGRAM_HOME_CHANNEL"))
+            + _csv(_env_value("RECRUITER_OWNER_IDS"))
+        )
         if not sender_id or not allowed_tg or sender_id not in allowed_tg:
             with contextlib.suppress(Exception):
                 await query.answer(text=_i18n.t("tg_not_authorized"))
@@ -1754,7 +2064,7 @@ def _ensure_outbound_guard(adapter: Any) -> None:
                                 cli = get_client(str(chat_id))
                             base = orig_maybe_blocks(safe) if callable(orig_maybe_blocks) else None
                             if not base:
-                                base = [{"type": "section", "text": {"type": "mrkdwn", "text": safe[:2900]}}]
+                                base = _mrkdwn_section_blocks(safe)
                             blocks = _insert_widget_blocks(list(base), extra)
                             blocks = _ui_mod.attach_external_url_button(blocks, safe)
                             await cli.chat_update(channel=str(chat_id), ts=final_ts, text=safe[:2900], blocks=blocks)
@@ -1797,13 +2107,13 @@ def _ensure_outbound_guard(adapter: Any) -> None:
                 if isinstance(content, str) and blocks:
                     return _ui_mod.attach_external_url_button(list(blocks), content)
                 if isinstance(content, str):
-                    probe = [{"type": "section", "text": {"type": "mrkdwn", "text": content[:2900]}}]
+                    probe = _mrkdwn_section_blocks(content)
                     attached = _ui_mod.attach_external_url_button(probe, content)
                     if attached != probe:
                         return attached
                 return blocks
             if not blocks and isinstance(content, str):
-                blocks = [{"type": "section", "text": {"type": "mrkdwn", "text": content[:2900]}}]
+                blocks = _mrkdwn_section_blocks(content)
             blocks = _insert_widget_blocks(list(blocks or []), extra)
             if isinstance(content, str):
                 blocks = _ui_mod.attach_external_url_button(blocks, content)
@@ -1822,6 +2132,174 @@ async def _send_access_reply(adapter: Any, source: Any, metadata: Any, raw_args:
     return {"action": "skip"}
 
 
+def _classify_busy_message(raw_msg: str, busy_phase: str = "") -> str:
+    """Classify a mid-run user message as status_checkin, stop_request, or steer_instruction."""
+    txt = (raw_msg or "").strip()
+    low = txt.lower().rstrip("!.? ")
+    if not low:
+        return "steer_instruction"
+    if low in {
+        "stop", "cancel", "abort", "halt", "stop it", "stop now", "cancel that",
+        "parar", "cancelar", "detener", "para", "annuler", "arrêter", "arrête",
+    }:
+        return "stop_request"
+    api_key = _env_value("OPENROUTER_API_KEY")
+    if api_key and _decision_mod.decisions_enabled():
+        phase_hint = busy_phase or "Working on your request"
+        state = (
+            f"A recruiting background task is currently running ({phase_hint}).\n"
+            f"The user just sent this message while the task is still running:\n{txt[:400]}"
+        )
+        questions = {
+            "busy_intent": {
+                "type": "choice",
+                "instructions": "Classify what the user wants from their message sent while a background recruiting task is still running.",
+                "criteria": {
+                    "status_checkin": (
+                        "Asking for progress, current status, how many candidates or CVs have been processed, "
+                        "matched, or enriched so far, how long it will take, or whether the run is still working."
+                    ),
+                    "stop_request": (
+                        "Asking to stop, cancel, pause, halt, or abort the currently running job "
+                        "(e.g. 'stop searching', 'please stop', 'cancel this run', 'never mind stop')."
+                    ),
+                    "steer_instruction": (
+                        "Giving a new instruction, changing filters or counts, answering a previous question, "
+                        "or requesting follow-up work."
+                    ),
+                },
+            }
+        }
+        answers = _decision_mod.call_decision_api(
+            api_key, state, questions, title="Recruiter Busy Intent", timeout=3.0
+        )
+        picked = _decision_mod.choice_value(answers, "busy_intent", min_confidence=0.55, default="")
+        if picked in {"status_checkin", "stop_request", "steer_instruction"}:
+            return picked
+    if len(low) <= 120 and any(
+        k in low for k in ("how many", "progress", "status", "collected", "still running", "still working", "how long", "update")
+    ):
+        return "status_checkin"
+    return "steer_instruction"
+
+
+def _read_live_recruiting_progress(chat_id: str, *, since_epoch: float) -> dict[str, Any]:
+    """Read-only (<2ms) snapshot of active shortlists & spend updated during the current run."""
+    import sqlite3
+
+    override = (os.environ.get("RECRUITER_DB_PATH") or "").strip()
+    db_path = Path(override) if override else (PROFILE_HOME / "workspace" / "recruiting.db")
+    snap: dict[str, Any] = {"lists": [], "spend_usd": 0.0}
+    if not db_path.is_file():
+        return snap
+    con = None
+    try:
+        con = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True, timeout=1.0)
+        con.row_factory = sqlite3.Row
+        rows = con.execute(
+            """
+            SELECT thread_key, list_name, list_kind, rows_json, updated_at, chat_id
+            FROM active_lists
+            WHERE updated_at >= ?
+            ORDER BY updated_at DESC
+            LIMIT 4
+            """,
+            (float(since_epoch),),
+        ).fetchall()
+        for r in rows:
+            rcid = str(r["chat_id"] or "")
+            if chat_id and rcid and rcid != str(chat_id):
+                continue
+            try:
+                items = json.loads(r["rows_json"] or "[]")
+            except Exception:
+                items = []
+            if not isinstance(items, list) or not items:
+                continue
+            status_counts: dict[str, int] = {}
+            enriched_any = False
+            for item in items:
+                if not isinstance(item, dict):
+                    continue
+                st = str(item.get("email_status") or "").strip().lower()
+                if st:
+                    enriched_any = True
+                    status_counts[st] = status_counts.get(st, 0) + 1
+                elif item.get("email"):
+                    enriched_any = True
+                    status_counts["unverified"] = status_counts.get("unverified", 0) + 1
+                else:
+                    status_counts["pending"] = status_counts.get("pending", 0) + 1
+            snap["lists"].append({
+                "thread_key": str(r["thread_key"] or ""),
+                "list_name": str(r["list_name"] or ""),
+                "list_kind": str(r["list_kind"] or "candidates"),
+                "count": len(items),
+                "enriched_any": enriched_any,
+                "status_counts": status_counts,
+            })
+        spend_row = con.execute(
+            """
+            SELECT round(sum(coalesce(actual_usd, estimated_usd, 0)), 4)
+            FROM spend_ledger
+            WHERE created_at >= ?
+            """,
+            (float(since_epoch),),
+        ).fetchone()
+        if spend_row and spend_row[0]:
+            snap["spend_usd"] = float(spend_row[0])
+    except Exception as exc:
+        logger.debug("Live recruiting progress snapshot skipped: %s", exc)
+    finally:
+        if con is not None:
+            with contextlib.suppress(Exception):
+                con.close()
+    return snap
+
+
+def _format_live_progress_reply(busy_phase: str, busy_elapsed: float, snap: dict[str, Any]) -> str:
+    default_stem = _i18n.t("status_working_stem")
+    stem = (busy_phase or default_stem).rstrip(".… ").strip() or default_stem
+    elapsed_part = (
+        _i18n.t("progress_elapsed_part", elapsed=_status_mod.format_elapsed(busy_elapsed))
+        if busy_elapsed >= 5.0
+        else ""
+    )
+    lines = [_i18n.t("progress_still_working", stem=stem, elapsed_part=elapsed_part)]
+    lists = list(snap.get("lists") or [])
+    if lists:
+        lines.append("")
+        lines.append(_i18n.t("progress_collected"))
+        kind = _i18n.t("progress_candidates")
+        for entry in lists[:3]:
+            count = int(entry.get("count") or 0)
+            label = str(entry.get("list_name") or "").strip() or _i18n.t("progress_active_shortlist")
+            if entry.get("enriched_any"):
+                sc = entry.get("status_counts") or {}
+                parts = []
+                if sc.get("deliverable"):
+                    parts.append(_i18n.t("progress_deliverable", n=f"{sc['deliverable']:,}"))
+                if sc.get("catch_all"):
+                    parts.append(_i18n.t("progress_catch_all", n=f"{sc['catch_all']:,}"))
+                if sc.get("not_found"):
+                    parts.append(_i18n.t("progress_not_found", n=f"{sc['not_found']:,}"))
+                if sc.get("pending"):
+                    parts.append(_i18n.t("progress_pending", n=f"{sc['pending']:,}"))
+                detail = f" ({', '.join(parts)})" if parts else ""
+                lines.append(f"• {label}: {count:,} {kind}{detail}")
+            else:
+                lines.append(f"• {label}: {count:,} {kind}")
+        spend = float(snap.get("spend_usd") or 0.0)
+        if spend >= 0.01:
+            lines.append(_i18n.t("progress_spend", spend=spend))
+    else:
+        lines.append("")
+        lines.append(_i18n.t("progress_none_yet"))
+    lines.append("")
+    lines.append(_i18n.t("progress_footer"))
+    return "\n".join(lines)
+
+
 async def _handle_non_slash_rc_message(event: Any, source: Any, adapter: Any, metadata: Any, chat_id: str, thread_ts: Any, tkey: str, *, is_telegram: bool = False, scope_key: str = "", scope_thread_id: Any = None, gateway: Any = None):
     global _LAST_ACTIVE_THREAD_KEY
     raw_msg = str(getattr(event, "text", "") or "").strip()
@@ -1831,9 +2309,34 @@ async def _handle_non_slash_rc_message(event: Any, source: Any, adapter: Any, me
         chat_id, thread_ts, scope_thread_id=scope_thread_id, gateway=gateway, source=source
     )
     if busy_now and raw_msg:
-        # Native Hermes busy_input_mode=steer injects mid-turn messages directly.
         if _gate_mod.read_gate(scope_key=scope_key).get("preview_active"):
             _gate_mod.begin_user_turn(raw_msg, thread_key=tkey, scope_key=scope_key)
+            return None
+        intent = await asyncio.to_thread(_classify_busy_message, raw_msg, _busy_phase)
+        if intent == "stop_request":
+            if adapter is not None and chat_id:
+                await _status_mod.stop_live_status(
+                    adapter,
+                    chat_id,
+                    thread_ts=thread_ts,
+                    metadata=metadata,
+                    team_id=str((metadata or {}).get("team_id") or ""),
+                )
+            return {"action": "rewrite", "text": "/stop"}
+        if intent == "status_checkin" and adapter is not None and chat_id:
+            since_ts = time.time() - max(60.0, float(_busy_elapsed or 0.0) + 60.0)
+            snap = await asyncio.to_thread(_read_live_recruiting_progress, chat_id, since_epoch=since_ts)
+            progress_msg = _format_live_progress_reply(_busy_phase, _busy_elapsed, snap)
+            sent_ok = await _status_mod.send_non_disruptive_notice(
+                adapter,
+                chat_id,
+                progress_msg,
+                thread_ts=thread_ts,
+                scope_thread_id=scope_thread_id,
+                team_id=str((metadata or {}).get("team_id") or ""),
+            )
+            if sent_ok:
+                return {"action": "skip"}
         return None
 
     if chat_id:
@@ -2380,7 +2883,7 @@ def register(ctx) -> None:
         ("match", "Rank and shortlist candidates against a role"),
         ("pool", "View or search your saved talent pool"),
         ("enrich", "Verify candidate emails and enrich profiles"),
-        ("connect", "Connect Gmail, Outlook, ATS, or Sheets"),
+        ("connect", "Connect Gmail, Outlook, Google Docs, Sheets, or Drive"),
         ("reminders", "View, pause, or delete scheduled checks"),
     ):
         ctx.register_command(_cname, lambda *_a, _d=_cdesc, **_kw: _d, description=_cdesc)

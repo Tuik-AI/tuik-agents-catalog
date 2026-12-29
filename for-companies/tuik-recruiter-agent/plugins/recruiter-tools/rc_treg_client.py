@@ -726,7 +726,19 @@ def _execute_primary_linkedin_search(
     thread_key: str,
 ) -> tuple[str, float, dict[str, Any]]:
     clean_query = " ".join((query or "").split()).strip()
-    if clean_query and not (full_name or f["dom"] or posted_on_linkedin or recently_changed_jobs or f["excl"]):
+    has_structured_filters = bool(
+        full_name
+        or company_name
+        or f["dom"]
+        or f["titles"]
+        or f["locs"]
+        or f["ind"]
+        or f["hc"]
+        or f["excl"]
+        or posted_on_linkedin
+        or recently_changed_jobs
+    )
+    if clean_query and not has_structured_filters:
         est = round(0.007 + max(0, f["lim"] - 10) * 0.001, 4)
         ep = "exa.people.search"
         res = call_treg(
@@ -740,15 +752,21 @@ def _execute_primary_linkedin_search(
         )
         return ep, est, res
 
+    eff_f = f
+    if clean_query:
+        existing_kw = str(f.get("kw") or "").strip()
+        if clean_query.lower() not in existing_kw.lower():
+            eff_f = {**f, "kw": f"{existing_kw} {clean_query}".strip() if existing_kw else clean_query}
+
     use_harvest = bool(
         not full_name and (
-            posted_on_linkedin or recently_changed_jobs or f["excl"] or f["hc"]
-            or len(_clean_geo_locations(f["locs"])) > 1 or len(f["titles"]) > 1
+            posted_on_linkedin or recently_changed_jobs or eff_f["excl"] or eff_f["hc"] or eff_f["ind"]
+            or len(_clean_geo_locations(eff_f["locs"])) > 1 or len(eff_f["titles"]) > 1
         )
     )
     if use_harvest:
         harvest_res = _try_harvest_linkedin_search(
-            f,
+            eff_f,
             company_name=company_name,
             posted_on_linkedin=posted_on_linkedin,
             recently_changed_jobs=recently_changed_jobs,
@@ -758,10 +776,10 @@ def _execute_primary_linkedin_search(
             return harvest_res
         # Fallback cleanly to routed treg.people.search (27 providers) if HarvestAPI errored or returned 0 rows
     payload = _build_people_search_payload(
-        lim=f["lim"], full_name=full_name, eff_titles=f["titles"], dom=f["dom"],
-        eff_locs=f["locs"], eff_kw=f["kw"], company_name=company_name,
+        lim=eff_f["lim"], full_name=full_name, eff_titles=eff_f["titles"], dom=eff_f["dom"],
+        eff_locs=eff_f["locs"], eff_kw=eff_f["kw"], company_name=company_name,
     )
-    est = round(0.01 + 0.0008 * f["lim"], 4)
+    est = round(0.01 + 0.0008 * eff_f["lim"], 4)
     ep = "treg.people.search"
     res = call_treg(
         ep, payload, method="POST",

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from pathlib import Path
+import html
 import re
 
 from . import _constants  # noqa: F401
@@ -42,7 +43,7 @@ _WORKSPACE_SETTINGS_RE = re.compile(
 )
 _SAFE_MEDIA_ROOTS = tuple(
     (PROFILE_DIR / sub).resolve()
-    for sub in ("image_cache", "cache/images", "cache/generated/images", "cache")
+    for sub in ("image_cache", "cache/images", "cache/generated/images", "cache/vision")
 )
 _SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
 _DENIED_MEDIA_NAMES = frozenset({
@@ -112,6 +113,42 @@ def _restore_tokens(masked: str, media: list[str], urls: list[str]) -> str:
     return masked
 
 
+_MD_CODE_RE = re.compile(r"`([^`\n]+)`")
+_MD_LINK_RE = re.compile(r"\[([^\]\n]+)\]\((https?://[^\s)\]]+)\)")
+_MD_BOLD_RE = re.compile(r"\*\*([^*\n]+?)\*\*")
+_MD_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+?)\*(?!\*)")
+
+
+def markdown_to_telegram_html(text: str) -> str:
+    """Convert card Markdown (**bold**, *italic*, `code`, [label](url)) into safe Telegram HTML."""
+    if not text:
+        return ""
+    placeholders: list[str] = []
+
+    def _stash(html_fragment: str) -> str:
+        idx = len(placeholders)
+        placeholders.append(html_fragment)
+        return f"\x00TGHTML{idx}\x00"
+
+    escaped = html.escape(text, quote=False)
+
+    def _code_sub(match: re.Match[str]) -> str:
+        return _stash(f"<code>{match.group(1)}</code>")
+
+    def _link_sub(match: re.Match[str]) -> str:
+        label = match.group(1)
+        url = html.escape(match.group(2), quote=True)
+        return _stash(f'<a href="{url}">{label}</a>')
+
+    out = _MD_CODE_RE.sub(_code_sub, escaped)
+    out = _MD_LINK_RE.sub(_link_sub, out)
+    out = _MD_BOLD_RE.sub(r"<b>\1</b>", out)
+    out = _MD_ITALIC_RE.sub(r"<i>\1</i>", out)
+    for idx, frag in enumerate(placeholders):
+        out = out.replace(f"\x00TGHTML{idx}\x00", frag)
+    return out
+
+
 def _is_static_safe_reply(text: str) -> bool:
     s = (text or "").strip()
     if not s:
@@ -127,6 +164,9 @@ def _is_static_safe_reply(text: str) -> bool:
         "profiles_title",
         "reminders_empty",
         "reminders_title",
+        "rem_confirm_title",
+        "new_success_head",
+        "stop_reply",
         "deflection",
         "snag",
         "credits_out",

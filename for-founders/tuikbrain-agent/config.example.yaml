@@ -19,9 +19,6 @@ openrouter_everything:
   web_fetch: deepseek/deepseek-v4.1-flash-1214
   web_fetch_engine: openrouter
   image_gen: black-forest-labs/flux-3-1-image
-  video_gen: alibaba/wan-3.0-prime
-  tts: fish-audio/drama-3
-  tts_voice: ''
   stt: openai/whisper-large-v3-turbo
   decision: ~google/gemini-decision-latest
   extraction: cloudflare/clairic
@@ -30,20 +27,12 @@ openrouter_everything:
 image_gen:
   model: black-forest-labs/flux-3-1-image
   provider: openrouter-everything
-video_gen:
-  model: alibaba/wan-3.0-prime
-  provider: openrouter-everything
 stt:
   openrouter-everything:
     model: openai/whisper-large-v3-turbo
   provider: openrouter-everything
 web:
   backend: openrouter-everything
-tts:
-  provider: openrouter-everything
-  model: fish-audio/drama-3
-  openrouter-everything:
-    model: fish-audio/drama-3
 mcp_servers:
   tuikbrain:
     command: tuikbrain
@@ -71,6 +60,8 @@ security:
   redact_secrets: true
   protected_instruction_extra_patterns:
     - SKILL.md
+gateway:
+  strict: true
 skills:
   creation_nudge_interval: 0
   write_approval: true
@@ -123,11 +114,9 @@ platform_toolsets:
     - context_engine
     - cronjob
     - image_gen
-    - openrouter_everything
     - session_search
     - skills
     - stt
-    - tts
     - vision
     - web
   telegram:
@@ -135,11 +124,9 @@ platform_toolsets:
     - context_engine
     - cronjob
     - image_gen
-    - openrouter_everything
     - session_search
     - skills
     - stt
-    - tts
     - vision
     - web
 known_plugin_toolsets:
@@ -210,6 +197,7 @@ platforms:
         - undo
         - credits
         - billing
+        - keys
       group_allow_admin_from: []
       group_user_allowed_commands:
         - new
@@ -229,9 +217,10 @@ platforms:
         - undo
         - credits
         - billing
+        - keys
       command_menu:
         priority_mode: replace
-        max_commands: 11
+        max_commands: 12
         priority:
           - new
           - summary
@@ -244,6 +233,7 @@ platforms:
           - connect
           - labels
           - credits
+          - keys
       disable_link_previews: true
     bot_name: Tuik Brain
     gateway_restart_notification: false
@@ -271,10 +261,3 @@ tools:
     defer:
       - session_search
       - image_generate
-      - text_to_speech
-      - openrouter_everything_config
-_default_plugins_installed:
-  - google
-  - hermes-mobile-app-connector
-  - qqbot
-  - weixin

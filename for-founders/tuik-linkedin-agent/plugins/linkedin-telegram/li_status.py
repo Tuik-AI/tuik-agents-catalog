@@ -15,7 +15,11 @@ _CLEANUP_TASKS: set[asyncio.Task[Any]] = set()
 
 TOOL_PHASE_LABELS = {
     "linkedin_voice_get": "🎨 Loading your writing voice & story bank…",
+    "linkedin_voice_save_example": "💾 Saving your writing example…",
+    "linkedin_voice_save_profile": "💾 Saving your writing style profile…",
+    "linkedin_voice_save_negative_example": "💾 Saving your anti-example…",
     "linkedin_story_bank_get": "🎨 Loading your writing voice & story bank…",
+    "linkedin_draft_save": "💾 Saving your LinkedIn draft…",
     "linkedin_search_posts": "🔎 Researching what's landing on LinkedIn…",
     "linkedin_fetch_post": "🔎 Reading that LinkedIn post & context…",
     "linkedin_fetch_comments": "💬 Reviewing the LinkedIn comment thread…",
@@ -23,10 +27,14 @@ TOOL_PHASE_LABELS = {
     "linkedin_fetch_profile": "🔎 Checking the LinkedIn profile…",
     "web_search": "🔎 Checking live sources & context…",
     "web_extract": "📄 Reading reference link…",
+    "vision_analyze": "👁️ Reviewing your image…",
     "delegate_task": "✍️ Writing & shaping your draft in your voice…",
     "linkedin_check_post": "🧹 Polishing hooks, rhythm & natural phrasing…",
     "image_generate": "🎨 Generating your LinkedIn visual…",
+    "linkedin_zernio_connect_url": "🔗 Preparing your LinkedIn sign-in link…",
     "linkedin_zernio_publish": "🚀 Preparing your LinkedIn post…",
+    "linkedin_zernio_list_posts": "📋 Checking your LinkedIn queue…",
+    "linkedin_zernio_analytics": "📊 Pulling your LinkedIn post stats…",
     "cronjob_manage": "⏰ Updating your posting reminder…",
     "cronjob": "⏰ Updating your posting reminder…",
 }

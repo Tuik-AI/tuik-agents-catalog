@@ -124,6 +124,7 @@ def _is_static_safe_reply(text: str) -> bool:
         "solids_title",
         "milk_title",
         "rem_title",
+        "rem_confirm_title",
         "deflection",
         "snag",
         "credits_out",

@@ -58,6 +58,8 @@ async def send_card(
     if not rows:
         mark_plain_send(source, text)
     send_meta = {**(metadata or {}), "notify": True}
+    if rows:
+        send_meta["pa_rows"] = rows
     try:
         result = fn(chat_id_for(source), text, metadata=send_meta)
         if inspect.isawaitable(result):

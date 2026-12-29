@@ -16,6 +16,7 @@ ACTIVE_CHAT_BY_SESSION: dict[str, str] = {}
 LAST_SOURCES: dict[str, Any] = {}
 LAST_SESSION_KEYS: dict[str, str] = {}
 LAST_USER_MSG: dict[str, str] = {}
+CHAT_LANG_HINT: dict[str, str] = {}
 TURN_SEQ: dict[str, int] = {}
 LAST_MARKUP_MSG: dict[str, tuple[int, Any]] = {}
 PLAIN_SENDS: dict[str, dict[str, Any]] = {}

@@ -127,8 +127,8 @@ STRINGS: dict[str, dict[str, str]] = {
     "en-US": {
         "welcome_fresh": (
             "👋 **Welcome to Your English Coach!** 🌟\n\n"
-            "Write to me or send a voice note anytime. Practice stays in English matched to your level, and you can ask for grammar explanations in English, Spanish, French, or Portuguese anytime.\n\n"
-            "Pick British or American English below, or jump straight into a quick start:"
+            "Write to me or send a voice note anytime. Every message, correction, and lesson stays in clear, friendly English matched to your level, even if you're just starting out at A1.\n\n"
+            "Pick British or American English below, or jump straight in:"
         ),
         "welcome_back": (
             "👋 Welcome back, **{name}**! 🌟\n\n"
@@ -137,7 +137,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "help": (
             "👋 **How to Use Your English Coach**\n\n"
-            "Send a text or a voice note anytime. Practice stays in English matched to your level, and grammar tips can also be explained in `en-US`, `es-ES`, `fr-FR`, or `pt-PT`.\n\n"
+            "Send a text or a voice note anytime. All practice, feedback, and tips stay in clear English matched to your level and your chosen variety.\n\n"
             "**Commands**\n"
             "• `/level`: See or change your level (A1 to C2, or write \"test me\")\n"
             "• `/dialect`: Choose British or American English\n"
@@ -178,7 +178,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "es-ES": {
         "welcome_fresh": (
             "👋 **¡Te doy la bienvenida a tu English Coach!** 🌟\n\n"
-            "Escríbeme o envía una nota de voz cuando quieras. Practicaremos en inglés adaptado a tu nivel, y puedo explicarte dudas de gramática o correcciones en español cuando lo necesites.\n\n"
+            "Escríbeme o envía una nota de voz cuando quieras. Toda la práctica, las correcciones y las lecciones se hacen en inglés claro y amable adaptado a tu nivel.\n\n"
             "Elige inglés británico o americano abajo, o empieza directamente:"
         ),
         "welcome_back": (
@@ -188,7 +188,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "help": (
             "👋 **Cómo usar tu English Coach**\n\n"
-            "Envía un texto o una nota de voz cuando quieras. Practicamos en inglés según tu nivel, y puedes pedir explicaciones en español (`es-ES`), inglés (`en-US`), francés (`fr-FR`) o portugués (`pt-PT`).\n\n"
+            "Envía un texto o una nota de voz cuando quieras. Toda la práctica y las correcciones se mantienen en inglés claro adaptado a tu nivel.\n\n"
             "**Comandos**\n"
             "• `/level`: Ver o cambiar tu nivel (A1 a C2, o escribe \"test me\")\n"
             "• `/dialect`: Elegir inglés británico o americano\n"
@@ -229,7 +229,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "fr-FR": {
         "welcome_fresh": (
             "👋 **Bienvenue sur ton English Coach !** 🌟\n\n"
-            "Écris-moi ou envoie une note vocale quand tu veux. On pratique en anglais adapté à ton niveau, et je peux expliquer la grammaire ou les corrections en français si besoin.\n\n"
+            "Écris-moi ou envoie une note vocale quand tu veux. Toute la pratique, les corrections et les leçons se déroulent en anglais clair adapté à ton niveau.\n\n"
             "Choisis l'anglais britannique ou américain ci-dessous, ou lance-toi directement :"
         ),
         "welcome_back": (
@@ -239,7 +239,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "help": (
             "👋 **Comment utiliser ton English Coach**\n\n"
-            "Envoie un texte ou une note vocale quand tu veux. La pratique reste en anglais à ton niveau, et les explications fonctionnent aussi en français (`fr-FR`), anglais (`en-US`), espagnol (`es-ES`) ou portugais (`pt-PT`).\n\n"
+            "Envoie un texte ou une note vocale quand tu veux. Toute la pratique et les corrections restent en anglais clair adapté à ton niveau.\n\n"
             "**Commandes**\n"
             "• `/level` : Voir ou changer ton niveau (A1 à C2, ou écris \"test me\")\n"
             "• `/dialect` : Choisir l'anglais britannique ou américain\n"
@@ -280,7 +280,7 @@ STRINGS: dict[str, dict[str, str]] = {
     "pt-PT": {
         "welcome_fresh": (
             "👋 **Bem-vindo ao teu English Coach!** 🌟\n\n"
-            "Escreve-me ou manda uma nota de voz sempre que quiseres. A prática mantém-se em inglês ao teu nível, e posso explicar gramática ou correções em português europeu sempre que precisares.\n\n"
+            "Escreve-me ou manda uma nota de voz sempre que quiseres. Toda a prática, correções e lições decorrem em inglês claro adaptado ao teu nível.\n\n"
             "Escolhe inglês britânico ou americano abaixo, ou começa já:"
         ),
         "welcome_back": (
@@ -290,7 +290,7 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "help": (
             "👋 **Como usar o teu English Coach**\n\n"
-            "Envia texto ou uma nota de voz sempre que quiseres. A prática decorre em inglês ao teu nível, e as explicações também funcionam em português europeu (`pt-PT`), inglês (`en-US`), espanhol (`es-ES`) ou francês (`fr-FR`).\n\n"
+            "Envia texto ou uma nota de voz sempre que quiseres. Toda a prática e as correções decorrem em inglês claro adaptado ao teu nível.\n\n"
             "**Comandos**\n"
             "• `/level`: Ver ou mudar o teu nível (A1 a C2, ou escreve \"test me\")\n"
             "• `/dialect`: Escolher inglês britânico ou americano\n"

@@ -81,7 +81,7 @@ STRINGS: dict[str, dict[str, Any]] = {
             "🕵️ **Hey, welcome to your Competitor Analysis Agent!**\n\n"
             "I help you keep a close eye on your market so you don't have to dig through dozens of tabs. "
             "Tell me who you're competing against (or let me find them for you), and we can break down their pricing, "
-            "tech stack, customer reviews, ads, and positioning together.\n\n"
+            "website tools, customer reviews, ads, and positioning together.\n\n"
             "Start by telling me the name and website of your brand (you can track up to 3), and we'll jump right in."
         ),
         "welcome_back": (
@@ -99,17 +99,18 @@ STRINGS: dict[str, dict[str, Any]] = {
             "Sends your assistant back to a clean conversation. Your saved brands, competitors and "
             "briefings stay exactly as they are.\n\n"
             "**1. Add Up to 3 of Your Brands & Pick Your Focus (`/brands` or `/brand`)**\n"
-            "Save up to 3 brands/companies you own or want to benchmark (e.g. *1. Tuik*, *2. My Role Model*, *3. Brand 3*). "
+            "Save up to 3 brands/companies you own or want to benchmark (e.g. *1. Acme*, *2. Northstar*, *3. Brand 3*). "
             "Always pick which one is the **Active Focus** so every comparison is tailored to that brand.\n\n"
             "**2. Discover or Add Competitors (`/competitors`)**\n"
             'Ask *"Find competitors for my active brand"* or *"Add Lindy (lindy.ai) as a competitor"*.\n\n'
             "**3. Run Any Competitor Deep-Dive:**\n"
-            "• `/teardown`: Pain points solved, desires fulfilled, benefits, cited data, pricing & website tech stack\n"
+            "• `/teardown`: Customer problems solved, desires fulfilled, benefits, proof, pricing & website tools\n"
             "• `/reviews`: Good (4-5★) vs. Bad (1-3★) reviews across G2, ProductHunt, Trustpilot, Google Maps & Reddit\n"
             "• `/marketing`: Reverse-engineer their best LinkedIn & X posts, paid ads, marketing channels & brand journey\n"
-            "• `/swot`: Full SWOT analysis, differentiation playbook & 2×2 Positioning Chart PNG\n"
+            "• `/swot`: Full SWOT analysis, differentiation playbook & 2×2 Positioning Chart\n"
             "• `/reminders`: Schedule up to 5 recurring competitor watch briefings\n"
-            "• `/credits`: View daily, weekly, or monthly spend & OpenRouter billing"
+            "• `/credits`: View daily, weekly, or monthly spend & OpenRouter billing\n"
+            "• `/keys`: View, add, or update your provider API keys"
         ),
         "help_marker": "how to use your competitor analysis assistant",
         "credits_exhausted": (
@@ -153,7 +154,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         "slot_empty": "**Slot {slot}:** *[Empty, tell me a brand name & website to add it]*",
         "open_slots_hint": (
             "\n💡 You have **{open_count} open brand slot(s)**. Reply with your brand name and website "
-            '(e.g. *"Add my brand Tuik at tuik.ai"*) to save it.'
+            '(e.g. *"Add my brand Acme at acme.com"*) to save it.'
         ),
         "all_slots_filled": (
             "\n💡 All 3 brand slots are filled. Tap a brand button above to switch your active focus, "
@@ -163,12 +164,20 @@ STRINGS: dict[str, dict[str, Any]] = {
         "pick_focus_marker": "please pick which of your brands",
         "competitors_card_header": "🔍 **Competitors for {name}**\n",
         "competitors_card_marker": "competitors for ",
-        "competitors_tap_hint": "\nTap an action below to analyze these competitors, or tell me another competitor's name/website to add them.",
+        "competitors_tap_hint": (
+            "\nTap an action below to analyze these competitors, use `/brands` to switch brands, "
+            "or send another competitor's name/website to add them."
+        ),
         "competitors_empty": (
             "No competitors saved under **{name}** yet.\n\n"
             "Tap **🔍 Discover Competitors** below to find similar companies automatically, "
             'or reply with a competitor name/domain (e.g. *"Add Lindy at lindy.ai"*).'
         ),
+        "cat_direct": "Direct",
+        "cat_indirect": "Indirect",
+        "saved_report_one": " · 1 saved report",
+        "saved_reports_many": " · {count} saved reports",
+        "schedule_default": "scheduled",
         "reminders_card_marker": "your competitor watch briefings",
         "reminders_read_err": (
             "⚠️ **Your Competitor Watch Briefings**\n\nI couldn't read your saved briefings right now. "
@@ -183,10 +192,19 @@ STRINGS: dict[str, dict[str, Any]] = {
         ),
         "reminders_active": "🟢 Active",
         "reminders_paused": "⏸ Paused",
+        "reminders_page_line": "\n*Controls below for briefing #{idx} of {total}:*",
+        "rem_read_err": "I couldn't read your briefings right now.",
+        "rem_cap_err": "You already have {max_crons} active briefings. Pause or delete one first.",
+        "rem_not_found": "Briefing not found.",
+        "rem_write_err": "Could not update that briefing right now.",
+        "rem_paused": "⏸ Paused **{name}**.",
+        "rem_resumed": "▶️ Resumed **{name}**.",
+        "rem_deleted": "🗑 Deleted **{name}**.",
+        "rem_updated": "Updated **{name}**.",
         "btn_add_brand": "➕ Add a Brand",
         "btn_find_comps": "🔍 Find Competitors",
         "btn_discover_comps": "🔍 Discover Competitors",
-        "btn_pricing_tech": "💰 Pricing & Tech Stack",
+        "btn_pricing_tech": "💰 Pricing & Site Tools",
         "btn_value_pricing": "💰 Value Prop & Pricing",
         "btn_reviews": "⭐ Good & Bad Reviews",
         "btn_posts_channels": "📱 Posts & Channels",
@@ -197,6 +215,74 @@ STRINGS: dict[str, dict[str, Any]] = {
         "btn_pause_num": "⏸ Pause #{idx}",
         "btn_resume_num": "▶️ Resume #{idx}",
         "btn_delete_num": "🗑 Delete #{idx}",
+        "btn_prev_page": "◀️ Prev",
+        "btn_next_page": "Next ▶️",
+        "btn_cancel": "✖️ Cancel",
+        "btn_approve": "🗑 Approve",
+        "btn_approve_delete": "🗑 Approve Delete",
+        "btn_approve_brand": "🗑 Approve Remove Brand",
+        "btn_approve_competitor": "🗑 Approve Remove Rival",
+        "btn_approve_briefing": "🗑 Approve Delete",
+        "btn_open_link": "🌐 Open Link",
+        "inline_the_button_below": "the button below",
+        "reply_keyboard_rows": (
+            ("🎯 My Brands & Focus", "🔍 Competitors & Pricing"),
+            ("⭐ Reviews & Complaints", "⚔️ Marketing, Posts & SWOT"),
+        ),
+        "reply_kb_map": {
+            "🎯 My Brands & Focus": "Show my saved brands and active focus.",
+            "🔍 Competitors & Pricing": (
+                "Show the tracked competitors for my active brand and let's analyze their value proposition and pricing."
+            ),
+            "⭐ Reviews & Complaints": "Find good and bad customer reviews for the competitors of my active brand.",
+            "⚔️ Marketing, Posts & SWOT": (
+                "Reverse-engineer my competitors' LinkedIn and X posts, marketing channels, "
+                "and build a SWOT analysis for my active brand."
+            ),
+        },
+        "action_prompts": {
+            "ca:act:brands": "Show my saved brands and active focus.",
+            "ca:act:discover": (
+                "Find the top direct and indirect competitors for my active focus brand and summarize their business structure."
+            ),
+            "ca:act:teardown": (
+                "Analyze the value proposition, problems solved, desires fulfilled, benefits, cited proof data, "
+                "pricing structure, and website tools for my active brand's competitors."
+            ),
+            "ca:act:reviews": (
+                "Find good (4-5 star) and bad (1-3 star) customer reviews on G2, ProductHunt, Trustpilot, "
+                "Google Maps, and Reddit for my active brand's competitors."
+            ),
+            "ca:act:marketing": (
+                "Pull and reverse-engineer the best LinkedIn and X posts for my active brand's competitors, "
+                "and examine their marketing channels, paid ads, brand identity, and customer journey."
+            ),
+            "ca:act:swot": (
+                "Conduct a SWOT analysis, differentiation playbook, and render a 2x2 positioning chart "
+                "comparing my active focus brand against its competitors."
+            ),
+            "ca:prompt:add_brand": (
+                "I want to add one of my brands (up to 3 total) for competitor analysis. "
+                "Ask me for the brand name, website domain, and what it does."
+            ),
+        },
+        "cmd_teardown_target": (
+            "Analyze the value proposition, problems solved, desires fulfilled, benefits, cited proof data, "
+            "pricing structure, and website tools for '{target}' (compared against my active focus brand)."
+        ),
+        "cmd_reviews_target": (
+            "Find good (4-5 star) and bad (1-3 star) customer reviews on G2, ProductHunt, Trustpilot, "
+            "Google Maps, and Reddit for '{target}' (compared against my active focus brand)."
+        ),
+        "cmd_marketing_target": (
+            "Pull and reverse-engineer the best LinkedIn and X posts for '{target}', and examine their "
+            "marketing channels, paid ads, brand identity, and customer journey (compared against my active focus brand)."
+        ),
+        "cmd_swot_target": (
+            "Conduct a SWOT analysis, differentiation playbook, and render a 2x2 positioning chart "
+            "comparing my active focus brand against '{target}'."
+        ),
+        "cmd_target_suffix": "{base}\n\nTarget: {target}",
         "fallback_steps": (
             "🔎 Researching competitor intelligence…",
             "💰 Comparing pricing, positioning & reviews…",
@@ -206,7 +292,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         "tool_phases": {
             "competitor_brand_focus": "🎯 Loading your active brand context…",
             "competitor_discover": "🔍 Discovering direct & indirect competitors…",
-            "competitor_analyze_website": "💰 Checking pricing, positioning & website tech…",
+            "competitor_analyze_website": "💰 Checking pricing, positioning & website tools…",
             "competitor_fetch_reviews": "⭐ Pulling real customer reviews & complaints…",
             "competitor_social_and_channels": "📣 Auditing LinkedIn, X & marketing channels…",
             "competitor_render_matrix": "📊 Building SWOT & 2×2 positioning chart…",
@@ -216,7 +302,7 @@ STRINGS: dict[str, dict[str, Any]] = {
             "cronjob_manage": "⏰ Updating your briefing schedule…",
             "cronjob": "⏰ Updating your briefing schedule…",
         },
-        "heartbeat_default_stem": "Working on your research",
+        "heartbeat_default_stem": "🔎 Working on your research",
         "heartbeat_short": "{stem} (working in the background, please wait a moment)…",
         "heartbeat_long": "{stem} ({elapsed} elapsed, working in the background, please wait a few minutes)…",
         "cb_not_authorized": "Not authorized.",
@@ -225,13 +311,24 @@ STRINGS: dict[str, dict[str, Any]] = {
         "cb_focus_fail": "Couldn't switch brand.",
         "cb_undelivered": "⚠️ I couldn't start that just now, please send it as a message.",
         "cb_undelivered_toast": "Couldn't start that just now, please send it as a message.",
+        "cb_confirm_delete_toast": "Confirm deletion below.",
+        "cb_confirm_delete_briefing": (
+            "⚠️ **Delete briefing \"{name}\"?**\n\n"
+            "Tap **Cancel** to keep it or **Approve Delete** to remove it."
+        ),
+        "cb_expired_confirm": "That confirmation button expired. Please try again if you still want to remove it.",
+        "cb_cancelled": "Cancelled. Nothing was removed.",
+        "cb_cancelled_removal": "✖️ Cancelled. Nothing was removed.",
+        "cb_removed_brand": "🗑 Removed brand **{name}**.",
+        "cb_removed_competitor": "🗑 Removed competitor **{name}**.",
+        "cb_remove_failed": "Could not complete that removal right now.",
     },
     "es-ES": {
         "welcome_new": (
             "🕵️ **¡Hola, bienvenido a tu Agente de Análisis de Competencia!**\n\n"
             "Te ayudo a vigilar tu mercado de cerca sin abrir decenas de pestañas. "
             "Dime contra quién compites (o deja que los encuentre por ti) y desglosamos juntos sus precios, "
-            "tecnología web, reseñas de clientes, anuncios y posicionamiento.\n\n"
+            "herramientas del sitio web, reseñas de clientes, anuncios y posicionamiento.\n\n"
             "Empieza diciéndome el nombre y la web de tu marca (puedes guardar hasta 3) y nos ponemos a ello."
         ),
         "welcome_back": (
@@ -248,17 +345,18 @@ STRINGS: dict[str, dict[str, Any]] = {
             "**0. Empieza de cero cuando quieras (`/new`)**\n"
             "Limpia la conversación actual. Tus marcas guardadas, competidores y alertas siguen intactos.\n\n"
             "**1. Guarda hasta 3 de tus marcas y elige el foco (`/brands` o `/brand`)**\n"
-            "Guarda hasta 3 marcas o empresas que quieras comparar. "
+            "Guarda hasta 3 marcas o empresas que quieras comparar (p. ej. *1. Acme*, *2. Northstar*, *3. Marca 3*). "
             "Elige siempre cuál es el **Foco activo** para que cada análisis se adapte a esa marca.\n\n"
             "**2. Descubre o añade competidores (`/competitors`)**\n"
             'Pregunta *"Encuentra competidores para mi marca activa"* o *"Añade Lindy (lindy.ai) como competidor"*.\n\n'
             "**3. Lanza cualquier análisis en profundidad:**\n"
-            "• `/teardown`: Problemas que resuelven, propuesta de valor, pruebas, precios y tecnología web\n"
+            "• `/teardown`: Problemas que resuelven, propuesta de valor, pruebas, precios y herramientas web\n"
             "• `/reviews`: Reseñas buenas (4-5★) frente a malas (1-3★) en G2, ProductHunt, Trustpilot, Google Maps y Reddit\n"
             "• `/marketing`: Análisis de sus mejores publicaciones en LinkedIn y X, anuncios, canales y marca\n"
             "• `/swot`: Análisis DAFO completo, plan de diferenciación y gráfico de posicionamiento 2×2\n"
             "• `/reminders`: Programa hasta 5 informes periódicos de seguimiento de competencia\n"
-            "• `/credits`: Consulta tu consumo diario, semanal o mensual y la facturación de OpenRouter"
+            "• `/credits`: Consulta tu consumo diario, semanal o mensual y la facturación de OpenRouter\n"
+            "• `/keys`: Ver, añadir o actualizar tus claves API de proveedores"
         ),
         "help_marker": "cómo usar tu asistente de análisis de competencia",
         "credits_exhausted": (
@@ -302,7 +400,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         "slot_empty": "**Espacio {slot}:** *[Vacío, dime el nombre y la web de una marca para añadirla]*",
         "open_slots_hint": (
             "\n💡 Tienes **{open_count} espacio(s) libre(s)**. Responde con el nombre y la web de tu marca "
-            '(por ejemplo, *"Añade mi marca Tuik en tuik.ai"*) para guardarla.'
+            '(por ejemplo, *"Añade mi marca Acme en acme.com"*) para guardarla.'
         ),
         "all_slots_filled": (
             "\n💡 Los 3 espacios están ocupados. Pulsa una marca arriba para cambiar el foco activo "
@@ -312,12 +410,20 @@ STRINGS: dict[str, dict[str, Any]] = {
         "pick_focus_marker": "elige primero en cuál de tus marcas",
         "competitors_card_header": "🔍 **Competidores de {name}**\n",
         "competitors_card_marker": "competidores de ",
-        "competitors_tap_hint": "\nPulsa una acción abajo para analizar estos competidores, o dime el nombre/web de otro para añadirlo.",
+        "competitors_tap_hint": (
+            "\nPulsa una acción abajo para analizar estos competidores, usa `/brands` para cambiar de marca "
+            "o dime el nombre/web de otro para añadirlo."
+        ),
         "competitors_empty": (
             "Todavía no hay competidores guardados para **{name}**.\n\n"
             "Pulsa **🔍 Descubrir competidores** abajo para encontrar empresas similares automáticamente "
             'o dime un nombre/dominio (por ejemplo, *"Añade Lindy en lindy.ai"*).'
         ),
+        "cat_direct": "Directo",
+        "cat_indirect": "Indirecto",
+        "saved_report_one": " · 1 informe guardado",
+        "saved_reports_many": " · {count} informes guardados",
+        "schedule_default": "programado",
         "reminders_card_marker": "tus informes de seguimiento de competencia",
         "reminders_read_err": (
             "⚠️ **Tus informes de seguimiento de competencia**\n\nNo pude leer tus informes guardados ahora mismo. "
@@ -332,10 +438,19 @@ STRINGS: dict[str, dict[str, Any]] = {
         ),
         "reminders_active": "🟢 Activo",
         "reminders_paused": "⏸ Pausado",
+        "reminders_page_line": "\n*Controles abajo para el informe #{idx} de {total}:*",
+        "rem_read_err": "No pude leer tus informes ahora mismo.",
+        "rem_cap_err": "Ya tienes {max_crons} informes activos. Pausa o elimina uno primero.",
+        "rem_not_found": "Informe no encontrado.",
+        "rem_write_err": "No pude actualizar ese informe ahora mismo.",
+        "rem_paused": "⏸ Pausado **{name}**.",
+        "rem_resumed": "▶️ Reanudado **{name}**.",
+        "rem_deleted": "🗑 Eliminado **{name}**.",
+        "rem_updated": "Actualizado **{name}**.",
         "btn_add_brand": "➕ Añadir marca",
         "btn_find_comps": "🔍 Buscar competidores",
         "btn_discover_comps": "🔍 Descubrir competidores",
-        "btn_pricing_tech": "💰 Precios y tecnología",
+        "btn_pricing_tech": "💰 Precios y herramientas",
         "btn_value_pricing": "💰 Propuesta y precios",
         "btn_reviews": "⭐ Buenas y malas reseñas",
         "btn_posts_channels": "📱 Posts y canales",
@@ -346,6 +461,74 @@ STRINGS: dict[str, dict[str, Any]] = {
         "btn_pause_num": "⏸ Pausar #{idx}",
         "btn_resume_num": "▶️ Reanudar #{idx}",
         "btn_delete_num": "🗑 Eliminar #{idx}",
+        "btn_prev_page": "◀️ Ant.",
+        "btn_next_page": "Sig. ▶️",
+        "btn_cancel": "✖️ Cancelar",
+        "btn_approve": "🗑 Aprobar",
+        "btn_approve_delete": "🗑 Aprobar borrado",
+        "btn_approve_brand": "🗑 Aprobar borrar marca",
+        "btn_approve_competitor": "🗑 Aprobar borrar rival",
+        "btn_approve_briefing": "🗑 Aprobar borrado",
+        "btn_open_link": "🌐 Abrir enlace",
+        "inline_the_button_below": "el botón de abajo",
+        "reply_keyboard_rows": (
+            ("🎯 Mis marcas y foco", "🔍 Competidores y precios"),
+            ("⭐ Reseñas y quejas", "⚔️ Marketing, posts y DAFO"),
+        ),
+        "reply_kb_map": {
+            "🎯 Mis marcas y foco": "Muéstrame mis marcas guardadas y mi foco activo.",
+            "🔍 Competidores y precios": (
+                "Muéstrame los competidores de mi marca activa y analicemos su propuesta de valor y precios."
+            ),
+            "⭐ Reseñas y quejas": "Busca buenas y malas reseñas de clientes para los competidores de mi marca activa.",
+            "⚔️ Marketing, posts y DAFO": (
+                "Analiza las mejores publicaciones de LinkedIn y X y los canales de marketing de mis competidores, "
+                "y crea un análisis DAFO para mi marca activa."
+            ),
+        },
+        "action_prompts": {
+            "ca:act:brands": "Muéstrame mis marcas guardadas y mi foco activo.",
+            "ca:act:discover": (
+                "Encuentra los principales competidores directos e indirectos para mi marca activa y resume su estructura de negocio."
+            ),
+            "ca:act:teardown": (
+                "Analiza la propuesta de valor, problemas que resuelven, deseos que cumplen, beneficios, pruebas citadas, "
+                "estructura de precios y herramientas del sitio web de los competidores de mi marca activa."
+            ),
+            "ca:act:reviews": (
+                "Encuentra reseñas buenas (4-5 estrellas) y malas (1-3 estrellas) en G2, ProductHunt, Trustpilot, "
+                "Google Maps y Reddit para los competidores de mi marca activa."
+            ),
+            "ca:act:marketing": (
+                "Extrae y analiza las mejores publicaciones en LinkedIn y X de los competidores de mi marca activa, "
+                "y revisa sus canales de marketing, anuncios pagos, identidad de marca y recorrido del cliente."
+            ),
+            "ca:act:swot": (
+                "Realiza un análisis DAFO, un plan de diferenciación y genera un gráfico de posicionamiento 2x2 "
+                "comparando mi marca activa con sus competidores."
+            ),
+            "ca:prompt:add_brand": (
+                "Quiero añadir una de mis marcas (hasta 3 en total) para analizar la competencia. "
+                "Pregúntame el nombre de la marca, su web y a qué se dedica."
+            ),
+        },
+        "cmd_teardown_target": (
+            "Analiza la propuesta de valor, problemas que resuelven, deseos que cumplen, beneficios, pruebas citadas, "
+            "estructura de precios y herramientas del sitio web de '{target}' (comparado con mi marca activa)."
+        ),
+        "cmd_reviews_target": (
+            "Encuentra reseñas buenas (4-5 estrellas) y malas (1-3 estrellas) en G2, ProductHunt, Trustpilot, "
+            "Google Maps y Reddit para '{target}' (comparado con mi marca activa)."
+        ),
+        "cmd_marketing_target": (
+            "Extrae y analiza las mejores publicaciones en LinkedIn y X de '{target}', y revisa sus "
+            "canales de marketing, anuncios pagos, identidad de marca y recorrido del cliente (comparado con mi marca activa)."
+        ),
+        "cmd_swot_target": (
+            "Realiza un análisis DAFO, un plan de diferenciación y genera un gráfico de posicionamiento 2x2 "
+            "comparando mi marca activa frente a '{target}'."
+        ),
+        "cmd_target_suffix": "{base}\n\nObjetivo: {target}",
         "fallback_steps": (
             "🔎 Investigando inteligencia competitiva…",
             "💰 Comparando precios, posicionamiento y reseñas…",
@@ -355,7 +538,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         "tool_phases": {
             "competitor_brand_focus": "🎯 Cargando el contexto de tu marca activa…",
             "competitor_discover": "🔍 Descubriendo competidores directos e indirectos…",
-            "competitor_analyze_website": "💰 Revisando precios, posicionamiento y tecnología web…",
+            "competitor_analyze_website": "💰 Revisando precios, posicionamiento y herramientas web…",
             "competitor_fetch_reviews": "⭐ Recopilando reseñas reales y quejas de clientes…",
             "competitor_social_and_channels": "📣 Analizando LinkedIn, X y canales de marketing…",
             "competitor_render_matrix": "📊 Creando análisis DAFO y mapa 2×2…",
@@ -365,7 +548,7 @@ STRINGS: dict[str, dict[str, Any]] = {
             "cronjob_manage": "⏰ Actualizando tu calendario de informes…",
             "cronjob": "⏰ Actualizando tu calendario de informes…",
         },
-        "heartbeat_default_stem": "Trabajando en tu investigación",
+        "heartbeat_default_stem": "🔎 Trabajando en tu investigación",
         "heartbeat_short": "{stem} (trabajando en segundo plano, espera un momento)…",
         "heartbeat_long": "{stem} ({elapsed} transcurridos, trabajando en segundo plano, espera unos minutos)…",
         "cb_not_authorized": "No autorizado.",
@@ -374,13 +557,24 @@ STRINGS: dict[str, dict[str, Any]] = {
         "cb_focus_fail": "No se pudo cambiar de marca.",
         "cb_undelivered": "⚠️ No pude iniciar esa acción ahora mismo, envíala como mensaje.",
         "cb_undelivered_toast": "No pude iniciar eso ahora mismo, envíalo como mensaje.",
+        "cb_confirm_delete_toast": "Confirma la eliminación abajo.",
+        "cb_confirm_delete_briefing": (
+            "⚠️ **¿Eliminar el informe «{name}»?**\n\n"
+            "Pulsa **Cancelar** para mantenerlo o **Aprobar borrado** para eliminarlo."
+        ),
+        "cb_expired_confirm": "Ese botón de confirmación caducó. Vuelve a intentarlo si aún quieres eliminarlo.",
+        "cb_cancelled": "Cancelado. No se eliminó nada.",
+        "cb_cancelled_removal": "✖️ Cancelado. No se eliminó nada.",
+        "cb_removed_brand": "🗑 Marca **{name}** eliminada.",
+        "cb_removed_competitor": "🗑 Competidor **{name}** eliminado.",
+        "cb_remove_failed": "No se pudo completar esa eliminación ahora mismo.",
     },
     "fr-FR": {
         "welcome_new": (
             "🕵️ **Bonjour, bienvenue dans votre Agent d'Analyse Concurrentielle !**\n\n"
             "Je vous aide à suivre votre marché de près sans ouvrir vingt onglets. "
             "Dites-moi quels sont vos concurrents (ou laissez-moi les trouver pour vous) et nous décortiquons ensemble leurs tarifs, "
-            "leur pile technique, leurs avis clients, leurs publicités et leur positionnement.\n\n"
+            "les outils de leur site, leurs avis clients, leurs publicités et leur positionnement.\n\n"
             "Commencez par me donner le nom et le site de votre marque (jusqu'à 3 marques) et c'est parti."
         ),
         "welcome_back": (
@@ -397,7 +591,7 @@ STRINGS: dict[str, dict[str, Any]] = {
             "**0. Repartir à zéro à tout moment (`/new`)**\n"
             "Lance une conversation propre. Vos marques enregistrées, concurrents et briefings restent intacts.\n\n"
             "**1. Enregistrez jusqu'à 3 marques et choisissez votre focus (`/brands` ou `/brand`)**\n"
-            "Ajoutez jusqu'à 3 marques ou entreprises que vous souhaitez comparer. "
+            "Ajoutez jusqu'à 3 marques ou entreprises que vous souhaitez comparer (ex. : *1. Acme*, *2. Northstar*, *3. Marque 3*). "
             "Sélectionnez toujours la **Marque active** pour adapter chaque analyse.\n\n"
             "**2. Découvrez ou ajoutez des concurrents (`/competitors`)**\n"
             'Demandez *"Trouve les concurrents de ma marque active"* ou *"Ajoute Lindy (lindy.ai) comme concurrent"*.\n\n'
@@ -407,7 +601,8 @@ STRINGS: dict[str, dict[str, Any]] = {
             "• `/marketing` : Analyse de leurs meilleurs posts LinkedIn et X, publicités, canaux et parcours client\n"
             "• `/swot` : Analyse SWOT complète, plan de différenciation et graphique de positionnement 2×2\n"
             "• `/reminders` : Planifiez jusqu'à 5 briefings récurrents de veille concurrentielle\n"
-            "• `/credits` : Consultez vos dépenses quotidiennes, hebdomadaires ou mensuelles et votre facturation OpenRouter"
+            "• `/credits` : Consultez vos dépenses quotidiennes, hebdomadaires ou mensuelles et votre facturation OpenRouter\n"
+            "• `/keys` : Voir, ajouter ou mettre à jour vos clés API de fournisseurs"
         ),
         "help_marker": "comment utiliser votre assistant d'analyse concurrentielle",
         "credits_exhausted": (
@@ -451,7 +646,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         "slot_empty": "**Emplacement {slot} :** *[Vide, donnez un nom de marque et un site pour l'ajouter]*",
         "open_slots_hint": (
             "\n💡 Vous avez **{open_count} emplacement(s) libre(s)**. Répondez avec le nom et le site de votre marque "
-            '(ex. : *"Ajoute ma marque Tuik sur tuik.ai"*) pour l\'enregistrer.'
+            '(ex. : *"Ajoute ma marque Acme sur acme.com"*) pour l\'enregistrer.'
         ),
         "all_slots_filled": (
             "\n💡 Les 3 emplacements sont utilisés. Appuyez sur une marque ci-dessus pour changer le focus actif "
@@ -461,12 +656,20 @@ STRINGS: dict[str, dict[str, Any]] = {
         "pick_focus_marker": "choisissez d'abord sur quelle marque",
         "competitors_card_header": "🔍 **Concurrents de {name}**\n",
         "competitors_card_marker": "concurrents de ",
-        "competitors_tap_hint": "\nAppuyez sur une action ci-dessous pour analyser ces concurrents, ou indiquez un autre nom/site pour l'ajouter.",
+        "competitors_tap_hint": (
+            "\nAppuyez sur une action ci-dessous pour analyser ces concurrents, utilisez `/brands` pour changer de marque "
+            "ou indiquez un autre nom/site pour l'ajouter."
+        ),
         "competitors_empty": (
             "Aucun concurrent enregistré sous **{name}** pour l'instant.\n\n"
             "Appuyez sur **🔍 Découvrir des concurrents** ci-dessous pour trouver des entreprises similaires automatiquement, "
             'ou envoyez un nom/domaine (ex. : *"Ajoute Lindy sur lindy.ai"*).'
         ),
+        "cat_direct": "Direct",
+        "cat_indirect": "Indirect",
+        "saved_report_one": " · 1 rapport enregistré",
+        "saved_reports_many": " · {count} rapports enregistrés",
+        "schedule_default": "programmé",
         "reminders_card_marker": "vos briefings de veille concurrentielle",
         "reminders_read_err": (
             "⚠️ **Vos briefings de veille concurrentielle**\n\nImpossible de lire vos briefings enregistrés pour le moment. "
@@ -481,10 +684,19 @@ STRINGS: dict[str, dict[str, Any]] = {
         ),
         "reminders_active": "🟢 Actif",
         "reminders_paused": "⏸ En pause",
+        "reminders_page_line": "\n*Commandes ci-dessous pour le briefing #{idx} sur {total} :*",
+        "rem_read_err": "Impossible de lire vos briefings pour le moment.",
+        "rem_cap_err": "Vous avez déjà {max_crons} briefings actifs. Mettez-en un en pause ou supprimez-le d'abord.",
+        "rem_not_found": "Briefing introuvable.",
+        "rem_write_err": "Impossible de mettre à jour ce briefing pour le moment.",
+        "rem_paused": "⏸ **{name}** mis en pause.",
+        "rem_resumed": "▶️ **{name}** repris.",
+        "rem_deleted": "🗑 **{name}** supprimé.",
+        "rem_updated": "**{name}** mis à jour.",
         "btn_add_brand": "➕ Ajouter une marque",
         "btn_find_comps": "🔍 Trouver des concurrents",
         "btn_discover_comps": "🔍 Découvrir des concurrents",
-        "btn_pricing_tech": "💰 Tarifs & stack web",
+        "btn_pricing_tech": "💰 Tarifs & outils web",
         "btn_value_pricing": "💰 Offre & tarifs",
         "btn_reviews": "⭐ Bons & mauvais avis",
         "btn_posts_channels": "📱 Posts & canaux",
@@ -495,6 +707,74 @@ STRINGS: dict[str, dict[str, Any]] = {
         "btn_pause_num": "⏸ Pause #{idx}",
         "btn_resume_num": "▶️ Reprendre #{idx}",
         "btn_delete_num": "🗑 Supprimer #{idx}",
+        "btn_prev_page": "◀️ Préc.",
+        "btn_next_page": "Suiv. ▶️",
+        "btn_cancel": "✖️ Annuler",
+        "btn_approve": "🗑 Approuver",
+        "btn_approve_delete": "🗑 Confirmer",
+        "btn_approve_brand": "🗑 Supprimer la marque",
+        "btn_approve_competitor": "🗑 Supprimer le rival",
+        "btn_approve_briefing": "🗑 Confirmer",
+        "btn_open_link": "🌐 Ouvrir le lien",
+        "inline_the_button_below": "le bouton ci-dessous",
+        "reply_keyboard_rows": (
+            ("🎯 Mes marques & focus", "🔍 Concurrents & tarifs"),
+            ("⭐ Avis & critiques", "⚔️ Marketing, posts & SWOT"),
+        ),
+        "reply_kb_map": {
+            "🎯 Mes marques & focus": "Affiche mes marques enregistrées et ma marque active.",
+            "🔍 Concurrents & tarifs": (
+                "Affiche les concurrents suivis pour ma marque active et analysons leur offre et leurs tarifs."
+            ),
+            "⭐ Avis & critiques": "Trouve les avis positifs et négatifs des clients sur les concurrents de ma marque active.",
+            "⚔️ Marketing, posts & SWOT": (
+                "Analyse les meilleurs posts LinkedIn et X ainsi que les canaux marketing de mes concurrents, "
+                "et construis un SWOT pour ma marque active."
+            ),
+        },
+        "action_prompts": {
+            "ca:act:brands": "Affiche mes marques enregistrées et ma marque active.",
+            "ca:act:discover": (
+                "Trouve les principaux concurrents directs et indirects de ma marque active et résume leur structure d'entreprise."
+            ),
+            "ca:act:teardown": (
+                "Analyse la proposition de valeur, les problèmes résolus, les désirs comblés, les bénéfices, les preuves citées, "
+                "la structure tarifaire et les outils du site des concurrents de ma marque active."
+            ),
+            "ca:act:reviews": (
+                "Trouve les avis positifs (4-5 étoiles) et négatifs (1-3 étoiles) sur G2, ProductHunt, Trustpilot, "
+                "Google Maps et Reddit pour les concurrents de ma marque active."
+            ),
+            "ca:act:marketing": (
+                "Extrais et décortique les meilleurs posts LinkedIn et X des concurrents de ma marque active, "
+                "et examine leurs canaux marketing, publicités payantes, identité de marque et parcours client."
+            ),
+            "ca:act:swot": (
+                "Réalise une analyse SWOT, un plan de différenciation et génère un graphique de positionnement 2x2 "
+                "comparant ma marque active à ses concurrents."
+            ),
+            "ca:prompt:add_brand": (
+                "Je veux ajouter une de mes marques (jusqu'à 3 au total) pour l'analyse concurrentielle. "
+                "Demande-moi le nom de la marque, son site web et ce qu'elle fait."
+            ),
+        },
+        "cmd_teardown_target": (
+            "Analyse la proposition de valeur, les problèmes résolus, les désirs comblés, les bénéfices, les preuves citées, "
+            "la structure tarifaire et les outils du site pour '{target}' (par rapport à ma marque active)."
+        ),
+        "cmd_reviews_target": (
+            "Trouve les avis positifs (4-5 étoiles) et négatifs (1-3 étoiles) sur G2, ProductHunt, Trustpilot, "
+            "Google Maps et Reddit pour '{target}' (par rapport à ma marque active)."
+        ),
+        "cmd_marketing_target": (
+            "Extrais et décortique les meilleurs posts LinkedIn et X pour '{target}', et examine ses "
+            "canaux marketing, publicités payantes, identité de marque et parcours client (par rapport à ma marque active)."
+        ),
+        "cmd_swot_target": (
+            "Réalise une analyse SWOT, un plan de différenciation et génère un graphique de positionnement 2x2 "
+            "comparant ma marque active à '{target}'."
+        ),
+        "cmd_target_suffix": "{base}\n\nCible : {target}",
         "fallback_steps": (
             "🔎 Recherche d'intelligence concurrentielle…",
             "💰 Comparaison des tarifs, du positionnement et des avis…",
@@ -514,7 +794,7 @@ STRINGS: dict[str, dict[str, Any]] = {
             "cronjob_manage": "⏰ Mise à jour de votre planning de veille…",
             "cronjob": "⏰ Mise à jour de votre planning de veille…",
         },
-        "heartbeat_default_stem": "Recherche en cours",
+        "heartbeat_default_stem": "🔎 Recherche en cours",
         "heartbeat_short": "{stem} (traitement en arrière-plan, merci de patienter un instant)…",
         "heartbeat_long": "{stem} ({elapsed} écoulées, traitement en arrière-plan, merci de patienter quelques minutes)…",
         "cb_not_authorized": "Non autorisé.",
@@ -523,13 +803,24 @@ STRINGS: dict[str, dict[str, Any]] = {
         "cb_focus_fail": "Impossible de changer de marque.",
         "cb_undelivered": "⚠️ Impossible de lancer cela à l'instant, veuillez l'envoyer par message.",
         "cb_undelivered_toast": "Impossible de lancer cela à l'instant, envoyez-le par message.",
+        "cb_confirm_delete_toast": "Confirmez la suppression ci-dessous.",
+        "cb_confirm_delete_briefing": (
+            "⚠️ **Supprimer le briefing « {name} » ?**\n\n"
+            "Appuyez sur **Annuler** pour le conserver ou sur **Confirmer** pour le supprimer."
+        ),
+        "cb_expired_confirm": "Ce bouton de confirmation a expiré. Réessayez si vous souhaitez toujours supprimer cet élément.",
+        "cb_cancelled": "Annulé. Rien n'a été supprimé.",
+        "cb_cancelled_removal": "✖️ Annulé. Rien n'a été supprimé.",
+        "cb_removed_brand": "🗑 Marque **{name}** supprimée.",
+        "cb_removed_competitor": "🗑 Concurrent **{name}** supprimé.",
+        "cb_remove_failed": "Impossible de terminer cette suppression pour le moment.",
     },
     "pt-PT": {
         "welcome_new": (
             "🕵️ **Olá, bem-vindo ao teu Agente de Análise da Concorrência!**\n\n"
             "Ajudo-te a acompanhar o teu mercado de perto sem teres de abrir dezenas de separadores. "
             "Diz-me contra quem competes (ou deixa-me encontrá-los por ti) e analisamos juntos preços, "
-            "tecnologia do site, avaliações de clientes, anúncios e posicionamento.\n\n"
+            "ferramentas do site, avaliações de clientes, anúncios e posicionamento.\n\n"
             "Começa por me dizer o nome e o site da tua marca (podes acompanhar até 3) e arrancamos já."
         ),
         "welcome_back": (
@@ -546,17 +837,18 @@ STRINGS: dict[str, dict[str, Any]] = {
             "**0. Começar de novo a qualquer momento (`/new`)**\n"
             "Limpa a conversa atual. As tuas marcas guardadas, concorrentes e resumos ficam exatamente como estavam.\n\n"
             "**1. Guarda até 3 das tuas marcas e escolhe o foco (`/brands` ou `/brand`)**\n"
-            "Guarda até 3 marcas ou empresas tuas que queiras comparar. "
+            "Guarda até 3 marcas ou empresas tuas que queiras comparar (p. ex. *1. Acme*, *2. Northstar*, *3. Marca 3*). "
             "Escolhe sempre qual está em **Foco ativo** para que cada análise seja feita à medida dessa marca.\n\n"
             "**2. Descobre ou adiciona concorrentes (`/competitors`)**\n"
             'Pede *"Encontra concorrentes para a minha marca ativa"* ou *"Adiciona a Lindy (lindy.ai) como concorrente"*.\n\n'
             "**3. Lança qualquer análise aprofundada:**\n"
-            "• `/teardown`: Problemas resolvidos, proposta de valor, provas, preços e tecnologia do site\n"
+            "• `/teardown`: Problemas resolvidos, proposta de valor, provas, preços e ferramentas do site\n"
             "• `/reviews`: Avaliações positivas (4-5★) vs. negativas (1-3★) no G2, ProductHunt, Trustpilot, Google Maps e Reddit\n"
             "• `/marketing`: Análise das melhores publicações no LinkedIn e X, anúncios pagos, canais e percurso do cliente\n"
             "• `/swot`: Análise SWOT completa, plano de diferenciação e gráfico de posicionamento 2×2\n"
             "• `/reminders`: Agenda até 5 resumos periódicos de vigilância da concorrência\n"
-            "• `/credits`: Consulta gastos diários, semanais ou mensais e faturação OpenRouter"
+            "• `/credits`: Consulta gastos diários, semanais ou mensais e faturação OpenRouter\n"
+            "• `/keys`: Ver, adicionar ou atualizar as tuas chaves API de fornecedores"
         ),
         "help_marker": "como usar o teu assistente de análise da concorrência",
         "credits_exhausted": (
@@ -600,7 +892,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         "slot_empty": "**Espaço {slot}:** *[Vazio, diz-me o nome e site da marca para adicionar]*",
         "open_slots_hint": (
             "\n💡 Tens **{open_count} espaço(s) livre(s)**. Responde com o nome e o site da tua marca "
-            '(por exemplo, *"Adiciona a minha marca Tuik em tuik.ai"*) para a guardar.'
+            '(por exemplo, *"Adiciona a minha marca Acme em acme.com"*) para a guardar.'
         ),
         "all_slots_filled": (
             "\n💡 Todos os 3 espaços estão preenchidos. Toca numa marca acima para mudar o foco ativo "
@@ -610,12 +902,20 @@ STRINGS: dict[str, dict[str, Any]] = {
         "pick_focus_marker": "escolhe primeiro em qual das tuas marcas",
         "competitors_card_header": "🔍 **Concorrentes de {name}**\n",
         "competitors_card_marker": "concorrentes de ",
-        "competitors_tap_hint": "\nToca numa ação abaixo para analisar estes concorrentes, ou indica o nome/site de outro para o adicionar.",
+        "competitors_tap_hint": (
+            "\nToca numa ação abaixo para analisar estes concorrentes, usa `/brands` para mudar de marca "
+            "ou indica o nome/site de outro para o adicionar."
+        ),
         "competitors_empty": (
             "Ainda não há concorrentes guardados para **{name}**.\n\n"
             "Toca em **🔍 Descobrir concorrentes** abaixo para encontrar empresas semelhantes automaticamente, "
             'ou envia um nome/domínio (por exemplo, *"Adiciona a Lindy em lindy.ai"*).'
         ),
+        "cat_direct": "Direto",
+        "cat_indirect": "Indireto",
+        "saved_report_one": " · 1 relatório guardado",
+        "saved_reports_many": " · {count} relatórios guardados",
+        "schedule_default": "agendado",
         "reminders_card_marker": "os teus resumos de vigilância da concorrência",
         "reminders_read_err": (
             "⚠️ **Os teus resumos de vigilância da concorrência**\n\nNão consegui ler os teus resumos guardados agora mesmo. "
@@ -630,10 +930,19 @@ STRINGS: dict[str, dict[str, Any]] = {
         ),
         "reminders_active": "🟢 Ativo",
         "reminders_paused": "⏸ Pausado",
+        "reminders_page_line": "\n*Controlos abaixo para o resumo #{idx} de {total}:*",
+        "rem_read_err": "Não consegui ler os teus resumos agora mesmo.",
+        "rem_cap_err": "Já tens {max_crons} resumos ativos. Pausa ou apaga um primeiro.",
+        "rem_not_found": "Resumo não encontrado.",
+        "rem_write_err": "Não foi possível atualizar esse resumo agora mesmo.",
+        "rem_paused": "⏸ **{name}** pausado.",
+        "rem_resumed": "▶️ **{name}** retomado.",
+        "rem_deleted": "🗑 **{name}** apagado.",
+        "rem_updated": "**{name}** atualizado.",
         "btn_add_brand": "➕ Adicionar marca",
         "btn_find_comps": "🔍 Encontrar concorrentes",
         "btn_discover_comps": "🔍 Descobrir concorrentes",
-        "btn_pricing_tech": "💰 Preços e tecnologia",
+        "btn_pricing_tech": "💰 Preços e ferramentas",
         "btn_value_pricing": "💰 Proposta e preços",
         "btn_reviews": "⭐ Boas e más avaliações",
         "btn_posts_channels": "📱 Posts e canais",
@@ -644,6 +953,74 @@ STRINGS: dict[str, dict[str, Any]] = {
         "btn_pause_num": "⏸ Pausar #{idx}",
         "btn_resume_num": "▶️ Retomar #{idx}",
         "btn_delete_num": "🗑 Apagar #{idx}",
+        "btn_prev_page": "◀️ Ant.",
+        "btn_next_page": "Seg. ▶️",
+        "btn_cancel": "✖️ Cancelar",
+        "btn_approve": "🗑 Aprovar",
+        "btn_approve_delete": "🗑 Aprovar apagar",
+        "btn_approve_brand": "🗑 Apagar marca",
+        "btn_approve_competitor": "🗑 Apagar rival",
+        "btn_approve_briefing": "🗑 Aprovar apagar",
+        "btn_open_link": "🌐 Abrir ligação",
+        "inline_the_button_below": "o botão abaixo",
+        "reply_keyboard_rows": (
+            ("🎯 As minhas marcas", "🔍 Concorrentes e preços"),
+            ("⭐ Avaliações e queixas", "⚔️ Marketing, posts e SWOT"),
+        ),
+        "reply_kb_map": {
+            "🎯 As minhas marcas": "Mostra as minhas marcas guardadas e o foco ativo.",
+            "🔍 Concorrentes e preços": (
+                "Mostra os concorrentes acompanhados da minha marca ativa e vamos analisar a proposta de valor e os preços."
+            ),
+            "⭐ Avaliações e queixas": "Encontra boas e más avaliações de clientes sobre os concorrentes da minha marca ativa.",
+            "⚔️ Marketing, posts e SWOT": (
+                "Analisa as melhores publicações no LinkedIn e X e os canais de marketing dos meus concorrentes, "
+                "e constrói uma análise SWOT para a minha marca ativa."
+            ),
+        },
+        "action_prompts": {
+            "ca:act:brands": "Mostra as minhas marcas guardadas e o foco ativo.",
+            "ca:act:discover": (
+                "Encontra os principais concorrentes diretos e indiretos para a minha marca ativa e resume a sua estrutura de negócio."
+            ),
+            "ca:act:teardown": (
+                "Analisa a proposta de valor, problemas resolvidos, desejos atendidos, benefícios, provas citadas, "
+                "estrutura de preços e ferramentas do site dos concorrentes da minha marca ativa."
+            ),
+            "ca:act:reviews": (
+                "Encontra avaliações positivas (4-5 estrelas) e negativas (1-3 estrelas) no G2, ProductHunt, Trustpilot, "
+                "Google Maps e Reddit para os concorrentes da minha marca ativa."
+            ),
+            "ca:act:marketing": (
+                "Obtém e analisa as melhores publicações no LinkedIn e X dos concorrentes da minha marca ativa, "
+                "e examina os canais de marketing, anúncios pagos, identidade de marca e percurso do cliente."
+            ),
+            "ca:act:swot": (
+                "Faz uma análise SWOT, um plano de diferenciação e gera um gráfico de posicionamento 2x2 "
+                "a comparar a minha marca ativa com os seus concorrentes."
+            ),
+            "ca:prompt:add_brand": (
+                "Quero adicionar uma das minhas marcas (até 3 no total) para análise da concorrência. "
+                "Pede-me o nome da marca, o domínio do site e o que faz."
+            ),
+        },
+        "cmd_teardown_target": (
+            "Analisa a proposta de valor, problemas resolvidos, desejos atendidos, benefícios, provas citadas, "
+            "estrutura de preços e ferramentas do site de '{target}' (comparado com a minha marca ativa)."
+        ),
+        "cmd_reviews_target": (
+            "Encontra avaliações positivas (4-5 estrelas) e negativas (1-3 estrelas) no G2, ProductHunt, Trustpilot, "
+            "Google Maps e Reddit para '{target}' (comparado com a minha marca ativa)."
+        ),
+        "cmd_marketing_target": (
+            "Obtém e analisa as melhores publicações no LinkedIn e X de '{target}', e examina os seus "
+            "canais de marketing, anúncios pagos, identidade de marca e percurso do cliente (comparado com a minha marca ativa)."
+        ),
+        "cmd_swot_target": (
+            "Faz uma análise SWOT, um plano de diferenciação e gera um gráfico de posicionamento 2x2 "
+            "a comparar a minha marca ativa frente a '{target}'."
+        ),
+        "cmd_target_suffix": "{base}\n\nAlvo: {target}",
         "fallback_steps": (
             "🔎 A pesquisar inteligência competitiva…",
             "💰 A comparar preços, posicionamento e avaliações…",
@@ -653,7 +1030,7 @@ STRINGS: dict[str, dict[str, Any]] = {
         "tool_phases": {
             "competitor_brand_focus": "🎯 A carregar o contexto da tua marca ativa…",
             "competitor_discover": "🔍 A descobrir concorrentes diretos e indiretos…",
-            "competitor_analyze_website": "💰 A verificar preços, posicionamento e tecnologia do site…",
+            "competitor_analyze_website": "💰 A verificar preços, posicionamento e ferramentas do site…",
             "competitor_fetch_reviews": "⭐ A recolher avaliações reais e queixas de clientes…",
             "competitor_social_and_channels": "📣 A auditar LinkedIn, X e canais de marketing…",
             "competitor_render_matrix": "📊 A criar análise SWOT e gráfico 2×2…",
@@ -663,7 +1040,7 @@ STRINGS: dict[str, dict[str, Any]] = {
             "cronjob_manage": "⏰ A atualizar a programação de resumos…",
             "cronjob": "⏰ A atualizar a programação de resumos…",
         },
-        "heartbeat_default_stem": "A trabalhar na tua pesquisa",
+        "heartbeat_default_stem": "🔎 A trabalhar na tua pesquisa",
         "heartbeat_short": "{stem} (a trabalhar em segundo plano, aguarda um momento)…",
         "heartbeat_long": "{stem} ({elapsed} decorridos, a trabalhar em segundo plano, aguarda alguns minutos)…",
         "cb_not_authorized": "Sem autorização.",
@@ -672,6 +1049,17 @@ STRINGS: dict[str, dict[str, Any]] = {
         "cb_focus_fail": "Não foi possível mudar de marca.",
         "cb_undelivered": "⚠️ Não consegui iniciar essa ação agora mesmo, envia-a por mensagem.",
         "cb_undelivered_toast": "Não consegui iniciar agora mesmo, envia por mensagem.",
+        "cb_confirm_delete_toast": "Confirma a eliminação abaixo.",
+        "cb_confirm_delete_briefing": (
+            "⚠️ **Apagar o resumo «{name}»?**\n\n"
+            "Toca em **Cancelar** para o manter ou em **Aprovar apagar** para o remover."
+        ),
+        "cb_expired_confirm": "Esse botão de confirmação expirou. Tenta novamente se ainda quiseres remover.",
+        "cb_cancelled": "Cancelado. Nada foi removido.",
+        "cb_cancelled_removal": "✖️ Cancelado. Nada foi removido.",
+        "cb_removed_brand": "🗑 Marca **{name}** removida.",
+        "cb_removed_competitor": "🗑 Concorrente **{name}** removido.",
+        "cb_remove_failed": "Não foi possível concluir essa remoção agora mesmo.",
     },
 }
 
@@ -702,6 +1090,33 @@ def get_tool_phase_label(tool_name: str, lang: str | None = None) -> str | None:
         return str(labels[tool_name])
     fallback = STRINGS[DEFAULT_LANG].get("tool_phases") or {}
     return str(fallback[tool_name]) if tool_name in fallback else None
+
+
+def get_action_prompt(key: str, lang: str | None = None) -> str:
+    resolved = normalize_lang(lang) if lang else get_agent_lang()
+    bucket = STRINGS.get(resolved) or STRINGS[DEFAULT_LANG]
+    prompts = bucket.get("action_prompts") or {}
+    if key in prompts:
+        return str(prompts[key])
+    fallback = STRINGS[DEFAULT_LANG].get("action_prompts") or {}
+    return str(fallback.get(key, ""))
+
+
+def get_reply_keyboard_rows(lang: str | None = None) -> list[list[str]]:
+    resolved = normalize_lang(lang) if lang else get_agent_lang()
+    bucket = STRINGS.get(resolved) or STRINGS[DEFAULT_LANG]
+    rows = bucket.get("reply_keyboard_rows") or STRINGS[DEFAULT_LANG]["reply_keyboard_rows"]
+    return [list(row) for row in rows]
+
+
+def all_reply_kb_map() -> dict[str, str]:
+    merged: dict[str, str] = {}
+    for bucket in STRINGS.values():
+        mapping = bucket.get("reply_kb_map")
+        if isinstance(mapping, dict):
+            for k, v in mapping.items():
+                merged[str(k)] = str(v)
+    return merged
 
 
 def all_values(key: str) -> tuple[str, ...]:

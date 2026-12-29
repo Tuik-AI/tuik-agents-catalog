@@ -104,37 +104,25 @@ _COMMAND_PROMPT_ALIASES = {
 }
 
 
-def _format_action_prompt(cmd: str, args: str = "") -> str | None:
+def _format_action_prompt(cmd: str, args: str = "", *, lang: str | None = None) -> str | None:
     canonical = _COMMAND_PROMPT_ALIASES.get(cmd, cmd)
     key = canonical if canonical.startswith("ca:act:") else f"ca:act:{canonical}"
-    base = ACTION_PROMPTS.get(key)
-    if base is None:
+    base = _i18n.get_action_prompt(key, lang=lang)
+    if not base:
         return None
     target = (args or "").strip()
     if not target:
         return base
     action = key.rsplit(":", 1)[-1]
-    if action == "teardown":
-        return (
-            f"Analyze the value proposition, problems solved, desires fulfilled, benefits, cited proof data, "
-            f"pricing structure, and website technographics for '{target}' (compared against my active focus brand)."
-        )
-    if action == "reviews":
-        return (
-            f"Find good (4-5 star) and bad (1-3 star) customer reviews on G2, ProductHunt, Trustpilot, "
-            f"Google Maps, and Reddit for '{target}' (compared against my active focus brand)."
-        )
-    if action == "marketing":
-        return (
-            f"Pull and reverse-engineer the best LinkedIn and X posts for '{target}', and examine their "
-            f"marketing channels, paid ads, brand identity, and customer journey (compared against my active focus brand)."
-        )
-    if action == "swot":
-        return (
-            f"Conduct a SWOT analysis, differentiation playbook, and render a 2x2 positioning matrix chart "
-            f"comparing my active focus brand against '{target}'."
-        )
-    return f"{base}\n\nTarget: {target}"
+    target_keys = {
+        "teardown": "cmd_teardown_target",
+        "reviews": "cmd_reviews_target",
+        "marketing": "cmd_marketing_target",
+        "swot": "cmd_swot_target",
+    }
+    if action in target_keys:
+        return _i18n.t(target_keys[action], lang=lang, target=target)
+    return _i18n.t("cmd_target_suffix", lang=lang, base=base, target=target)
 
 
 async def _rewrite_to_prompt(_source: Any, event: Any) -> dict[str, str]:
@@ -279,6 +267,7 @@ COMMAND_HANDLERS = {
     "reset": cmd_new,
     "stop": cmd_stop,
     "help": lambda _gw, _ev, src, **kw: _send_help(src, **kw),
+    "commands": lambda _gw, _ev, src, **kw: _send_help(src, **kw),
     "start": lambda _gw, _ev, src, **kw: _send_welcome(src, **kw),
     "brands": cmd_brands,
     "brand": cmd_brands,

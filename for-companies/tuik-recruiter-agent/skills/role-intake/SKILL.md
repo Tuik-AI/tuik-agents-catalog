@@ -26,7 +26,7 @@ description: Ingest, parse, save, identify, switch, and calibrate open Job Descr
 2. **Automatic JD Identification:**
    - Before running any search or CV-matching request where the role isn't already explicitly specified by ID, call `rc_role_manage(action="identify", query="<user phrase>")`.
    - **If `status == "matched"`:** Clearly announce the chosen role (e.g. `Using **Senior Python Engineer, Lisbon (Hybrid)**`) and continue smoothly.
-   - **If `status == "ambiguous"`:** List the 2-5 candidate roles cleanly (title + location/client) and ask the recruiter which one they want, interactive buttons will let them pick in 1 tap.
+   - **If `status == "ambiguous"`:** List the 2-4 candidate roles cleanly (title + location/client) and ask the recruiter which one they want, interactive buttons will let them pick in 1 tap.
    - **If `status == "no_match"`:** Offer to pick from saved open roles or create a quick new Role Scorecard from what they just described.
 
 3. **Calibrating a Role from Recruiter Feedback:**

@@ -72,6 +72,7 @@ Just chat naturally (or send a voice note), or tap a shortcut from the Telegram 
 - `/milk`: Manage your pumped milk stash, check expiry dates, or print the 7-day plan
 - `/reminders`: Set gentle reminders (like morning milk expiry checks or medicine times)
 - `/credits`: Check your AI credit status
+- `/keys`: Add or update your OpenRouter API key
 - `/new`: Start a fresh chat
 - `/help`: Show the quick guide
 
@@ -89,11 +90,11 @@ Just chat naturally (or send a voice note), or tap a shortcut from the Telegram 
 ## 🔑 What You Need
 
 ### Accounts (takes 2 minutes)
-1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One single key handles replies, photo checks, web lookup, and voice messages.
-2. **A Telegram bot:** Free from `@BotFather` in Telegram.
+1. **[OpenRouter](https://openrouter.ai/settings/keys):** One single key handles replies, photo checks, web lookup, and voice messages.
+2. **Telegram:** The setup wizard walks you through creating and connecting your private Telegram bot in a tap.
 
 ### Server
-Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($9/month)** runs it smoothly:
+Runs 24/7 on any Mac or Linux computer, or a small cloud server. A starter **Contabo 12 GB VPS ($9/month)** runs it smoothly:
 - [Starter 12 GB VPS ($9/month)](https://www.kqzyfj.com/click-101540368-17323474)
 - [Multi-agent 24 GB VPS ($16.80/month)](https://www.dpbolvw.net/click-101540368-17165317)
 
@@ -101,34 +102,20 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 
 ## 🚀 Quick Setup
 
-### One-command install (easiest)
+Run one command in your terminal to install and connect Parenting Agent:
 
 ```bash
 curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-parenting-agent
 ```
 
-Make sure [Hermes Agent](https://hermes-agent.nousresearch.com/docs) is installed on your Linux server, then run:
-
-```bash
-git clone https://github.com/Tuik-AI/tuik-agents-catalog.git
-cd tuik-agents-catalog
-bash install.sh --agent tuik-parenting-agent
-```
-
-Open `~/.hermes/profiles/tuik-parenting-agent/.env` (`chmod 600`) and add:
-- `OPENROUTER_API_KEY`
-- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS`
-
-Start Parenting Agent:
-
-```bash
-hermes --profile tuik-parenting-agent gateway run
-```
-
-Open Telegram, tap `/start`, introduce your family, and chat in whichever language feels most like home.
+The guided setup walks you through entering your OpenRouter key, connecting Telegram, and starting your agent. Once it finishes, open your new Telegram link, tap `/start`, introduce your family, and chat in whichever language feels most like home.
 
 ---
 
 ## 👋 Wrap-Up
 
 Parenting Agent was built at [tuik.ai](https://tuik.ai) to give parents one warm, dependable place on Telegram for daily baby tracking, food safety, milk stash planning, and honest support without juggling five apps or subscriptions.
+
+---
+
+[Back to Tuik Agents Catalog](../../README.md)

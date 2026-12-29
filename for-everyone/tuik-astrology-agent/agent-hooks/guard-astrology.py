@@ -37,11 +37,6 @@ ALLOWED_TOOLS = {
     "vision_analyze",
     "web_search",
     "web_extract",
-    "openrouter_decide",
-    "openrouter_extract_fields",
-    "openrouter_rerank",
-    "openrouter_embed",
-    "openrouter_everything_config",
     "skills_list",
     "skill_view",
     "memory",
@@ -67,7 +62,8 @@ ALLOWED_SKILLS = {
     "astrological-illustration",
 }
 
-CRON_TOOLS = {"cronjob_manage", "cronjob", "schedule_cronjob"}
+CRON_TOOLS = {"cronjob_manage", "cronjob", "schedule_cronjob", "remove_cronjob"}
+ALLOWED_CRON_DELIVER = {"origin", "telegram"}
 FORBIDDEN_CRON_KEYS = {
     "script",
     "monitor_script",
@@ -92,7 +88,7 @@ SENSITIVE_PATH_RE = re.compile(
 
 _SAFE_IMAGE_ROOTS = tuple(
     (PROFILE_DIR / sub).resolve()
-    for sub in ("image_cache", "cache/images", "cache/generated/images", "cache/vision", "cache")
+    for sub in ("image_cache", "cache/images", "cache/generated/images", "cache/vision")
 )
 _SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
 _DATA_IMAGE_RE = re.compile(
@@ -167,7 +163,7 @@ def _validate_public_url(raw: str) -> str | None:
         try:
             infos = socket.getaddrinfo(host, None)
         except socket.gaierror:
-            return None
+            return "Could not resolve hostname."
         for info in infos:
             addr = info[4][0].split("%", 1)[0]
             try:
@@ -260,8 +256,16 @@ def _check_cronjob(args: dict[str, Any]) -> str | None:
     for bad_key in FORBIDDEN_CRON_KEYS:
         if bad_key in args and args.get(bad_key) not in (None, "", []):
             return f"Parameter '{bad_key}' is not permitted on scheduled briefings."
+    for deliver_key in ("deliver", "failure_deliver"):
+        raw_deliver = args.get(deliver_key)
+        if raw_deliver not in (None, ""):
+            if str(raw_deliver).strip().lower() not in ALLOWED_CRON_DELIVER:
+                return f"Delivery target '{raw_deliver}' is not permitted on scheduled briefings."
     action = str(args.get("action") or "create").strip().lower()
-    if action in {"create", "add", "schedule", "resume"} and CRON_JOBS_FILE.exists():
+    enabling = action in {"create", "add", "schedule", "resume"} or (
+        action == "update" and args.get("enabled") is True
+    )
+    if enabling and CRON_JOBS_FILE.exists():
         try:
             data = json.loads(CRON_JOBS_FILE.read_text(encoding="utf-8"))
             jobs = data.get("jobs", []) if isinstance(data, dict) else []
@@ -285,6 +289,9 @@ _SCOPED_PATH_KEYS = {
 def _validate_single_call(tool_name: str, args: dict[str, Any]) -> str | None:
     if tool_name not in ALLOWED_TOOLS:
         return f"Tool '{tool_name}' is not permitted in Celeste."
+    if tool_name == "astro_manage_profile":
+        if str(args.get("action") or "").strip().lower() == "delete" and args.get("confirmed") is not True:
+            return "Deleting a saved profile requires confirmed=true after explicit user confirmation."
     if tool_name in {"vision_analyze", "image_generate"}:
         err = _check_media_paths(args)
         if err:

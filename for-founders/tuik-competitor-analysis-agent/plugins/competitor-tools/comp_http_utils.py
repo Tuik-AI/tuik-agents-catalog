@@ -376,7 +376,13 @@ def http_json_request(
                 parsed = json.loads(raw)
             except Exception:
                 parsed = {"raw_text": sanitize_untrusted_text(raw, 4000)}
-            return {"ok": True, "status": resp.status, "data": scrub_payload(parsed)}
+            raw_headers = getattr(resp, "headers", None)
+            resp_headers = (
+                {str(k).lower(): str(v) for k, v in raw_headers.items()}
+                if hasattr(raw_headers, "items")
+                else {}
+            )
+            return {"ok": True, "status": resp.status, "headers": resp_headers, "data": scrub_payload(parsed)}
     except urllib.error.HTTPError as exc:
         err_body = ""
         try:

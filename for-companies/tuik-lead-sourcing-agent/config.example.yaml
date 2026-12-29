@@ -21,6 +21,7 @@ web:
 toolsets:
   - skills
   - vision
+  - stt
   - web
   - cronjob
   - delegation
@@ -115,7 +116,7 @@ openrouter:
   response_cache: true
   response_cache_ttl: 300
 display:
-  memory_notifications: false
+  memory_notifications: 'off'
   show_reasoning: false
   suppress_warning_notifications: true
   credits_notices: false
@@ -126,8 +127,8 @@ display:
   interim_assistant_messages: false
   tool_progress_command: false
   tool_preview_length: 0
-  tool_progress: false
-  background_process_notifications: false
+  tool_progress: 'off'
+  background_process_notifications: 'off'
   long_running_notifications: 'off'
   busy_ack_enabled: false
   busy_steer_ack_enabled: false
@@ -165,7 +166,7 @@ skills:
 curator:
   enabled: false
 approvals:
-  mode: false
+  mode: 'off'
   timeout: 60
   cron_mode: deny
   mcp_reload_confirm: true
@@ -192,7 +193,7 @@ logging:
 model_catalog:
   enabled: false
 gateway:
-  strict: false
+  strict: true
   media_delivery_allow_dirs:
     - __HERMES_PROFILE_DIR__/workspace/exports
   trust_recent_files: true
@@ -223,6 +224,7 @@ platform_toolsets:
   cli:
     - skills
     - vision
+    - stt
     - web
     - cronjob
     - delegation
@@ -231,6 +233,7 @@ platform_toolsets:
   slack:
     - skills
     - vision
+    - stt
     - web
     - cronjob
     - delegation
@@ -239,6 +242,7 @@ platform_toolsets:
   telegram:
     - skills
     - vision
+    - stt
     - web
     - cronjob
     - delegation
@@ -267,9 +271,10 @@ platforms:
         - reminders
         - credits
         - billing
+        - keys
       command_menu:
         priority_mode: replace
-        max_commands: 10
+        max_commands: 12
         priority:
           - new
           - icp
@@ -280,6 +285,8 @@ platforms:
           - connect
           - reminders
           - credits
+          - keys
+          - stop
           - help
   slack:
     gateway_restart_notification: false
@@ -306,6 +313,7 @@ platforms:
         - reminders
         - credits
         - billing
+        - keys
       group_user_allowed_commands:
         - new
         - reset
@@ -320,6 +328,7 @@ platforms:
         - reminders
         - credits
         - billing
+        - keys
       unauthorized_dm_behavior: ignore
       rich_blocks: true
       native_task_cards: true
@@ -360,19 +369,11 @@ telemetry:
 platform_hints:
   slack:
     replace: >-
-      You are in a Slack workspace helping your user with B2B ICP definition, lead sourcing, contact enrichment, and syncing lists to CRM (HubSpot, Pipedrive, Attio), Google Sheets, or Google Docs. Standard markdown is auto-converted to Slack formatting. Present leads and companies as concise cards (bold name/link + score + post link on first line, fit reason and opener below, blank line between cards — never use --- dividers). Show all leads inline when <=20, or top 15-20 with in-chat pagination when 21-100. NEVER generate or attach a CSV file unless there are more than 100 leads or the user explicitly asks for a CSV. Only render a Markdown pipe table when the user explicitly asks for a table (never inside a code block). Never use italics anywhere. Always reply in text (no voice/audio replies).
+      You are in a Slack workspace helping your user with B2B ICP definition, lead sourcing, contact enrichment, confirm-first email and social outreach (Gmail, Outlook, LinkedIn, X), and syncing lists to CRM (HubSpot, Pipedrive, Attio), Google Sheets, or Google Docs. Standard markdown is auto-converted to Slack formatting. Present leads and companies as concise cards (bold name/link + score + post link on first line, fit reason and opener below, blank line between cards, never use --- dividers). Show all leads inline when <=20, or top 15-20 with in-chat pagination when 21-100. NEVER generate or attach a CSV file unless there are more than 100 leads or the user explicitly asks for a CSV. Only render a Markdown pipe table when the user explicitly asks for a table (never inside a code block). Never use italics anywhere. Always reply in text (no voice/audio replies).
 
   telegram:
     replace: >-
-      You are in Telegram helping your user with B2B ICP definition, lead sourcing, contact enrichment, and syncing lists to CRM (HubSpot, Pipedrive, Attio), Google Sheets, or Google Docs. Telegram renders plain text only: no tables, no rich blocks, no code-block wrappers. Present leads and companies as concise cards (bold name/link + score + post link on the first line, fit reason and opener below, blank line between cards — never use --- dividers). Show all leads inline when <=20, or top 15-20 with in-chat pagination when 21-100. NEVER generate or attach a CSV file on Telegram unless there are more than 100 leads or the user explicitly asks for a CSV. Use **bold** for emphasis only; never use italics and never render Markdown pipe tables. For any paid sourcing run or CRM/Sheets/Docs write, show the target, count and estimated USD cost, and wait for explicit approval before running it. Always reply in text (no voice/audio replies).
-onboarding:
-  seen:
-    profile_build_offered: true
-tts:
-  provider: openrouter-everything
-  openrouter-everything:
-    model: fish-audio/drama-3
-    voice: bf322df2096a46f18c579d0baa36f41d
+      You are in Telegram helping your user with B2B ICP definition, lead sourcing, contact enrichment, confirm-first email and social outreach (Gmail, Outlook, LinkedIn, X), and syncing lists to CRM (HubSpot, Pipedrive, Attio), Google Sheets, or Google Docs. Telegram renders plain text only: no tables, no rich blocks, no code-block wrappers. Present leads and companies as concise cards (bold name/link + score + post link on the first line, fit reason and opener below, blank line between cards, never use --- dividers). Show all leads inline when <=20, or top 15-20 with in-chat pagination when 21-100. NEVER generate or attach a CSV file on Telegram unless there are more than 100 leads or the user explicitly asks for a CSV. Use **bold** for emphasis only; never use italics and never render Markdown pipe tables. For any paid sourcing run, outreach send, or CRM/Sheets/Docs write, show the target, count and estimated USD cost, and wait for explicit approval before running it. Always reply in text (no voice/audio replies).
 _config_version: 58
 voice:
   voice_chat_mode: chained

@@ -124,7 +124,7 @@ def _default_family_state() -> dict[str, Any]:
             "name": "",
             "role": "",
             "language": "",
-            "timezone": "Europe/Madrid",
+            "timezone": "UTC",
             "expecting": False,
             "due_date": "",
             "household": "",
@@ -202,7 +202,7 @@ def update_parent_info(args: dict[str, Any], path: Path | None = None) -> dict[s
             return {"ok": False, "message": "language must be one of: en, es, pt, pt-PT, fr, de, it, nl."}
         parent["language"] = lang
     if "timezone" in args and args["timezone"] is not None:
-        parent["timezone"] = _clean_str(args["timezone"], 64) or "Europe/Madrid"
+        parent["timezone"] = _clean_str(args["timezone"], 64) or "UTC"
     if "expecting" in args and args["expecting"] is not None:
         parent["expecting"] = bool(args["expecting"])
     if "due_date" in args and args["due_date"] is not None:
@@ -427,11 +427,11 @@ def _time_of_day_band(hour: int) -> str:
 def _resolve_parent_timezone(parent: dict[str, Any]) -> tuple[str, Any]:
     from zoneinfo import ZoneInfo
 
-    tz_name = str(parent.get("timezone") or "Europe/Madrid").strip() or "Europe/Madrid"
+    tz_name = str(parent.get("timezone") or "UTC").strip() or "UTC"
     try:
         return tz_name, ZoneInfo(tz_name)
     except Exception:
-        return "Europe/Madrid", ZoneInfo("Europe/Madrid")
+        return "UTC", ZoneInfo("UTC")
 
 
 def _summarize_family_context(parent: dict[str, Any], kids: list[dict[str, Any]]) -> str:

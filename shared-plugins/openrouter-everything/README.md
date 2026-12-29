@@ -21,14 +21,14 @@ You can change each model. The search and fetch defaults use DeepSeek to call Op
 
 | Capability | Hermes surface | Default model or tool | OpenRouter endpoint |
 | --- | --- | --- | --- |
-| Text setting | `text` | `deepseek/deepseek-v4.1-flash-1017` | `POST /api/v1/chat/completions` |
+| Text setting | `text` | `deepseek/deepseek-v4.1-flash-1214` | `POST /api/v1/chat/completions` |
 | Web search | `web_search` provider | `openrouter:web_search`, DeepSeek, `engine=auto` | `POST /api/v1/chat/completions` |
 | Web fetch | `web_extract` provider | `openrouter:web_fetch`, DeepSeek, `engine=openrouter` | `POST /api/v1/chat/completions` |
 | Image generation | `image_generate` provider | `google/gemini-nano-banana-2.1` | `POST /api/v1/chat/completions` or `POST /api/v1/images/generations` |
 | Video generation | `video_generate` provider | `alibaba/wan-3.0-prime` | `POST /api/v1/videos` |
 | Text to speech | `text_to_speech` provider | `fish-audio/drama-3` | `POST /api/v1/audio/speech` |
 | Speech to text | `transcribe_audio` provider | `openai/whisper-large-v3-turbo` | `POST /api/v1/audio/transcriptions` |
-| Decisions | `openrouter_decide` tool | `typesafe/jev-1.14` | `POST /api/alpha/decisions` |
+| Decisions | `openrouter_decide` tool | `~google/gemini-decision-latest` | `POST /api/v1/decisions` |
 | Field extraction | `openrouter_extract_fields` tool | `cloudflare/clairic` | `POST /api/alpha/extractions` |
 | Reranking | `openrouter_rerank` tool | `cohere/rerank-v3.5` | `POST /api/v1/rerank` |
 | Embeddings | `openrouter_embed` tool | `google/gemini-embedding-2` | `POST /api/v1/embeddings` |
@@ -37,7 +37,7 @@ The plugin's `text` setting does not change your main Hermes chat model. Configu
 
 ### Environment overrides
 
-`OPENROUTER_BASE_URL` overrides the default v1 API base, `https://openrouter.ai/api/v1`. The configured base receives the same OpenRouter authorization header, so use a trusted endpoint. Decisions and extractions derive an `/api/alpha` base from it; for those two APIs, the override must be an HTTP(S) URL ending in `/api/v1`, without embedded credentials, query parameters or fragments.
+`OPENROUTER_BASE_URL` overrides the default v1 API base, `https://openrouter.ai/api/v1`. The configured base receives the same OpenRouter authorization header, so use a trusted endpoint. `~`-prefixed decision models (such as `~google/gemini-decision-latest`) post directly to `<base_url>/decisions` (`POST /api/v1/decisions`). Extractions and legacy alpha decision models derive an `/api/alpha` base from it; for those APIs, the override must be an HTTP(S) URL ending in `/api/v1`, without embedded credentials, query parameters or fragments.
 
 Each model can also be set with `OPENROUTER_<CAPABILITY>_MODEL`, where `<CAPABILITY>` is one of `TEXT`, `WEB_SEARCH`, `WEB_FETCH`, `IMAGE_GEN`, `VIDEO_GEN`, `TTS`, `STT`, `DECISION`, `EXTRACTION`, `RERANK` or `EMBEDDINGS` (for example, `OPENROUTER_IMAGE_GEN_MODEL`). Resolution order is an explicit per-call model, then the environment override, `openrouter_everything.<capability>` in Hermes configuration, a supported native Hermes model setting, and finally the defaults above.
 
@@ -105,8 +105,8 @@ When the catalog is available, an incompatible model produces an explanation and
 
 ## 🔐 Privacy and disclosure
 
-- **OpenRouter v1 network:** Using the configured v1 base (default `https://openrouter.ai/api/v1`), the plugin calls `GET /models?output_modalities=all`, `GET /images/models` and `GET /videos/models` for metadata; `POST /chat/completions` for search, fetch and chat-based images; `POST /images/generations`; `POST /videos`, `GET /videos/{job_id}` and `GET /videos/{job_id}/content`; `POST /audio/speech`; `POST /audio/transcriptions`; `POST /rerank`; and `POST /embeddings`.
-- **OpenRouter alpha network:** Decisions and extractions call `POST <derived-alpha-base>/decisions` and `POST <derived-alpha-base>/extractions`, defaulting to `POST https://openrouter.ai/api/alpha/decisions` and `POST https://openrouter.ai/api/alpha/extractions`. The alpha base is derived from `OPENROUTER_BASE_URL`; unsupported override formats fail before a request is made.
+- **OpenRouter v1 network:** Using the configured v1 base (default `https://openrouter.ai/api/v1`), the plugin calls `GET /models?output_modalities=all`, `GET /images/models` and `GET /videos/models` for metadata; `POST /chat/completions` for search, fetch and chat-based images; `POST /images/generations`; `POST /videos`, `GET /videos/{job_id}` and `GET /videos/{job_id}/content`; `POST /audio/speech`; `POST /audio/transcriptions`; `POST /decisions` (for `~`-prefixed v1 decision models such as `~google/gemini-decision-latest`); `POST /rerank`; and `POST /embeddings`.
+- **OpenRouter alpha network:** Extractions (and legacy alpha decision models) call `POST <derived-alpha-base>/extractions` (and `POST <derived-alpha-base>/decisions`), defaulting to `POST https://openrouter.ai/api/alpha/extractions` and `POST https://openrouter.ai/api/alpha/decisions`. The alpha base is derived from `OPENROUTER_BASE_URL`; unsupported override formats fail before a request is made.
 - **Other hosts and submitted data:** Image responses may cause downloads from media URLs returned by OpenRouter on other hosts. Search queries, prompts, documents, target URLs and other tool inputs are sent to OpenRouter. Remote reference-image URLs are passed to OpenRouter; local reference images and audio files are read and uploaded as request data. Web-fetch targets are retrieved by OpenRouter's server-side tooling rather than directly by this plugin.
 - **Credentials:** The plugin reads `OPENROUTER_API_KEY`, `OPENROUTER_BASE_URL` and the documented model overrides through Hermes's profile-scoped secret access. When configured, the API key is sent as a bearer token to the configured v1 base and derived alpha base. Interactive setup can save the key through Hermes configuration.
 - **Files and configuration:** The plugin reads local reference images and audio files passed to its tools and writes generated media to the requested or Hermes-managed output location. It reads Hermes configuration and makes the configuration and `.env` writes listed above.

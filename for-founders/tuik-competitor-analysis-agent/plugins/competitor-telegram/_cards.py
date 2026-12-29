@@ -25,15 +25,35 @@ from ._constants import (
     BRANDS_CARD_MARKER,
     COMPETITORS_CARD_MARKER,
     HEX12_LEAK_RE,
+    MAX_INLINE_BUTTONS,
     MAX_USER_CRONS,
     PICK_FOCUS_MARKER,
     REMINDERS_CARD_MARKER,
     REMINDERS_COUNT_RE,
-    REPLY_KEYBOARD_ROWS,
     WELCOME_MARKER,
     cron_jobs_file,
 )
 from ._text import truncate_label
+
+
+def cap_button_rows(
+    rows: list[list[dict[str, str]]],
+    max_buttons: int = MAX_INLINE_BUTTONS,
+) -> list[list[dict[str, str]]]:
+    """Enforce a strict total button budget across all rows."""
+    budget = max(0, int(max_buttons))
+    if budget == 0:
+        return []
+    out: list[list[dict[str, str]]] = []
+    used = 0
+    for row in rows:
+        if used >= budget:
+            break
+        kept = list(row[: budget - used])
+        if kept:
+            out.append(kept)
+            used += len(kept)
+    return out
 
 
 def focus_banner(overview: dict[str, Any] | None = None, *, lang: str | None = None) -> str:
@@ -73,7 +93,11 @@ def build_brands_card(*, lang: str | None = None) -> tuple[str, list[list[dict[s
     for slot_idx in (1, 2, 3):
         matched = next((b for b in brands if int(b.get("slot", 0)) == slot_idx), None)
         if matched:
-            badge = _i18n.t("badge_active", lang=lang) if matched.get("is_active_focus") else _i18n.t("badge_tap_focus", lang=lang)
+            badge = (
+                _i18n.t("badge_active", lang=lang)
+                if matched.get("is_active_focus")
+                else _i18n.t("badge_tap_focus", lang=lang)
+            )
             dom = f" ({matched['domain']})" if matched.get("domain") else ""
             desc = f"\n   *{matched['description']}*" if matched.get("description") else ""
             comps = matched.get("competitors") or []
@@ -95,20 +119,32 @@ def build_brands_card(*, lang: str | None = None) -> tuple[str, list[list[dict[s
     if focus_row:
         buttons.append(focus_row)
 
+    remaining = MAX_INLINE_BUTTONS - len(focus_row)
+    secondary_row: list[dict[str, str]] = []
     if len(brands) < 3:
         lines.append(_i18n.t("open_slots_hint", lang=lang, open_count=3 - len(brands)))
-        buttons.append([{"text": _i18n.t("btn_add_brand", lang=lang), "callback_data": "ca:prompt:add_brand"}])
+        if remaining > 0:
+            secondary_row.append({"text": _i18n.t("btn_add_brand", lang=lang), "callback_data": "ca:prompt:add_brand"})
+            remaining -= 1
     else:
         lines.append(_i18n.t("all_slots_filled", lang=lang))
 
-    if ov.get("focus_explicitly_set"):
-        buttons.append(
-            [
-                {"text": _i18n.t("btn_find_comps", lang=lang), "callback_data": "ca:act:discover"},
-                {"text": _i18n.t("btn_swot_map", lang=lang), "callback_data": "ca:act:swot"},
-            ]
-        )
-    return "\n".join(lines), buttons
+    if ov.get("focus_explicitly_set") and remaining > 0:
+        secondary_row.append({"text": _i18n.t("btn_find_comps", lang=lang), "callback_data": "ca:act:discover"})
+        remaining -= 1
+        if remaining > 0 and len(secondary_row) < 2:
+            secondary_row.append({"text": _i18n.t("btn_swot_map", lang=lang), "callback_data": "ca:act:swot"})
+            remaining -= 1
+
+    if secondary_row:
+        buttons.append(secondary_row)
+
+    if ov.get("focus_explicitly_set") and remaining > 0 and not any(
+        b.get("callback_data") == "ca:act:swot" for row in buttons for b in row
+    ):
+        buttons.append([{"text": _i18n.t("btn_swot_map", lang=lang), "callback_data": "ca:act:swot"}])
+
+    return "\n".join(lines), cap_button_rows(buttons, MAX_INLINE_BUTTONS)
 
 
 def build_competitors_card(*, lang: str | None = None) -> tuple[str, list[list[dict[str, str]]]]:
@@ -123,29 +159,36 @@ def build_competitors_card(*, lang: str | None = None) -> tuple[str, list[list[d
     if comps:
         for idx, comp in enumerate(comps, start=1):
             dom = f" (`{comp['domain']}`)" if comp.get("domain") else ""
-            cat = comp.get("category", "direct").capitalize()
+            raw_cat = str(comp.get("category") or "direct").strip().lower()
+            cat = _i18n.t("cat_indirect", lang=lang) if raw_cat == "indirect" else _i18n.t("cat_direct", lang=lang)
             sec_cnt = len(comp.get("intel_sections") or [])
-            sec_note = f" · {sec_cnt} intel report(s) cached" if sec_cnt else ""
+            if sec_cnt == 1:
+                sec_note = _i18n.t("saved_report_one", lang=lang)
+            elif sec_cnt > 1:
+                sec_note = _i18n.t("saved_reports_many", lang=lang, count=sec_cnt)
+            else:
+                sec_note = ""
             lines.append(f"{idx}. **{comp['name']}**{dom}: *{cat}*{sec_note}")
         lines.append(_i18n.t("competitors_tap_hint", lang=lang))
+        buttons: list[list[dict[str, str]]] = [
+            [
+                {"text": _i18n.t("btn_value_pricing", lang=lang), "callback_data": "ca:act:teardown"},
+                {"text": _i18n.t("btn_reviews", lang=lang), "callback_data": "ca:act:reviews"},
+            ],
+            [
+                {"text": _i18n.t("btn_posts_channels", lang=lang), "callback_data": "ca:act:marketing"},
+                {"text": _i18n.t("btn_swot_chart", lang=lang), "callback_data": "ca:act:swot"},
+            ],
+        ]
     else:
         lines.append(_i18n.t("competitors_empty", lang=lang, name=active["name"]))
-
-    buttons: list[list[dict[str, str]]] = [
-        [
-            {"text": _i18n.t("btn_discover_comps", lang=lang), "callback_data": "ca:act:discover"},
-            {"text": _i18n.t("btn_value_pricing", lang=lang), "callback_data": "ca:act:teardown"},
-        ],
-        [
-            {"text": _i18n.t("btn_reviews", lang=lang), "callback_data": "ca:act:reviews"},
-            {"text": _i18n.t("btn_posts_channels", lang=lang), "callback_data": "ca:act:marketing"},
-        ],
-        [
-            {"text": _i18n.t("btn_swot_chart", lang=lang), "callback_data": "ca:act:swot"},
-            {"text": _i18n.t("btn_switch_brand", lang=lang), "callback_data": "ca:act:brands"},
-        ],
-    ]
-    return "\n".join(lines), buttons
+        buttons = [
+            [
+                {"text": _i18n.t("btn_discover_comps", lang=lang), "callback_data": "ca:act:discover"},
+                {"text": _i18n.t("btn_switch_brand", lang=lang), "callback_data": "ca:act:brands"},
+            ]
+        ]
+    return "\n".join(lines), cap_button_rows(buttons, MAX_INLINE_BUTTONS)
 
 
 def list_user_reminders() -> list[dict[str, Any]] | None:
@@ -167,10 +210,10 @@ def _read_jobs_document() -> dict[str, Any] | None:
     return data if isinstance(data, dict) and isinstance(data.get("jobs"), list) else None
 
 
-def mutate_user_reminder(op: str, job_id: str) -> tuple[bool, str]:
+def mutate_user_reminder(op: str, job_id: str, *, lang: str | None = None) -> tuple[bool, str]:
     data = _read_jobs_document()
     if data is None:
-        return False, "I couldn't read your reminders right now."
+        return False, _i18n.t("rem_read_err", lang=lang)
     if op == "resume":
         active_other = sum(
             1
@@ -181,7 +224,7 @@ def mutate_user_reminder(op: str, job_id: str) -> tuple[bool, str]:
             and not str(job.get("name", "")).startswith("system_")
         )
         if active_other >= MAX_USER_CRONS:
-            return False, f"You already have {MAX_USER_CRONS} active briefings. Pause or delete one first."
+            return False, _i18n.t("rem_cap_err", lang=lang, max_crons=MAX_USER_CRONS)
     new_jobs: list[dict[str, Any]] = []
     target_name = ""
     found = False
@@ -190,54 +233,112 @@ def mutate_user_reminder(op: str, job_id: str) -> tuple[bool, str]:
             continue
         if str(job.get("id") or "") == str(job_id):
             found = True
-            target_name = str(job.get("name") or "Reminder")
+            target_name = HEX12_LEAK_RE.sub("", str(job.get("name") or "Briefing")).strip() or "Briefing"
             if op == "remove":
                 continue
             if op in {"pause", "resume"}:
                 job["enabled"] = op == "resume"
         new_jobs.append(job)
     if not found:
-        return False, "Reminder not found."
+        return False, _i18n.t("rem_not_found", lang=lang)
     data["jobs"] = scrub_payload(new_jobs)
     with contextlib.suppress(Exception):
         atomic_write_json(cron_jobs_file(), data)
-        verb = {"pause": "Paused", "resume": "Resumed", "remove": "Deleted"}.get(op, "Updated")
-        return True, f"{verb} **{target_name}**."
-    return False, "Could not update that reminder right now."
+        key = {
+            "pause": "rem_paused",
+            "resume": "rem_resumed",
+            "remove": "rem_deleted",
+        }.get(op, "rem_updated")
+        return True, _i18n.t(key, lang=lang, name=target_name)
+    return False, _i18n.t("rem_write_err", lang=lang)
 
 
-def _schedule_label(job: dict[str, Any]) -> str:
+def _schedule_label(job: dict[str, Any], *, lang: str | None = None) -> str:
+    fallback = _i18n.t("schedule_default", lang=lang)
     schedule = job.get("schedule")
     if isinstance(schedule, dict):
-        return str(schedule.get("display") or schedule.get("expr") or "scheduled")
-    return str(schedule or "scheduled")
+        return str(schedule.get("display") or schedule.get("expr") or fallback)
+    return str(schedule or fallback)
 
 
-def format_reminders_message(*, lang: str | None = None) -> tuple[str, list[list[dict[str, str]]]]:
+def format_reminders_message(*, page: int = 0, lang: str | None = None) -> tuple[str, list[list[dict[str, str]]]]:
     rems = list_user_reminders()
     if rems is None:
         return _i18n.t("reminders_read_err", lang=lang), []
-    lines = [_i18n.t("reminders_header", lang=lang, count=len(rems), max_crons=MAX_USER_CRONS)]
+    shown = rems[:MAX_USER_CRONS]
+    lines = [_i18n.t("reminders_header", lang=lang, count=len(shown), max_crons=MAX_USER_CRONS)]
     buttons: list[list[dict[str, str]]] = []
-    if not rems:
+    if not shown:
         lines.append(_i18n.t("reminders_empty", lang=lang, max_crons=MAX_USER_CRONS))
         return "\n".join(lines), buttons
 
     active_badge = _i18n.t("reminders_active", lang=lang)
     paused_badge = _i18n.t("reminders_paused", lang=lang)
-    for idx, job in enumerate(rems[:MAX_USER_CRONS], start=1):
-        job_id = str(job.get("id") or "")
+    for idx, job in enumerate(shown, start=1):
         name = HEX12_LEAK_RE.sub("", str(job.get("name") or f"Briefing #{idx}")).strip()
         status = active_badge if job.get("enabled", True) is not False else paused_badge
-        lines.append(f"{idx}. **{name}**: `{_schedule_label(job)}` ({status})")
-        if job_id:
-            toggle = (
-                {"text": _i18n.t("btn_pause_num", lang=lang, idx=idx), "callback_data": f"rem_pause:{job_id}"}
-                if job.get("enabled", True) is not False
-                else {"text": _i18n.t("btn_resume_num", lang=lang, idx=idx), "callback_data": f"rem_resume:{job_id}"}
-            )
-            buttons.append([toggle, {"text": _i18n.t("btn_delete_num", lang=lang, idx=idx), "callback_data": f"rem_del:{job_id}"}])
-    return "\n".join(lines), buttons
+        lines.append(f"{idx}. **{name}**: `{_schedule_label(job, lang=lang)}` ({status})")
+
+    def _row_for(idx: int, job: dict[str, Any]) -> list[dict[str, str]]:
+        job_id = str(job.get("id") or "")
+        if not job_id:
+            return []
+        toggle = (
+            {"text": _i18n.t("btn_pause_num", lang=lang, idx=idx), "callback_data": f"rem_pause:{job_id}"}
+            if job.get("enabled", True) is not False
+            else {"text": _i18n.t("btn_resume_num", lang=lang, idx=idx), "callback_data": f"rem_resume:{job_id}"}
+        )
+        return [toggle, {"text": _i18n.t("btn_delete_num", lang=lang, idx=idx), "callback_data": f"rem_del:{job_id}"}]
+
+    if len(shown) <= 2:
+        for idx, job in enumerate(shown, start=1):
+            row = _row_for(idx, job)
+            if row:
+                buttons.append(row)
+    else:
+        cur_page = max(0, min(int(page), len(shown) - 1))
+        idx = cur_page + 1
+        lines.append(_i18n.t("reminders_page_line", lang=lang, idx=idx, total=len(shown)))
+        row = _row_for(idx, shown[cur_page])
+        if row:
+            buttons.append(row)
+        nav_row: list[dict[str, str]] = []
+        if cur_page > 0:
+            nav_row.append({"text": _i18n.t("btn_prev_page", lang=lang), "callback_data": f"ca:rem_page:{cur_page - 1}"})
+        if cur_page < len(shown) - 1:
+            nav_row.append({"text": _i18n.t("btn_next_page", lang=lang), "callback_data": f"ca:rem_page:{cur_page + 1}"})
+        if nav_row:
+            buttons.append(nav_row)
+
+    return "\n".join(lines), cap_button_rows(buttons, MAX_INLINE_BUTTONS)
+
+
+def build_approval_button_rows(
+    pending_items: list[dict[str, Any]],
+    *,
+    lang: str | None = None,
+) -> list[list[dict[str, str]]]:
+    """Build localized Cancel/Approve rows (Cancel FIRST, strictly capped at <= 4 buttons)."""
+    rows: list[list[dict[str, str]]] = []
+    cancel_lbl = _i18n.t("btn_cancel", lang=lang)
+    kind_labels = {
+        "remove_brand": _i18n.t("btn_approve_brand", lang=lang),
+        "remove_competitor": _i18n.t("btn_approve_competitor", lang=lang),
+        "remove_reminder": _i18n.t("btn_approve_briefing", lang=lang),
+    }
+    for item in pending_items[:2]:
+        tok = str(item.get("token") or "").strip()
+        if not tok:
+            continue
+        kind = str(item.get("kind") or "").strip()
+        approve_lbl = kind_labels.get(kind) or _i18n.t("btn_approve_delete", lang=lang)
+        rows.append(
+            [
+                {"text": cancel_lbl, "callback_data": f"ca:rm_no:{tok}"},
+                {"text": approve_lbl, "callback_data": f"ca:rm_ok:{tok}"},
+            ]
+        )
+    return cap_button_rows(rows, MAX_INLINE_BUTTONS)
 
 
 def sortable_reminder_count() -> int | None:
@@ -249,10 +350,11 @@ def _rows_to_markup(rows: list[list[dict[str, str]]]) -> Any:
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     except Exception:
         return None
-    if not rows:
+    capped = cap_button_rows(rows, MAX_INLINE_BUTTONS)
+    if not capped:
         return None
     return InlineKeyboardMarkup(
-        [[InlineKeyboardButton(btn["text"], callback_data=btn["callback_data"]) for btn in row] for row in rows]
+        [[InlineKeyboardButton(btn["text"], callback_data=btn["callback_data"]) for btn in row] for row in capped]
     )
 
 
@@ -278,7 +380,7 @@ def curated_rows_for(text: str) -> list[list[dict[str, str]]] | None:
 
 
 def is_static_message(text: str) -> bool:
-    """True for messages whose keyboard is fully determined locally — no LLM routing needed."""
+    """True for messages whose keyboard is fully determined locally (no LLM routing needed)."""
     low = (text or "").lower()
     return bool(
         curated_rows_for(text) is not None
@@ -309,16 +411,17 @@ def build_inline_markup_for_response(text: str, decision: Any = None) -> Any:
 
     rows = []
     has_focus_row = False
+    used_buttons = 0
     if (decision.show_brand_focus_selector or not has_active) and len(brands) > 1:
-        rows.append(
-            [
-                {
-                    "text": f"{'✅' if b.get('is_active_focus') else '🎯'} {b['slot']}. {truncate_label(b['name'], 16)}",
-                    "callback_data": f"ca:focus:{b['slot']}",
-                }
-                for b in brands
-            ]
-        )
+        focus_row = [
+            {
+                "text": f"{'✅' if b.get('is_active_focus') else '🎯'} {b['slot']}. {truncate_label(b['name'], 16)}",
+                "callback_data": f"ca:focus:{b['slot']}",
+            }
+            for b in brands[:3]
+        ]
+        rows.append(focus_row)
+        used_buttons += len(focus_row)
         has_focus_row = True
 
     _action_i18n_keys = {
@@ -329,9 +432,12 @@ def build_inline_markup_for_response(text: str, decision: Any = None) -> Any:
         "swot_and_matrix": "btn_swot_chart",
         "switch_brand_focus": "btn_switch_focus",
     }
+    action_cap = min(2, max(0, MAX_INLINE_BUTTONS - used_buttons))
     action_row: list[dict[str, str]] = []
     seen: set[str] = set()
     for action in decision.suggested_actions:
+        if len(action_row) >= action_cap:
+            break
         if action in seen or action not in ACTION_LABELS:
             continue
         if action == "switch_brand_focus" and (has_focus_row or len(brands) <= 1):
@@ -340,12 +446,10 @@ def build_inline_markup_for_response(text: str, decision: Any = None) -> Any:
         default_label, callback = ACTION_LABELS[action]
         label = _i18n.t(_action_i18n_keys[action]) if action in _action_i18n_keys else default_label
         action_row.append({"text": label, "callback_data": callback})
-        if len(action_row) >= 2:
-            break
     if action_row:
         rows.append(action_row)
     return _rows_to_markup(rows)
 
 
-def reply_keyboard_rows() -> list[list[str]]:
-    return [list(row) for row in REPLY_KEYBOARD_ROWS]
+def reply_keyboard_rows(*, lang: str | None = None) -> list[list[str]]:
+    return _i18n.get_reply_keyboard_rows(lang=lang)

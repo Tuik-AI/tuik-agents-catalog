@@ -32,7 +32,7 @@ BRAND_FOCUS_SCHEMA = {
             },
             "brand_domain": {
                 "type": "string",
-                "description": "Website domain of the user's brand (e.g. 'tuik.ai').",
+                "description": "Website domain of the user's brand (e.g. 'acme.com').",
             },
             "description": {
                 "type": "string",
@@ -74,7 +74,7 @@ BRAND_FOCUS_SCHEMA = {
             },
             "confirmed": {
                 "type": "boolean",
-                "description": "Required true ONLY after asking the user in plain chat and receiving explicit confirmation in a separate follow-up turn before remove_brand or remove_competitor.",
+                "description": "Removal actions (remove_brand, remove_competitor) are always gated by Telegram Cancel/Approve confirmation buttons; calling the removal tool once queues those buttons.",
             },
         },
         "required": ["action"],
@@ -209,7 +209,7 @@ FETCH_REVIEWS_SCHEMA = {
 RENDER_MATRIX_SCHEMA = {
     "name": "competitor_render_matrix",
     "description": (
-        "Render a 1080x1080 2x2 Competitive Positioning Chart PNG plotting the user's Active Focus Brand "
+        "Render a 1080x1080 2x2 Competitive Positioning Chart image plotting the user's Active Focus Brand "
         "against its tracked competitors on two strategic axes (0-100 scale). Returns a MEDIA:<path> line "
         "to include on its own line in your response."
     ),

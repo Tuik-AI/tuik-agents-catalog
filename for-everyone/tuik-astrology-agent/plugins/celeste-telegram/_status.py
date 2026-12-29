@@ -28,12 +28,17 @@ def _format_elapsed(seconds: float) -> str:
     return f"{mins}m" if rem < 15 else f"{mins}m {rem}s"
 
 
-def _format_heartbeat(base_phase: str, elapsed_s: float) -> str:
-    steps = i18n.status_steps()
+def _lang_for(chat_id: str) -> str:
+    return runtime.CHAT_LANG_HINT.get(chat_id, "")
+
+
+def _format_heartbeat(base_phase: str, elapsed_s: float, chat_id: str = "") -> str:
+    lang = _lang_for(chat_id)
+    steps = i18n.status_steps(lang)
     stem = (base_phase or steps[0]).rstrip(".… ").strip() or steps[0]
     if elapsed_s < 60.0:
-        return f"{stem} ({i18n.t('heartbeat_short')})..."
-    return f"{stem} ({_format_elapsed(elapsed_s)} {i18n.t('heartbeat_long')})..."
+        return f"{stem} ({i18n.t('heartbeat_short', lang)})..."
+    return f"{stem} ({_format_elapsed(elapsed_s)} {i18n.t('heartbeat_long', lang)})..."
 
 
 def _chat_id_of(target: Any) -> str:
@@ -149,7 +154,7 @@ async def _status_loop(target: Any, generation: int) -> None:
         if bot is None or not hasattr(bot, "send_message"):
             return
         target_id = _chat_target(chat_id)
-        steps = i18n.status_steps()
+        steps = i18n.status_steps(_lang_for(chat_id))
         initial_text = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[0]
         try:
             message = await bot.send_message(chat_id=target_id, text=initial_text)
@@ -158,6 +163,9 @@ async def _status_loop(target: Any, generation: int) -> None:
         msg_id = int(getattr(message, "message_id", 0) or 0)
         if msg_id:
             runtime.ACTIVE_STATUS_MSG[chat_id] = (msg_id, generation)
+            latest_label = runtime.CURRENT_TOOL_LABEL.get(chat_id)
+            if latest_label and latest_label != initial_text:
+                await _edit_status(bot, target_id, msg_id, latest_label)
         fallback_idx = 1
         last_fallback_edit = time.monotonic()
         last_heartbeat_edit = started_at
@@ -179,7 +187,7 @@ async def _status_loop(target: Any, generation: int) -> None:
             if callable(send_action):
                 with contextlib.suppress(Exception):
                     await send_action(chat_id=target_id, action="typing")
-            steps = i18n.status_steps()
+            steps = i18n.status_steps(_lang_for(chat_id))
             if (
                 msg_id
                 and chat_id not in runtime.CURRENT_TOOL_LABEL
@@ -194,7 +202,7 @@ async def _status_loop(target: Any, generation: int) -> None:
                 base = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[
                     min(fallback_idx - 1, len(steps) - 1)
                 ]
-                await _edit_status(bot, target_id, msg_id, _format_heartbeat(base, elapsed))
+                await _edit_status(bot, target_id, msg_id, _format_heartbeat(base, elapsed, chat_id))
                 last_heartbeat_edit = now
     except asyncio.CancelledError:
         pass

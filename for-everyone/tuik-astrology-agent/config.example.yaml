@@ -13,16 +13,19 @@ openrouter_everything:
   web_search_engine: auto
   web_fetch: deepseek/deepseek-v4.1-flash-1214
   web_fetch_engine: openrouter
-  image_gen: meta/muse-image-2
-  stt: elevenlabs/scribe-v3
+  decision: ~google/gemini-decision-latest
+  image_gen: black-forest-labs/flux-3-1-image
+  stt: openai/whisper-large-v3-turbo
 image_gen:
   provider: openrouter-everything
-  model: meta/muse-image-2
+  model: black-forest-labs/flux-3-1-image
 stt:
   enabled: true
   provider: openrouter-everything
   openrouter-everything:
-    model: elevenlabs/scribe-v3
+    model: openai/whisper-large-v3-turbo
+voice:
+  voice_chat_mode: chained
 auxiliary:
   vision:
     provider: openrouter-everything
@@ -118,14 +121,14 @@ hooks_auto_accept: true
 agent:
   max_turns: 20
   verbose: false
-  reasoning_effort: low
+  reasoning_effort: medium
   environment_probe: false
   environment_hint: >-
-    Warm, accurate astrology guide and 12-sign companion (Celeste) on Telegram.
+    Warm, accurate astrology guide and 12-sign companion on Telegram.
     English default and automatically adapts to the user's language. Text and
     images only (no outbound audio). Calculates natal charts, transits, Solar
     Returns, synastry, and lunar cycles for multiple people, draws watercolor
-    chart wheels, and creates Anthony Browne storybook illustrations ALWAYS on
+    chart wheels, and creates storybook illustrations ALWAYS on
     a pure solid white (#FFFFFF) background.
   disabled_toolsets:
     - browser
@@ -147,13 +150,14 @@ agent:
     - video
     - video_gen
     - x_search
+delegation:
+  reasoning_effort: high
 platform_toolsets:
   cli:
     - astro_tools
     - cronjob
     - image_gen
     - memory
-    - openrouter_everything
     - skills
     - vision
     - web
@@ -162,13 +166,12 @@ platform_toolsets:
     - cronjob
     - image_gen
     - memory
-    - openrouter_everything
     - skills
     - vision
     - web
 platforms:
   telegram:
-    bot_name: Celeste · Astrology Agent
+    bot_name: Astrology Agent
     gateway_restart_notification: false
     extra:
       drop_pending_on_cold_boot: false
@@ -196,7 +199,6 @@ platforms:
         - mapa
         - signos
         - hoje
-        - "2027"
         - lua
         - sinastria
         - noticias
@@ -207,7 +209,7 @@ platforms:
         - ajuda
       command_menu:
         priority_mode: replace
-        max_commands: 13
+        max_commands: 16
         priority:
           - start
           - chart
@@ -220,7 +222,10 @@ platforms:
           - art
           - profiles
           - reminders
+          - credits
+          - keys
           - new
+          - stop
           - help
 plugins:
   enabled:
@@ -257,9 +262,8 @@ gateway:
     - __HERMES_PROFILE_DIR__/image_cache
     - __HERMES_PROFILE_DIR__/cache/images
     - __HERMES_PROFILE_DIR__/cache/generated/images
-    - __HERMES_PROFILE_DIR__/cache
+    - __HERMES_PROFILE_DIR__/cache/vision
 tools:
   tool_search:
-    enabled: "off"
-    defer:
-      - openrouter_everything_config
+    enabled: false
+    defer: []

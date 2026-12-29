@@ -162,7 +162,7 @@ class _PdfDoc:
     def to_bytes(self) -> bytes:
         total = len(self.pages)
         for idx, ops in enumerate(self.pages, start=1):
-            footer = f"Nina Parenting Guide  -  Page {idx} of {total}"
+            footer = f"Parenting Guide  -  Page {idx} of {total}"
             ops.append(f"0.55 0.55 0.55 rg BT /F1 8 Tf {_MARGIN_X:.1f} 22 Td ({_pdf_text(footer)}) Tj ET")
 
         objects: list[bytes] = []
@@ -273,7 +273,7 @@ def render_milk_schedule_pdf(
 ) -> Path:
     target_oz = fifo_payload.get("dailyTargetOz", 0)
     doc = _PdfDoc(
-        title="MilkDrop 7-Day FIFO Feeding Schedule",
+        title="MilkDrop 7-Day Use-Oldest-First Feeding Plan",
         subtitle=f"Daily target: {target_oz} oz  |  CDC & AAP Storage Safety Guidelines",
         accent_rgb=(0.24, 0.42, 0.62),
     )
@@ -292,7 +292,7 @@ def render_milk_schedule_pdf(
             ids = ", ".join(str(b.get("id")) for b in expired_bags)
             doc.notice_box("Discard Expired Bags", f"Past CDC/AAP storage window: {ids}. When in doubt, throw it out.")
 
-    doc.section("7-Day Oldest-First (FIFO) Plan")
+    doc.section("7-Day Use-Oldest-First Milk Plan")
     for day in fifo_payload.get("days") or []:
         servings = day.get("servings") or []
         parts = [f"{s['bagId']} ({s['ouncesUsed']} oz, {s.get('location', '')})" for s in servings]
@@ -313,7 +313,7 @@ def render_milk_schedule_pdf(
 
     doc.spacer(4)
     doc.paragraph(str(fifo_payload.get("disclaimer") or ""), size=8.3, gray=0.42)
-    return _save_pdf(doc, "milkdrop-fifo-schedule", out_dir=out_dir)
+    return _save_pdf(doc, "milkdrop-7day-plan", out_dir=out_dir)
 
 
 _HANDOFF_CHILD_FIELDS: tuple[tuple[str, str], ...] = (
@@ -368,7 +368,7 @@ def render_handoff_pdf(
         for child in children:
             _render_handoff_child(doc, child)
     else:
-        doc.paragraph("No child details saved yet. Ask Nina to add names, ages, allergies, and bedtime notes.")
+        doc.paragraph("No child details saved yet. Share names, ages, allergies, and bedtime notes in chat to include them here.")
 
     if parent.get("household") or extra_notes:
         doc.section("House Rules & Notes")

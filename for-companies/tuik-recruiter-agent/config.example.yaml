@@ -21,6 +21,7 @@ web:
 toolsets:
 - skills
 - vision
+- stt
 - web
 - cronjob
 - delegation
@@ -115,7 +116,7 @@ openrouter:
   response_cache: true
   response_cache_ttl: 300
 display:
-  memory_notifications: false
+  memory_notifications: 'off'
   show_reasoning: false
   suppress_warning_notifications: true
   credits_notices: false
@@ -126,8 +127,8 @@ display:
   interim_assistant_messages: false
   tool_progress_command: false
   tool_preview_length: 0
-  tool_progress: false
-  background_process_notifications: false
+  tool_progress: 'off'
+  background_process_notifications: 'off'
   long_running_notifications: 'off'
   busy_ack_enabled: false
   busy_steer_ack_enabled: false
@@ -166,7 +167,7 @@ skills:
 curator:
   enabled: false
 approvals:
-  mode: false
+  mode: 'off'
   timeout: 60
   cron_mode: deny
   mcp_reload_confirm: true
@@ -193,7 +194,7 @@ logging:
 model_catalog:
   enabled: false
 gateway:
-  strict: false
+  strict: true
   media_delivery_allow_dirs:
   - __HERMES_PROFILE_DIR__/workspace/exports
   trust_recent_files: true
@@ -224,6 +225,7 @@ platform_toolsets:
   cli:
   - skills
   - vision
+  - stt
   - web
   - cronjob
   - delegation
@@ -232,6 +234,7 @@ platform_toolsets:
   slack:
   - skills
   - vision
+  - stt
   - web
   - cronjob
   - delegation
@@ -240,6 +243,7 @@ platform_toolsets:
   telegram:
   - skills
   - vision
+  - stt
   - web
   - cronjob
   - delegation
@@ -269,19 +273,23 @@ platforms:
       - reminders
       - credits
       - billing
+      - keys
       command_menu:
         priority_mode: replace
-        max_commands: 10
+        max_commands: 13
         priority:
         - new
         - roles
-        - source
         - inbox
+        - source
         - match
         - pool
         - enrich
         - connect
         - reminders
+        - credits
+        - keys
+        - stop
         - help
   slack:
     gateway_restart_notification: false
@@ -309,6 +317,7 @@ platforms:
       - reminders
       - credits
       - billing
+      - keys
       group_user_allowed_commands:
       - new
       - reset
@@ -324,6 +333,7 @@ platforms:
       - reminders
       - credits
       - billing
+      - keys
       unauthorized_dm_behavior: ignore
       rich_blocks: true
       native_task_cards: true
@@ -363,16 +373,8 @@ telemetry:
 platform_hints:
   slack:
     replace: >-
-      You are in a Slack workspace helping a recruiter manage open roles (Job Descriptions), read CVs (PDF, DOCX, DOC, CSV, XLSX, Google Docs), pull applicant CVs from Gmail or Outlook, source matching LinkedIn profiles, enrich candidate contacts, and export shortlists or Hiring Manager Briefs. Standard markdown is auto-converted to Slack formatting. Present candidates as concise cards (bold name/LinkedIn link + score/tier on first line, current role & location, matched skills, gap to probe, and source below, separated by a blank line — never use --- dividers). Show all candidates inline when <=20, or top 15-20 with in-chat pagination when 21-100. NEVER generate or attach a CSV file unless there are more than 100 candidates or the user explicitly asks for a CSV. Only render a Markdown pipe table when explicitly asked (never inside a code block). Never use italics anywhere. Always reply in text (no voice/audio replies).
+      You are in a Slack workspace helping a recruiter manage open roles (Job Descriptions), read CVs (PDF, DOCX, DOC, CSV, XLSX, Google Docs), pull applicant CVs from Gmail or Outlook, source matching LinkedIn profiles, enrich candidate contacts, and export shortlists or Hiring Manager Briefs. Standard markdown is auto-converted to Slack formatting. Present candidates as concise cards (bold name/LinkedIn link + score/tier on first line, current role & location, matched skills, gap to probe, and source below, separated by a blank line, never use --- dividers). Show all candidates inline when <=20, or top 15-20 with in-chat pagination when 21-100. NEVER generate or attach a CSV file unless there are more than 100 candidates or the user explicitly asks for a CSV. Only render a Markdown pipe table when explicitly asked (never inside a code block). Never use italics anywhere. Always reply in text (no voice/audio replies).
   telegram:
     replace: >-
-      You are in Telegram helping a recruiter manage open roles (Job Descriptions), read CVs (PDF, DOCX, DOC, CSV, XLSX, Google Docs), pull applicant CVs from Gmail or Outlook, source matching LinkedIn profiles, enrich candidate contacts, and export shortlists or Hiring Manager Briefs. Telegram renders plain text only: no tables, no rich blocks, no code-block wrappers. Present candidates as concise cards (bold name/LinkedIn link + score/tier on first line, current role & location, matched skills, gap to probe, and source below, separated by a blank line — never use --- dividers). Show all candidates inline when <=20, or top 15-20 with in-chat pagination when 21-100. NEVER generate or attach a CSV file on Telegram unless there are more than 100 candidates or the user explicitly asks for a CSV. Use **bold** for emphasis only; never use italics and never render Markdown pipe tables. Before any paid LinkedIn search, contact enrichment, Google Sheets/Docs write, or email draft/send, show a clear preview and wait for explicit approval. Always reply in text (no voice/audio replies).
-onboarding:
-  seen:
-    profile_build_offered: true
-tts:
-  provider: openrouter-everything
-  openrouter-everything:
-    model: fish-audio/drama-3
-    voice: bf322df2096a46f18c579d0baa36f41d
-_config_version: 57
+      You are in Telegram helping a recruiter manage open roles (Job Descriptions), read CVs (PDF, DOCX, DOC, CSV, XLSX, Google Docs), pull applicant CVs from Gmail or Outlook, source matching LinkedIn profiles, enrich candidate contacts, and export shortlists or Hiring Manager Briefs. Telegram renders plain text only: no tables, no rich blocks, no code-block wrappers. Present candidates as concise cards (bold name/LinkedIn link + score/tier on first line, current role & location, matched skills, gap to probe, and source below, separated by a blank line, never use --- dividers). Show all candidates inline when <=20, or top 15-20 with in-chat pagination when 21-100. NEVER generate or attach a CSV file on Telegram unless there are more than 100 candidates or the user explicitly asks for a CSV. Use **bold** for emphasis only; never use italics and never render Markdown pipe tables. Before any paid LinkedIn search, contact enrichment, Google Sheets/Docs write, or email draft/send, show a clear preview and wait for explicit approval. Always reply in text (no voice/audio replies).
+_config_version: 58

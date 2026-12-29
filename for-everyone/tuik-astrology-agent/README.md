@@ -1,4 +1,4 @@
-<h1 align="center">🌙 Astrology Agent (Celeste)</h1>
+<h1 align="center">🌙 Astrology Agent</h1>
 
 <p align="center">
   <strong>A warm, private astrology guide on Telegram that tracks all 12 signs, exact birth charts, yearly forecasts, and Moon cycles.</strong><br/>
@@ -6,7 +6,7 @@
 </p>
 
 <p align="center">
-  <a href="#-what-celeste-does">What Celeste Does</a> •
+  <a href="#-what-it-does">What It Does</a> •
   <a href="#-handy-telegram-commands">Commands</a> •
   <a href="#-privacy--safety">Privacy</a> •
   <a href="#-what-you-need">What You Need</a> •
@@ -17,7 +17,7 @@
 
 Most horoscope apps recycle vague one-liners, hide your birth chart behind pricey subscriptions, and never let you save charts for your partner, kids, or close friends in one private place.
 
-**Celeste** is a private astrology companion on Telegram built at [tuik.ai](https://tuik.ai). She supports **English (`en-US`), Spanish (`es-ES`), French (`fr-FR`), and European Portuguese (`pt-PT`)** out of the box (and switches automatically when you write or send a voice note in your preferred language). Every planetary degree, Rising sign, eclipse, and Solar Return is calculated with real astronomical precision, paired with watercolor chart wheels and storybook illustrations on a pure white background. Everything runs on your own server with **just one OpenRouter key**.
+**Astrology Agent** is a private astrology companion on Telegram built at [tuik.ai](https://tuik.ai). It supports **English, Spanish, French, and European Portuguese** out of the box (and switches automatically when you write or send a voice note in your preferred language). Every planetary degree, Rising sign, eclipse, and Solar Return is calculated with real astronomical precision, paired with watercolor chart wheels and storybook illustrations on a pure white background. Everything runs on your own server with **just one OpenRouter key**.
 
 ---
 
@@ -25,15 +25,15 @@ Most horoscope apps recycle vague one-liners, hide your birth chart behind price
 
 | I want to... | Go here |
 |---|---|
-| See everything Celeste helps with every day | [What Celeste Does](#-what-celeste-does) |
+| See everything Astrology Agent helps with every day | [What It Does](#-what-it-does) |
 | Browse the one-tap Telegram commands | [Handy Telegram Commands](#-handy-telegram-commands) |
 | Check privacy and data safety | [Privacy & Safety](#-privacy--safety) |
 | See what accounts and server are needed | [What You Need](#-what-you-need) |
-| Install Celeste on my own server | [Quick Setup](#-quick-setup) |
+| Install Astrology Agent on my own server | [Quick Setup](#-quick-setup) |
 
 ---
 
-## ✨ What Celeste Does
+## ✨ What It Does
 
 ### 🗺️ Exact birth charts and watercolor wheels (`/chart`)
 - **Real astronomical math:** Computes your Sun, Moon, Rising sign, 12 Houses, retrogrades, elements, and tightest aspects from your birth date, time, and city (and works smoothly even if you do not know your birth time).
@@ -44,7 +44,7 @@ Most horoscope apps recycle vague one-liners, hide your birth chart behind price
 - **Personal transit tracking:** Shows which planets are activating your birth chart right now plus exact dates coming up over the next week or month.
 
 ### 📅 Yearly forecasts, synastry, and timing (`/year`, `/synastry`, `/moon`)
-- **Solar Return and year ahead:** Builds a full yearly forecast for your current city, including your Annual Profection, Lord of the Year, eclipses in your houses, and every Mercury retrograde window.
+- **Solar Return and year ahead:** Builds a full yearly forecast for your current city, including your year theme, eclipses in your houses, and every Mercury retrograde window.
 - **Multi-person directory (`/profiles`):** Save charts for family, partners, friends, or clients and compare any two people with full synastry readings and bi-wheel charts.
 - **Lunar calendar and favorable dates:** Track exact New Moons, Full Moons, eclipses, and supportive date windows for launches, trips, or big decisions.
 
@@ -56,7 +56,7 @@ Most horoscope apps recycle vague one-liners, hide your birth chart behind price
 
 ## 💬 Handy Telegram Commands
 
-Chat with Celeste naturally in any language (text or voice note), or tap a shortcut from the Telegram menu:
+Chat naturally in any language (text or voice note), or tap a shortcut from the Telegram menu:
 
 - `/chart`: Calculate and read a full birth chart with a watercolor wheel
 - `/signs`: Pick any of the 12 zodiac signs for today's forecast
@@ -71,6 +71,7 @@ Chat with Celeste naturally in any language (text or voice note), or tap a short
 - `/credits`: Check your AI credit usage
 - `/keys`: Add or update your OpenRouter API key privately
 - `/new`: Start a fresh chat while keeping all saved profiles
+- `/stop`: Pause the current reply
 - `/help`: Show the quick command guide
 
 ---
@@ -78,8 +79,8 @@ Chat with Celeste naturally in any language (text or voice note), or tap a short
 ## 🛡️ Privacy & Safety
 
 - **Your charts stay yours:** Runs on your own server with your own OpenRouter key. Your birth details, saved family charts, and private questions are never shared with a third-party app.
-- **Private Telegram access:** Only the Telegram account(s) you allow can talk to Celeste.
-- **Locked-down boundaries:** Celeste stays strictly inside her astrology tools and cannot access other files or programs on your server.
+- **Private Telegram access:** Only the Telegram account(s) you allow can talk to your agent.
+- **Locked-down boundaries:** Astrology Agent stays strictly inside its astrology tools and cannot access other files or programs on your server.
 - **Thoughtful perspective:** Astrology is offered for reflection and planning, never for medical, legal, or guaranteed financial advice.
 
 ---
@@ -87,11 +88,11 @@ Chat with Celeste naturally in any language (text or voice note), or tap a short
 ## 🔑 What You Need
 
 ### Accounts (takes 2 minutes)
-1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One single key handles Celeste's replies, web lookups, illustrations, and voice-note transcription.
-2. **A Telegram bot:** Free from `@BotFather` in Telegram.
+1. **[OpenRouter](https://openrouter.ai/settings/keys):** One single key handles replies, web lookups, illustrations, and voice-note transcription.
+2. **Telegram:** The setup wizard walks you through creating and connecting your private Telegram bot in a tap.
 
 ### Server
-Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($9/month)** runs Celeste smoothly:
+Runs 24/7 on any Mac or Linux computer, or a small cloud server. A starter **Contabo 12 GB VPS ($9/month)** runs it smoothly:
 - [Starter 12 GB VPS ($9/month)](https://www.kqzyfj.com/click-101540368-17323474)
 - [Multi-agent 24 GB VPS ($16.80/month)](https://www.dpbolvw.net/click-101540368-17165317)
 
@@ -99,30 +100,20 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 
 ## 🚀 Quick Setup
 
-### One-command install (easiest)
+Run one command in your terminal to install and connect Astrology Agent:
 
 ```bash
 curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-astrology-agent
 ```
 
-### Manual clone option
-
-```bash
-git clone https://github.com/Tuik-AI/tuik-agents-catalog.git
-cd tuik-agents-catalog
-bash install.sh --agent tuik-astrology-agent
-```
-
-Open `.env` and add `OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, and `TELEGRAM_ALLOWED_USERS`. Then start Celeste:
-
-```bash
-hermes --profile tuik-astrology-agent gateway run
-```
-
-Open Telegram, tap `/start`, and chat in any language you like.
+The guided setup walks you through entering your OpenRouter key, connecting Telegram, and starting your agent. Once it finishes, open your new Telegram link, tap `/start`, and chat in any language you like.
 
 ---
 
 ## 👋 Wrap-Up
 
-Celeste was built at [tuik.ai](https://tuik.ai) to give astrology lovers one warm, accurate, private home on Telegram for all 12 signs, exact birth charts, yearly forecasts, and custom chart art without monthly app subscriptions.
+Astrology Agent was built at [tuik.ai](https://tuik.ai) to give astrology lovers one warm, accurate, private home on Telegram for all 12 signs, exact birth charts, yearly forecasts, and custom chart art without monthly app subscriptions.
+
+---
+
+[Back to Tuik Agents Catalog](../../README.md)

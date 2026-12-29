@@ -75,10 +75,6 @@ def session_key_for(source: Any, gateway: Any = None) -> str:
     return f"agent:{CELESTE_PROFILE}:telegram:{kind}:{chat_id}"
 
 
-def _allow_all_users() -> bool:
-    return get_env_var("TELEGRAM_ALLOW_ALL_USERS", "").lower() in {"1", "true", "yes", "on"}
-
-
 def _allowed_ids(adapter: Any) -> set[str]:
     raw: Any = None
     for attr in ("allowed_users", "_allowed_users", "allowed_user_ids"):
@@ -107,8 +103,6 @@ def is_authorized_callback(update: Any, adapter: Any = None, **_ignored: Any) ->
     sender = callback_sender_id(update)
     if not sender:
         return False
-    if _allow_all_users():
-        return True
     allowed = _allowed_ids(adapter)
     return bool(allowed and sender in allowed)
 
@@ -267,14 +261,15 @@ async def _attach_markup(adapter: Any, chat_id: Any, result: Any, markup: Any) -
 
 
 def _compose_markup(rows: list[list[dict[str, str]]]) -> Any:
-    if not rows:
+    capped = _cards.cap_rows(rows)
+    if not capped:
         return None
     try:
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     except Exception:
         return None
     buttons = []
-    for row in rows:
+    for row in capped:
         built_row = []
         for btn in row:
             if btn.get("url"):
@@ -300,11 +295,12 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
 
     chat_id_s = str(chat_id)
     umsg = runtime.LAST_USER_MSG.get(chat_id_s, "")
+    lang_hint = runtime.CHAT_LANG_HINT.get(chat_id_s, "")
     meta_dict = metadata if isinstance(metadata, dict) else {}
 
     suppress_slow_status(chat_id_s)
     # Strictly sanitize BEFORE sending so leaks never reach Telegram
-    final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
+    final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg, lang=lang_hint)
     extra.pop("reply_markup", None)
     extra.pop("reply_keyboard", None)
     extra["reply_to"] = reply_to
@@ -314,7 +310,7 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
 
     low_final = final_text.strip().lower()
     is_reset_banner = RESET_BANNER_MARKER in low_final or any(
-        low_final.startswith(m) for m in i18n.all_markers_for("reset_banner")
+        low_final.startswith(m) for m in (*i18n.all_markers_for("reset_banner"), *i18n.all_markers_for("new_success_head"))
     )
     if (
         meta_dict.get("_interim_send")
@@ -327,7 +323,7 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
     # Concurrent send plus Decision API contextual button selection (0ms added to time-to-first-text)
     result, curated = await asyncio.gather(
         orig(chat_id, final_text, **extra),
-        asyncio.to_thread(_cards.curated_rows_for, final_text, umsg),
+        asyncio.to_thread(_cards.curated_rows_for, final_text, umsg, lang=lang_hint),
     )
 
     source = _SimpleSource(chat_id=chat_id_s, session_id=_session_for_chat(chat_id_s))
@@ -378,19 +374,22 @@ class _SimpleSource:
 _BG_TASKS: set[asyncio.Task[Any]] = set()
 _MENU_SYNC_SCHEDULED: set[int] = set()
 _TELEGRAM_COMMANDS: tuple[tuple[str, str], ...] = (
-    ("start", "Start and open Celeste's main menu"),
+    ("start", "Start and open the main menu"),
     ("chart", "Calculate and read a full birth chart with wheel art"),
     ("signs", "Pick any of the 12 zodiac signs for today's forecast"),
     ("today", "See today's sky and your personal transits"),
-    ("year", "Full yearly forecast (Solar Return, Profections, eclipses)"),
+    ("year", "Full yearly forecast (Solar Return, year theme, eclipses)"),
     ("moon", "Current Moon phase, upcoming lunations, and eclipses"),
     ("synastry", "Compare two charts for compatibility"),
     ("news", "Fresh astrology news and transit updates"),
     ("art", "Create a storybook astrological illustration"),
     ("profiles", "View or manage your saved profiles directory"),
     ("reminders", "Manage scheduled general and personal briefings"),
+    ("credits", "Check your AI usage and balance"),
+    ("keys", "View, add, or update your provider API keys"),
     ("new", "Start a fresh chat while keeping saved profiles"),
-    ("help", "See what Celeste can help with"),
+    ("stop", "Pause the current reply"),
+    ("help", "See what Astrology Agent can help with"),
 )
 
 

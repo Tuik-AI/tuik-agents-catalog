@@ -44,33 +44,8 @@ OPENROUTER_TOPUP_URL = "https://openrouter.ai/settings/credits"
 OPENROUTER_KEYS_URL = "https://openrouter.ai/settings/keys"
 TREG_TOPUP_URL = "https://treg.to"
 COMPOSIO_TOPUP_URL = "https://app.composio.dev/settings/billing"
-COMPOSIO_SETUP_URL = "https://app.composio.dev"
-ZERNIO_SETUP_URL = "https://zernio.link/marco-rodrigues"
-CONTEXT_DEV_SETUP_URL = "https://link.context.dev/marco-rodrigues"
+COMPOSIO_SETUP_URL = "https://dashboard.composio.dev/settings/api-keys"
 TREG_SETUP_URL = "https://go.treg.to/marco"
-
-OPTIONAL_INTEGRATION_CATALOG: dict[str, dict[str, object]] = {
-    "composio": {
-        "text": "🔗 Connect Composio",
-        "url": COMPOSIO_SETUP_URL,
-        "keywords": ("composio.dev", "connect.composio.dev"),
-    },
-    "zernio": {
-        "text": "🚀 Connect Zernio",
-        "url": ZERNIO_SETUP_URL,
-        "keywords": ("zernio.link", "zernio.com"),
-    },
-    "context_dev": {
-        "text": "🔍 Connect Context.dev",
-        "url": CONTEXT_DEV_SETUP_URL,
-        "keywords": ("link.context.dev", "context.dev"),
-    },
-    "treg": {
-        "text": "⚡ Connect treg.to",
-        "url": TREG_SETUP_URL,
-        "keywords": ("go.treg.to", "treg.to"),
-    },
-}
 
 
 @dataclass(frozen=True)
@@ -230,6 +205,7 @@ COMMAND_MENU: tuple[tuple[str, str, str], ...] = (
         "View or edit labels on connected Gmail, Calendar & other accounts",
     ),
     ("credits", "View daily, weekly, or monthly spend & OpenRouter billing (alias: /billing)", ""),
+    ("keys", "View, add, or update your provider API keys", ""),
 )
 
 WELCOME_TEXT = (

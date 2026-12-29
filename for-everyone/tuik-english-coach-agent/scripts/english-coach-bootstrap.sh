@@ -33,12 +33,17 @@ if [[ "${TEMPLATE_REAL}" != "${TARGET_REAL}" ]]; then
 fi
 
 if [[ ! -f "${TARGET_DIR}/config.yaml" && -f "${TARGET_DIR}/config.example.yaml" ]]; then
-  cp -f "${TARGET_DIR}/config.example.yaml" "${TARGET_DIR}/config.yaml"
+  python3 -c '
+import pathlib, sys
+src, dst, prof = pathlib.Path(sys.argv[1]), pathlib.Path(sys.argv[2]), sys.argv[3]
+dst.write_text(src.read_text(encoding="utf-8").replace("__HERMES_PROFILE_DIR__", prof), encoding="utf-8")
+' "${TARGET_DIR}/config.example.yaml" "${TARGET_DIR}/config.yaml" "${TARGET_REAL}"
+  chmod 600 "${TARGET_DIR}/config.yaml"
 fi
 
 if [[ ! -f "${TARGET_DIR}/cron/jobs.json" ]]; then
   echo '{"jobs": []}' > "${TARGET_DIR}/cron/jobs.json"
 fi
 
-chmod +x "${TARGET_DIR}/agent-hooks/guard-english-coach.py" "${TARGET_DIR}/scripts/english-coach-bootstrap.sh" "${TARGET_DIR}/scripts/english-coach-claim.py"
+chmod +x "${TARGET_DIR}/agent-hooks/guard-english-coach.py" "${TARGET_DIR}/scripts/english-coach-bootstrap.sh"
 echo "✓ ${PROFILE_NAME} ready at ${TARGET_DIR}"

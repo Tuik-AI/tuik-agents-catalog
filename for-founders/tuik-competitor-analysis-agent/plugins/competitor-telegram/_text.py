@@ -52,7 +52,7 @@ _SAFE_MEDIA_ROOTS = tuple(
 _SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".csv", ".pdf"})
 _DENIED_MEDIA_NAMES = frozenset({
     ".env", "config.yaml", "config.example.yaml", "auth.json", "state.db",
-    "soul.md", "brands_state.json", "jobs.json", "guard-competitor.py",
+    "soul.md", "brands_state.json", "pending_removals.json", "jobs.json", "guard-competitor.py",
 })
 _BOLD_DASH_RE = re.compile(r"(\*\*[^*\n]+\*\*)\s*[—–]\s*")
 _NUM_EN_DASH_RE = re.compile(r"(\d)\s*–\s*(\d)")
@@ -241,7 +241,7 @@ def _add_button(buttons: list[dict[str, str]], url: str, label: str) -> bool:
 
 
 def _default_label(label: str) -> str:
-    return label[:28] if len(label) <= 28 else "🌐 Open Link"
+    return label[:28] if len(label) <= 28 else _i18n.t("btn_open_link")
 
 
 def rewrite_urls(text: str, decision: Any = None) -> tuple[str, list[dict[str, str]]]:
@@ -285,10 +285,10 @@ def rewrite_urls(text: str, decision: Any = None) -> tuple[str, list[dict[str, s
         spec = spec_map.get(raw_url)
         if spec is None:
             return match.group(0)
-        btn_label = str(getattr(spec, "label", "") or "").strip() or "🌐 Open Link"
+        btn_label = str(getattr(spec, "label", "") or "").strip() or _i18n.t("btn_open_link")
         if not _add_button(buttons, raw_url, btn_label):
             return match.group(0)
-        replacement = str(getattr(spec, "inline_replacement", "") or "").strip() or "the button below"
+        replacement = str(getattr(spec, "inline_replacement", "") or "").strip() or _i18n.t("inline_the_button_below")
         return f"{replacement}{trailing}"
 
     rewritten = MD_LINK_RE.sub(_replace_md, text)

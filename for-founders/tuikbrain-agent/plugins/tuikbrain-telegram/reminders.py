@@ -161,7 +161,7 @@ def _write_json_atomic(path: Path, data: dict[str, Any]) -> None:
         raise
 
 
-def mutate_user_reminder(action: str, job_id: str) -> tuple[bool, str]:
+def mutate_user_reminder(action: str, job_id: str, *, lang: str | None = None) -> tuple[bool, str]:
     with _CRON_FILE_LOCK:
         path = cron_jobs_file()
         data = load_cron_payload()
@@ -171,33 +171,33 @@ def mutate_user_reminder(action: str, job_id: str) -> tuple[bool, str]:
             -1,
         )
         if target_idx < 0:
-            return False, "That reminder wasn't found."
+            return False, _i18n.t("rem_not_found", lang=lang)
         target = jobs[target_idx]
         if is_system_cron(target):
-            return False, "Built-in background sync jobs can't be modified here."
+            return False, _i18n.t("rem_system_locked", lang=lang)
         name = str(target.get("name") or "Reminder").strip()
         if action == "pause":
             target["enabled"] = False
             target["state"] = "paused"
-            verb = f"⏸️ Paused **{name}**."
+            verb = _i18n.t("rem_paused", lang=lang, name=name)
         elif action == "resume":
             active_user = sum(1 for j in jobs if isinstance(j, dict) and not is_system_cron(j) and is_reminder_active(j))
             if not is_reminder_active(target) and active_user >= MAX_USER_CRONS:
-                return False, f"You already have {MAX_USER_CRONS}/{MAX_USER_CRONS} active reminders."
+                return False, _i18n.t("rem_max_active", lang=lang, max_crons=MAX_USER_CRONS)
             target["enabled"] = True
             target["state"] = "scheduled"
-            verb = f"▶️ Resumed **{name}**."
+            verb = _i18n.t("rem_resumed", lang=lang, name=name)
         elif action == "delete":
             jobs.pop(target_idx)
-            verb = f"🗑 Removed **{name}**."
+            verb = _i18n.t("rem_removed", lang=lang, name=name)
         else:
-            return False, "Unsupported reminder action."
+            return False, _i18n.t("rem_unsupported", lang=lang)
         data["jobs"] = jobs
         try:
             _write_json_atomic(path, data)
         except OSError as exc:
             _LOG.warning("Could not write reminders file: %s", type(exc).__name__)
-            return False, "Could not update reminders right now. Please try again in a moment."
+            return False, _i18n.t("rem_write_err", lang=lang)
         return True, verb
 
 
@@ -229,24 +229,50 @@ def truncate_button_label(name: str, limit: int = 24) -> str:
     return cut.rstrip(" ,.:;-") + "…"
 
 
-def build_reminder_button_rows(text: str, *, lang: str | None = None) -> list[list[dict[str, str]]]:
+def build_reminder_button_rows(
+    text: str,
+    *,
+    page: int = 0,
+    lang: str | None = None,
+) -> list[list[dict[str, str]]]:
+    """Build reminder controls strictly capped at <= 4 buttons per view (paginated when > 2)."""
     if not text.startswith(_i18n.all_prefixes("reminders_header_prefix")):
         return []
-    rows: list[list[dict[str, str]]] = []
+    valid_jobs = [
+        (idx, job)
+        for idx, job in enumerate(_get_reminders()[:10], start=1)
+        if str(job.get("id") or "").strip()
+    ]
+    if not valid_jobs:
+        return []
     pause_p = _i18n.t("btn_pause_prefix", lang=lang)
     resume_p = _i18n.t("btn_resume_prefix", lang=lang)
     remove_lbl = _i18n.t("btn_remove", lang=lang)
-    for idx, job in enumerate(_get_reminders()[:10], start=1):
+
+    def _job_row(idx: int, job: dict[str, Any]) -> list[dict[str, str]]:
         jid = str(job.get("id") or "").strip()
-        if not jid:
-            continue
-        short_name = truncate_button_label(str(job.get("name") or f"#{idx}"), 24)
+        short_name = truncate_button_label(str(job.get("name") or f"#{idx}"), 22)
         if is_reminder_active(job):
             toggle = {"text": f"{pause_p}{short_name}", "callback_data": f"tb:cr:p:{jid}"}
         else:
             toggle = {"text": f"{resume_p}{short_name}", "callback_data": f"tb:cr:r:{jid}"}
-        rows.append([toggle, {"text": remove_lbl, "callback_data": f"tb:cr:d:{jid}"}])
-    return rows[:6]
+        return [toggle, {"text": remove_lbl, "callback_data": f"tb:cr:d:{jid}"}]
+
+    if len(valid_jobs) <= 2:
+        return [_job_row(idx, job) for idx, job in valid_jobs]
+
+    total = len(valid_jobs)
+    cur = max(0, min(int(page), total - 1))
+    idx, job = valid_jobs[cur]
+    rows: list[list[dict[str, str]]] = [_job_row(idx, job)]
+    nav_row: list[dict[str, str]] = []
+    if cur > 0:
+        nav_row.append({"text": f"{_i18n.t('btn_prev', lang=lang)} ({cur}/{total})", "callback_data": f"tb:cr_p:{cur - 1}"})
+    if cur + 1 < total:
+        nav_row.append({"text": f"{_i18n.t('btn_next', lang=lang)} ({cur + 2}/{total})", "callback_data": f"tb:cr_p:{cur + 1}"})
+    if nav_row:
+        rows.append(nav_row)
+    return rows
 
 
 _TZ_ALIASES: dict[str, str] = {
@@ -433,11 +459,11 @@ def _compute_cron_next_run_iso(expr: str, tz_name: str) -> str | None:
         return None
 
 
-def set_cron_timezone(raw_tz: str) -> tuple[bool, str, int]:
+def set_cron_timezone(raw_tz: str, *, lang: str | None = None) -> tuple[bool, str, int]:
     """Pin an IANA timezone across cron-scheduled jobs in cron/jobs.json atomically."""
     canonical = resolve_timezone_input(raw_tz)
     if not canonical:
-        return False, "Unrecognized timezone.", 0
+        return False, _i18n.t("tz_invalid_err", lang=lang), 0
 
     with _CRON_FILE_LOCK:
         path = cron_jobs_file()
@@ -465,5 +491,5 @@ def set_cron_timezone(raw_tz: str) -> tuple[bool, str, int]:
             _write_json_atomic(path, data)
         except OSError as exc:
             _LOG.warning("Could not update cron timezone: %s", type(exc).__name__)
-            return False, "Could not save your timezone right now. Please try again in a moment.", 0
+            return False, _i18n.t("tz_save_err", lang=lang), 0
         return True, canonical, updated

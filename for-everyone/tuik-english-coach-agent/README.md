@@ -17,7 +17,7 @@
 
 Learning English is much easier when you can practise a few minutes a day in real conversations instead of clicking through repetitive flashcard apps.
 
-**English Coach Agent** is a friendly, private English tutor on Telegram built at [tuik.ai](https://tuik.ai). It teaches **British English** or **American English** (your choice, never mixed), adapts automatically to your level from **A1 Beginner to C2 Proficiency**, keeps practice immersive in English while supporting onboarding, menus, and grammar explanations in **English (`en-US`), Spanish (`es-ES`), French (`fr-FR`), and European Portuguese (`pt-PT`)**, and works naturally with both **text and voice notes**. Everything runs on your own server with **just one OpenRouter key**.
+**English Coach Agent** is a friendly, private English tutor on Telegram built at [tuik.ai](https://tuik.ai). It is dedicated **exclusively to coaching English**: it teaches **British English** or **American English** (your choice, never mixed), adapts automatically to your level from **A1 Beginner to C2 Proficiency**, keeps all onboarding, practice, and corrections in clear, level-matched English (warm and very simple even for A1 beginners), and works naturally with both **text and voice notes**. Everything runs on your own server with **just one OpenRouter key**.
 
 ---
 
@@ -35,8 +35,8 @@ Learning English is much easier when you can practise a few minutes a day in rea
 
 ## ✨ What Your Coach Does
 
-### 🌍 English practice matched to your level (A1 to C2), with 4-language help
-- **Real immersion without stress:** Conversations, quizzes, voice practice, and examples stay in English matched to your level (very short, simple everyday words at A1 and A2). Onboarding, menus, and brief grammar or feedback explanations also support **English (`en-US`), Spanish (`es-ES`), French (`fr-FR`), and European Portuguese (`pt-PT`)** whenever configured or requested.
+### 🌍 English-only coaching matched to your level (A1 to C2)
+- **Real immersion without stress:** Onboarding, conversations, corrections, quizzes, voice practice, and examples all stay in English matched to your level, with warm, short, simple everyday sentences at A1 and A2 so beginners never feel lost.
 - **Quick placement check:** Not sure of your level? Tap **Test My Level** (or write `test me`) for a quick 5-question check.
 - **British or American, never mixed:** Pick your preferred variety once and every spelling, phrase, example, and tip follows it consistently.
 
@@ -46,7 +46,7 @@ Learning English is much easier when you can practise a few minutes a day in rea
 - **Honest limits:** Voice notes arrive as written transcripts, so your coach cannot hear your accent directly and tells you so honestly. It focuses on text and audio only and never generates images or video.
 
 ### ✅ Clear, encouraging corrections
-- Points out what worked first, then shows the better phrase, a short one-line reason, and a quick follow-up question so you use the fix right away.
+- Points out what worked first, then shows the better phrase, a short one-line plain-English reason, and a quick follow-up question so you use the fix right away.
 - Remembers your recurring mistake patterns so future quizzes help you turn weak spots into strengths.
 
 ### 📚 Personal spaced-repetition word deck (`/words` & `/quiz`)
@@ -88,11 +88,11 @@ Just chat or send a voice note anytime, tap the quick-start buttons on `/start`,
 ## 🔑 What You Need
 
 ### Accounts (takes 2 minutes)
-1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One single key handles replies, voice-note transcription, and spoken audio replies.
-2. **A Telegram bot:** Free from `@BotFather` in Telegram.
+1. **[OpenRouter](https://openrouter.ai/settings/keys):** One single key handles replies, voice-note transcription, and spoken audio replies.
+2. **Telegram:** The setup wizard walks you through creating and connecting your private Telegram bot in a tap.
 
 ### Server
-Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($9/month)** runs it smoothly:
+Runs 24/7 on any Mac or Linux computer, or a small cloud server. A starter **Contabo 12 GB VPS ($9/month)** runs it smoothly:
 - [Starter 12 GB VPS ($9/month)](https://www.kqzyfj.com/click-101540368-17323474)
 - [Multi-agent 24 GB VPS ($16.80/month)](https://www.dpbolvw.net/click-101540368-17165317)
 
@@ -100,32 +100,20 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 
 ## 🚀 Quick Setup
 
-### One-command install (easiest)
+Run one command in your terminal to install and connect English Coach Agent:
 
 ```bash
 curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-english-coach-agent
 ```
 
-Make sure [Hermes Agent](https://hermes-agent.nousresearch.com/docs) is installed on your Linux server, copy this profile into `~/.hermes/profiles/tuik-english-coach-agent`, and run the bootstrap helper:
-
-```bash
-bash ~/.hermes/profiles/tuik-english-coach-agent/scripts/english-coach-bootstrap.sh
-```
-
-Open `~/.hermes/profiles/tuik-english-coach-agent/.env` (`chmod 600`) and add:
-- `OPENROUTER_API_KEY`
-- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS`
-
-Start your English Coach:
-
-```bash
-hermes --profile tuik-english-coach-agent gateway run
-```
-
-Open Telegram, tap `/start`, pick British or American English, and start practising right away.
+The guided setup walks you through entering your OpenRouter key, connecting Telegram, and starting your coach. Once it finishes, open your new Telegram link, tap `/start`, pick British or American English, and start practising right away.
 
 ---
 
 ## 👋 Wrap-Up
 
 English Coach Agent was built at [tuik.ai](https://tuik.ai) to give learners a warm, patient, English-only tutor on Telegram with voice notes, honest feedback, and a personal vocabulary deck powered by a single key.
+
+---
+
+[Back to Tuik Agents Catalog](../../README.md)

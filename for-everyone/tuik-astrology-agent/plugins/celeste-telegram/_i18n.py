@@ -4,12 +4,22 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+import re
+from typing import Any
+
+from . import _constants  # noqa: F401
 
 from astro_store import get_env_var
 
 PROFILE_DIR = Path(__file__).resolve().parents[2]
 SUPPORTED_LOCALES = ("en-US", "es-ES", "fr-FR", "pt-PT")
 DEFAULT_LOCALE = "en-US"
+
+_LANG_HINTS: tuple[tuple[str, re.Pattern[str]], ...] = (
+    ("pt-PT", re.compile(r"\b(?:olá|previsão|mapa\s+astral|signos|lembretes|hoje|obrigado|obrigada|caranguejo|carneiro|balança|escorpião|aquário|sagitário)\b", re.IGNORECASE)),
+    ("es-ES", re.compile(r"\b(?:hola|carta\s+natal|horóscopo|previsión|mañana|gracias|géminis|cáncer|escorpio|acuario|tránsitos|resúmenes)\b", re.IGNORECASE)),
+    ("fr-FR", re.compile(r"\b(?:bonjour|salut|thème\s+natal|prévisions|aujourd'hui|merci|bélier|taureau|gémeaux|vierge|verseau|poissons|résumés)\b", re.IGNORECASE)),
+)
 
 
 def normalize_lang(raw: str | None) -> str:
@@ -58,6 +68,29 @@ def resolve_lang(override: str = "") -> str:
     if explicit:
         return explicit
     return normalize_lang(_read_env_lang()) or DEFAULT_LOCALE
+
+
+def extract_telegram_lang(event: Any) -> str:
+    if event is None:
+        return ""
+    raw_msg = getattr(event, "raw_message", None)
+    user = getattr(raw_msg, "from_user", None)
+    code = getattr(user, "language_code", None)
+    if code:
+        return normalize_lang(str(code))
+    source = getattr(event, "source", None)
+    src_lang = getattr(source, "language_code", None)
+    return normalize_lang(str(src_lang or ""))
+
+
+def detect_chat_lang(text: str) -> str:
+    sample = (text or "").strip()
+    if not sample or sample.startswith("/"):
+        return ""
+    for locale, pattern in _LANG_HINTS:
+        if pattern.search(sample):
+            return locale
+    return ""
 
 
 SIGN_LABELS: dict[str, tuple[tuple[str, str, str], ...]] = {
@@ -225,7 +258,7 @@ STRINGS: dict[str, dict[str, str]] = {
             "💫 **Synastry** compatibility and **Moon phases**\n"
             "🔔 **Scheduled sky briefings** delivered automatically in Telegram\n"
             "🎨 Custom **storybook astrological illustrations** on a pure white background\n\n"
-            "Would you like to set up your profile in 1 minute or dive straight into today's sky? ✨"
+            "Would you like to set up your profile in 1 minute or explore today's sky right away? ✨"
         ),
         "welcome_return_head": "✨ **Hi {name}{sign_txt}!** 🌙{city_txt}\n\nSo good to see you here! 😊\n\nI'm **Celeste**, your personal astrology guide on Telegram.\n\nI can read your birth chart, check today's sky, build your yearly forecast, or explore any of the 12 zodiac signs and charts for people you care about.{extra}\n\nWhat would you like to explore right now? ✨",
         "welcome_extra_profiles": "\n\n👥 You have **{count} profiles** saved in your directory.",
@@ -244,9 +277,19 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "signs_picker": (
             "♈ **Pick any of the 12 signs** ✨\n\n"
-            "Tap a sign below for today's fresh forecast.\n\n"
-            '💡 You can also write something like *"monthly forecast for Scorpio"* or *"how is this week looking for Gemini"*.'
+            "Choose an element below to pick your sign:\n\n"
+            "🔥 **Fire:** Aries, Leo, Sagittarius\n"
+            "🌿 **Earth:** Taurus, Virgo, Capricorn\n"
+            "💨 **Air:** Gemini, Libra, Aquarius\n"
+            "💧 **Water:** Cancer, Scorpio, Pisces\n\n"
+            '💡 Or just type something like *"monthly forecast for Scorpio"*.'
         ),
+        "signs_elem_picker": "{title}\n\nTap a sign below for today's fresh forecast ✨",
+        "elem_fire": "🔥 Fire",
+        "elem_earth": "🌿 Earth",
+        "elem_air": "💨 Air",
+        "elem_water": "💧 Water",
+        "btn_back_elements": "⬅️ All elements",
         "profiles_empty": (
             "👥 **Saved profiles directory** ✨\n\n"
             "You do not have any saved profiles yet.\n\n"
@@ -276,6 +319,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "rem_paused": "Briefing paused.",
         "rem_resumed": "Briefing resumed.",
         "rem_deleted": "Briefing deleted.",
+        "rem_confirm_title": "🗑️ **Delete this scheduled briefing?**",
+        "rem_confirm_body": "Are you sure you want to delete **{name}**?\nIt will stop sending automatically.",
+        "rem_confirm_yes": "✅ Yes, delete",
+        "rem_confirm_cancel": "❌ Cancel",
+        "rem_cancelled": "Kept your scheduled briefing ✨",
+        "rem_prev_btn": "◀️ #{idx}",
+        "rem_next_btn": "#{idx} ▶️",
+        "rem_footer_hint": "\n💡 You can also ask in chat to add a new general or personal briefing anytime.",
+        "stop_reply": "All paused here 🌙 Take your time and message me whenever you are ready.",
+        "new_failure": "⚠️ **I could not start a new conversation right now.**\n\nAll your saved profiles and briefings are completely safe ✨ Try `/new` again in a moment.",
+        "new_success_head": "✨ **Started a fresh conversation!** 🌙",
+        "new_topic": "📝 **Topic:** {title}",
+        "new_success_body": "All your saved profiles and scheduled briefings are still right here. Which sign, chart, or forecast would you like to explore today? 😊",
         "deflection": "✨ I'm **Celeste**! 🌙\n\nI'm here to read the sky, explore birth charts, and follow all 12 zodiac signs with you.\n\nWould you like to look at your chart or check a zodiac sign today? 😊",
         "snag": "🌙 I hit a small snag reading the sky just now.\n\nCould you send that message one more time? ✨\n\nAll your saved profiles and briefings are completely safe. 💛",
         "credits_out": "Your AI credits are temporarily out right now 🙏 You can top up at [Top up AI credits on OpenRouter](https://openrouter.ai/settings/credits) and message me again.",
@@ -346,9 +402,19 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "signs_picker": (
             "♈ **Elige cualquiera de los 12 signos** ✨\n\n"
-            "Toca un signo abajo para ver la previsión actualizada de hoy.\n\n"
-            '💡 También puedes escribir algo como *"previsión mensual de Escorpio"* o *"cómo viene la semana para Géminis"*.'
+            "Elige un elemento abajo para seleccionar tu signo:\n\n"
+            "🔥 **Fuego:** Aries, Leo, Sagitario\n"
+            "🌿 **Tierra:** Tauro, Virgo, Capricornio\n"
+            "💨 **Aire:** Géminis, Libra, Acuario\n"
+            "💧 **Agua:** Cáncer, Escorpio, Piscis\n\n"
+            '💡 O escribe algo como *"previsión mensual de Escorpio"*.'
         ),
+        "signs_elem_picker": "{title}\n\nToca un signo abajo para ver la previsión actualizada de hoy ✨",
+        "elem_fire": "🔥 Fuego",
+        "elem_earth": "🌿 Tierra",
+        "elem_air": "💨 Aire",
+        "elem_water": "💧 Agua",
+        "btn_back_elements": "⬅️ Todos los elementos",
         "profiles_empty": (
             "👥 **Directorio de perfiles guardados** ✨\n\n"
             "Todavía no tienes ningún perfil guardado.\n\n"
@@ -378,6 +444,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "rem_paused": "Resumen en pausa.",
         "rem_resumed": "Resumen reactivado.",
         "rem_deleted": "Resumen eliminado.",
+        "rem_confirm_title": "🗑️ **¿Borrar este resumen programado?**",
+        "rem_confirm_body": "¿Seguro que quieres borrar **{name}**?\nDejará de enviarse automáticamente.",
+        "rem_confirm_yes": "✅ Sí, borrar",
+        "rem_confirm_cancel": "❌ Cancelar",
+        "rem_cancelled": "Resumen conservado ✨",
+        "rem_prev_btn": "◀️ #{idx}",
+        "rem_next_btn": "#{idx} ▶️",
+        "rem_footer_hint": "\n💡 También puedes pedir en el chat un nuevo resumen general o personal cuando quieras.",
+        "stop_reply": "Todo pausado por aquí 🌙 Tómate tu tiempo y escríbeme cuando quieras.",
+        "new_failure": "⚠️ **No pude iniciar una conversación nueva ahora mismo.**\n\nTodos tus perfiles y resúmenes siguen a salvo ✨ Prueba `/new` en un momento.",
+        "new_success_head": "✨ **¡Empezamos una conversación nueva!** 🌙",
+        "new_topic": "📝 **Tema:** {title}",
+        "new_success_body": "Todos tus perfiles guardados y resúmenes programados siguen intactos. ¿Qué signo, carta o previsión te apetece ver hoy? 😊",
         "deflection": "✨ ¡Soy **Celeste**! 🌙\n\nEstoy aquí para leer el cielo, explorar cartas natales y seguir los 12 signos contigo.\n\n¿Te apetece ver tu carta o consultar algún signo hoy? 😊",
         "snag": "🌙 He tenido un pequeño tropiezo al consultar el cielo ahora.\n\n¿Puedes enviarme ese mensaje otra vez? ✨\n\nTodos tus perfiles y resúmenes siguen totalmente a salvo. 💛",
         "credits_out": "Ahora mismo te has quedado sin créditos de IA 🙏 Puedes recargar en [Recargar créditos en OpenRouter](https://openrouter.ai/settings/credits) y escribirme de nuevo.",
@@ -448,9 +527,19 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "signs_picker": (
             "♈ **Choisis n'importe lequel des 12 signes** ✨\n\n"
-            "Appuie sur un signe ci-dessous pour voir les prévisions du jour.\n\n"
-            '💡 Tu peux aussi écrire par exemple *"prévisions du mois pour le Scorpion"* ou *"comment s\'annonce la semaine pour les Gémeaux"*.'
+            "Choisis un élément ci-dessous pour sélectionner ton signe :\n\n"
+            "🔥 **Feu :** Bélier, Lion, Sagittaire\n"
+            "🌿 **Terre :** Taureau, Vierge, Capricorne\n"
+            "💨 **Air :** Gémeaux, Balance, Verseau\n"
+            "💧 **Eau :** Cancer, Scorpion, Poissons\n\n"
+            '💡 Ou écris par exemple *"prévisions du mois pour le Scorpion"*.'
         ),
+        "signs_elem_picker": "{title}\n\nAppuie sur un signe ci-dessous pour voir les prévisions du jour ✨",
+        "elem_fire": "🔥 Feu",
+        "elem_earth": "🌿 Terre",
+        "elem_air": "💨 Air",
+        "elem_water": "💧 Eau",
+        "btn_back_elements": "⬅️ Tous les éléments",
         "profiles_empty": (
             "👥 **Répertoire des profils enregistrés** ✨\n\n"
             "Tu n'as encore aucun profil enregistré.\n\n"
@@ -480,6 +569,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "rem_paused": "Résumé mis en pause.",
         "rem_resumed": "Résumé réactivé.",
         "rem_deleted": "Résumé supprimé.",
+        "rem_confirm_title": "🗑️ **Supprimer ce résumé programmé ?**",
+        "rem_confirm_body": "Tu confirmes vouloir supprimer **{name}** ?\nIl ne sera plus envoyé automatiquement.",
+        "rem_confirm_yes": "✅ Oui, supprimer",
+        "rem_confirm_cancel": "❌ Annuler",
+        "rem_cancelled": "Résumé conservé ✨",
+        "rem_prev_btn": "◀️ #{idx}",
+        "rem_next_btn": "#{idx} ▶️",
+        "rem_footer_hint": "\n💡 Tu peux aussi me demander directement dans le chat d'ajouter un nouveau résumé général ou personnel.",
+        "stop_reply": "C'est en pause ici 🌙 Prends ton temps et écris-moi quand tu veux.",
+        "new_failure": "⚠️ **Je n'ai pas pu lancer une nouvelle conversation à l'instant.**\n\nTous tes profils et résumés restent en sécurité ✨ Réessaie `/new` dans un moment.",
+        "new_success_head": "✨ **Nouvelle conversation lancée !** 🌙",
+        "new_topic": "📝 **Sujet :** {title}",
+        "new_success_body": "Tous tes profils enregistrés et résumés programmés restent bien en place. Quel signe, thème ou prévision veux-tu explorer aujourd'hui ? 😊",
         "deflection": "✨ Je suis **Céleste** ! 🌙\n\nJe suis là pour lire le ciel, explorer les thèmes natals et suivre les 12 signes avec toi.\n\nTu veux voir ton thème ou consulter un signe aujourd'hui ? 😊",
         "snag": "🌙 J'ai eu un petit contretemps en lisant le ciel à l'instant.\n\nPeux-tu me renvoyer ce message ? ✨\n\nTous tes profils et résumés enregistrés sont bien en sécurité. 💛",
         "credits_out": "Tes crédits IA sont temporairement épuisés 🙏 Tu peux recharger sur [Recharger mes crédits OpenRouter](https://openrouter.ai/settings/credits) puis m'écrire à nouveau.",
@@ -550,9 +652,19 @@ STRINGS: dict[str, dict[str, str]] = {
         ),
         "signs_picker": (
             "♈ **Escolhe qualquer um dos 12 signos** ✨\n\n"
-            "Toca num signo abaixo para ver a previsão atualizada de hoje.\n\n"
-            '💡 Também podes escrever algo como *"previsão mensal de Escorpião"* ou *"como vai ser a semana para Gémeos"*.'
+            "Escolhe um elemento abaixo para selecionar o teu signo:\n\n"
+            "🔥 **Fogo:** Carneiro, Leão, Sagitário\n"
+            "🌿 **Terra:** Touro, Virgem, Capricórnio\n"
+            "💨 **Ar:** Gémeos, Balança, Aquário\n"
+            "💧 **Água:** Caranguejo, Escorpião, Peixes\n\n"
+            '💡 Ou escreve algo como *"previsão mensal de Escorpião"*.'
         ),
+        "signs_elem_picker": "{title}\n\nToca num signo abaixo para ver a previsão atualizada de hoje ✨",
+        "elem_fire": "🔥 Fogo",
+        "elem_earth": "🌿 Terra",
+        "elem_air": "💨 Ar",
+        "elem_water": "💧 Água",
+        "btn_back_elements": "⬅️ Todos os elementos",
         "profiles_empty": (
             "👥 **Diretório de perfis guardados** ✨\n\n"
             "Ainda não tens nenhum perfil guardado por aqui.\n\n"
@@ -582,6 +694,19 @@ STRINGS: dict[str, dict[str, str]] = {
         "rem_paused": "Resumo pausado.",
         "rem_resumed": "Resumo reativado.",
         "rem_deleted": "Resumo removido.",
+        "rem_confirm_title": "🗑️ **Apagar este resumo agendado?**",
+        "rem_confirm_body": "Tens a certeza de que queres apagar **{name}**?\nVai deixar de ser enviado automaticamente.",
+        "rem_confirm_yes": "✅ Sim, apagar",
+        "rem_confirm_cancel": "❌ Cancelar",
+        "rem_cancelled": "Resumo mantido ✨",
+        "rem_prev_btn": "◀️ #{idx}",
+        "rem_next_btn": "#{idx} ▶️",
+        "rem_footer_hint": "\n💡 Também podes pedir no chat um novo resumo geral ou pessoal quando quiseres.",
+        "stop_reply": "Tudo em pausa por aqui 🌙 Leva o teu tempo e manda mensagem quando quiseres.",
+        "new_failure": "⚠️ **Não consegui iniciar uma nova conversa agora mesmo.**\n\nTodos os teus perfis e resumos guardados continuam seguros ✨ Tenta `/new` novamente num instante.",
+        "new_success_head": "✨ **Nova conversa iniciada!** 🌙",
+        "new_topic": "📝 **Tema:** {title}",
+        "new_success_body": "Todos os teus perfis e resumos guardados continuam intactos. Que signo, mapa ou previsão te apetece explorar hoje? 😊",
         "deflection": "✨ Sou a **Celeste**! 🌙\n\nEstou aqui para ler o céu, os mapas astrais e acompanhar os 12 signos contigo.\n\nQueres ver o teu mapa ou consultar algum signo hoje? 😊",
         "snag": "🌙 Tive um pequeno atraso a consultar o céu agora.\n\nPodes enviar essa mensagem outra vez? ✨\n\nOs teus perfis e resumos guardados continuam totalmente seguros. 💛",
         "credits_out": "Neste momento os teus créditos de IA estão temporariamente esgotados 🙏 Podes recarregar em [Carregar créditos no OpenRouter](https://openrouter.ai/settings/credits) e tentar novamente.",

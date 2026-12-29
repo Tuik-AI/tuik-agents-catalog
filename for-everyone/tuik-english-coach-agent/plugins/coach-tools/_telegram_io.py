@@ -132,8 +132,6 @@ def is_authorized_callback(update: Any, adapter: Any = None, **_ignored: Any) ->
     sender = callback_sender_id(update)
     if not sender:
         return False
-    if _read_env_var("TELEGRAM_ALLOW_ALL_USERS").lower() in {"1", "true", "yes"}:
-        return True
     allowed = _allowed_ids(adapter)
     return bool(allowed and sender in allowed)
 
@@ -294,14 +292,15 @@ async def _attach_markup(adapter: Any, chat_id: Any, result: Any, markup: Any) -
 
 
 def _compose_markup(rows: list[list[dict[str, str]]]) -> Any:
-    if not rows:
+    capped = _cards.cap_rows(rows)
+    if not capped:
         return None
     try:
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     except Exception:
         return None
     buttons = []
-    for row in rows:
+    for row in capped:
         built_row = []
         for btn in row:
             if btn.get("url"):
@@ -357,32 +356,47 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
         return await orig(chat_id, final_text, **extra)
 
     suppress_slow_status(chat_id_s)
+    explicit_rows = meta_dict.get("_coach_inline_rows") if isinstance(meta_dict.get("_coach_inline_rows"), list) else None
+    clean_meta = {k: v for k, v in meta_dict.items() if k != "_coach_inline_rows"} if isinstance(metadata, dict) else metadata
     final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
     extra.pop("reply_markup", None)
     extra.pop("reply_keyboard", None)
     if reply_to is not None:
         extra["reply_to"] = reply_to
-    if metadata is not None:
-        extra["metadata"] = metadata
+    if clean_meta is not None:
+        extra["metadata"] = clean_meta
 
     low_final = final_text.strip().lower()
     is_reset_banner = _RESET_BANNER_MARKER in low_final or any(
         low_final.startswith(m) for m in i18n.all_markers_for("new_head")
     )
-    if _consume_plain_send(chat_id_s, content) or is_reset_banner:
-        if isinstance(metadata, dict):
-            extra["metadata"] = {k: v for k, v in metadata.items() if k != "reply_keyboard"}
+    if explicit_rows is None and (_consume_plain_send(chat_id_s, content) or is_reset_banner):
+        if isinstance(clean_meta, dict):
+            extra["metadata"] = {k: v for k, v in clean_meta.items() if k != "reply_keyboard"}
         return await orig(chat_id, final_text, **extra)
 
-    explicit_rows = meta_dict.get("_coach_inline_rows") if isinstance(meta_dict.get("_coach_inline_rows"), list) else None
-    curated = explicit_rows if explicit_rows is not None else _cards.curated_rows_for(final_text, profile=_current_profile_snapshot())
+    prof = _current_profile_snapshot()
+    static_rows = explicit_rows if explicit_rows is not None else _cards.static_rows_for(final_text, profile=prof)
     source = _SimpleSource(chat_id=chat_id_s, session_id=_session_for_chat(chat_id_s))
     skey = session_key_for(source)
     turn = runtime.TURN_SEQ.get(skey, 0)
     prev_markup = runtime.LAST_MARKUP_MSG.get(chat_id_s)
-    same_turn_continuation = bool(curated is None and turn > 0 and prev_markup and prev_markup[0] == turn)
+    same_turn_continuation = bool(static_rows is None and turn > 0 and prev_markup and prev_markup[0] == turn)
 
+    dec_task = (
+        asyncio.create_task(asyncio.to_thread(_cards.curated_rows_for, final_text, umsg, profile=prof))
+        if static_rows is None
+        else None
+    )
     result = await orig(chat_id, final_text, **extra)
+    if dec_task is not None:
+        try:
+            curated = await dec_task
+        except Exception:
+            curated = None
+    else:
+        curated = static_rows
+
     rows: list[list[dict[str, str]]] = [list(row) for row in curated] if curated is not None else []
     markup = _compose_markup(rows)
     final_msg_id = _final_message_id(result)
@@ -392,7 +406,7 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
 
     await _attach_markup(adapter, chat_id, result, markup)
 
-    if turn > 0 and final_msg_id and markup is not None:
+    if static_rows is None and turn > 0 and final_msg_id and markup is not None:
         runtime.LAST_MARKUP_MSG[chat_id_s] = (turn, final_msg_id)
     return result
 

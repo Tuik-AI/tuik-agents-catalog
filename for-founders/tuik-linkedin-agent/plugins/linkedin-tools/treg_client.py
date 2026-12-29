@@ -47,10 +47,10 @@ def _handle_treg_http_error(exc: urllib.error.HTTPError) -> dict[str, Any]:
             ),
         }
     if exc.code in {401, 403}:
-        return {"ok": False, "error": "Research lookup authentication failed — check the research token."}
+        return {"ok": False, "error": "Research lookup authentication failed. Check your treg.to key in /keys."}
     if exc.code == 404:
-        return {"ok": False, "error": "Couldn't find that LinkedIn profile or post — double-check the link."}
-    return {"ok": False, "status": exc.code, "error": f"LinkedIn lookup returned HTTP {exc.code}."}
+        return {"ok": False, "error": "Couldn't find that LinkedIn profile or post. Double-check the link and try again."}
+    return {"ok": False, "status": exc.code, "error": "LinkedIn lookup couldn't complete that request right now. Please try again in a moment."}
 
 
 def _treg_request(
@@ -104,12 +104,12 @@ def _treg_request(
                 except (TypeError, ValueError):
                     actual_cost = 0.0
             if hdrs.get("x-treg-upstream-failed") in ("1", "true", "yes"):
-                return {"ok": False, "endpoint": endpoint, "actual_cost_usd": actual_cost, "error": "LinkedIn lookup provider failed on this request — please try again."}
+                return {"ok": False, "endpoint": endpoint, "actual_cost_usd": actual_cost, "error": "LinkedIn lookup had a temporary issue on this request. Please try again."}
             return {"ok": True, "endpoint": endpoint, "data": payload, "actual_cost_usd": actual_cost}
     except urllib.error.HTTPError as e:
         return _handle_treg_http_error(e)
     except Exception:
-        return {"ok": False, "error": "Couldn't reach LinkedIn lookup right now — please try again in a moment."}
+        return {"ok": False, "error": "Couldn't reach LinkedIn lookup right now. Please try again in a moment."}
 
 
 def _first_present(d: dict[str, Any], *keys: str) -> Any:

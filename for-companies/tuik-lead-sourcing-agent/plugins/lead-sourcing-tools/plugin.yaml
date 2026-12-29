@@ -1,6 +1,6 @@
 name: lead-sourcing-tools
 version: 1.0.0
-description: Lead Sourcing Agent domain tools for ICP management, treg.to B2B sourcing/enrichment, and Composio CRM/Sheets/Docs integrations.
+description: Lead Sourcing Agent domain tools for ICP management, treg.to B2B sourcing/enrichment, Composio CRM/Sheets/Docs/Email integrations, and Zernio social outreach.
 provides_tools:
   - ls_icp_manage
   - ls_people_search
@@ -17,3 +17,5 @@ provides_tools:
   - ls_crm_push_leads
   - ls_sheets_export
   - ls_docs_create
+  - ls_email_outreach
+  - ls_social_outreach

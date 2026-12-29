@@ -1,4 +1,4 @@
-"""Telegram UX hooks: slow-turn progress ticker, outbound Haiku UI routing, and callbacks."""
+"""Telegram UX hooks: slow-turn progress ticker, outbound UI routing, and callbacks."""
 
 from __future__ import annotations
 
@@ -135,10 +135,15 @@ def is_static_bypass_message(text: str) -> bool:
             "🧠 **Hey, welcome to your Second Brain!",
             "🧠 **Hey, welcome back to your Second Brain!",
             "🧠 **Tuik Brain Shortcuts**",
-            "🧠 **Welcome to Tuik Brain —",
             "🌍 **Choose Your Timezone**",
             "🌍 **Enter Your Timezone**",
             "✅ **Timezone Updated**",
+            *_i18n.all_prefixes("connect_header_connected"),
+            *_i18n.all_prefixes("connect_header_short"),
+            *_i18n.all_prefixes("labels_header"),
+            *_i18n.all_prefixes("label_rename_prefix"),
+            *_i18n.all_prefixes("label_updated_header"),
+            *_i18n.all_prefixes("loops_confirm_header"),
             *_i18n.all_prefixes("reminders_header_prefix"),
             *_i18n.all_prefixes("new_session_prefix"),
             *_i18n.all_prefixes("search_no_match_prefix"),
@@ -287,8 +292,31 @@ def session_key_for(gateway: Any, source: Any, chat_id: str, msg: Any = None) ->
     return f"{base}:{thread_id}" if thread_id else base
 
 
+MAX_INLINE_BUTTONS = 4
+
+
+def cap_inline_rows(rows: list[list[dict[str, str]]], *, max_buttons: int = MAX_INLINE_BUTTONS) -> list[list[dict[str, str]]]:
+    """Enforce a hard cap on total Telegram inline buttons across all rows."""
+    cap = max(0, int(max_buttons))
+    if not rows or cap <= 0:
+        return []
+    out: list[list[dict[str, str]]] = []
+    remaining = cap
+    for row in rows:
+        if remaining <= 0:
+            break
+        if not row:
+            continue
+        clipped = list(row[:remaining])
+        if clipped:
+            out.append(clipped)
+            remaining -= len(clipped)
+    return out
+
+
 async def attach_inline_markup(adapter: Any, chat_id: str, sent: Any, rows: list[list[dict[str, str]]]) -> None:
-    if not rows:
+    capped = cap_inline_rows(rows, max_buttons=MAX_INLINE_BUTTONS)
+    if not capped:
         return
     bot = telegram_bot_for(adapter)
     if not bot:
@@ -309,7 +337,7 @@ async def attach_inline_markup(adapter: Any, chat_id: str, sent: Any, rows: list
                     else InlineKeyboardButton(b["text"], callback_data=b["callback_data"])
                     for b in row
                 ]
-                for row in rows
+                for row in capped
             ]
         )
         await bot.edit_message_reply_markup(chat_id=int(chat_id), message_id=int(msg_id), reply_markup=markup)
@@ -352,9 +380,6 @@ _FALLBACK_BUTTON_URL_HINTS = (
     "authorize",
     "openrouter.ai",
     "treg.to",
-    "zernio.link",
-    "zernio.com",
-    "context.dev",
 )
 
 
@@ -411,13 +436,7 @@ async def _send_with_candidate_links(
     sent = await _call_orig_send(orig_send, cid, text, reply_to=reply_to, metadata=metadata) if text else None
     if resolved_media_paths:
         await _media_utils.deliver_resolved_media(adapter, cid, resolved_media_paths, reply_to=reply_to, metadata=metadata)
-    seen_urls = {btn["url"] for row in url_rows for btn in row if btn.get("url")}
-    opt_rows = [
-        row
-        for row in list(decision.get("optional_url_rows") or [])
-        if not all(btn.get("url") in seen_urls for btn in row if btn.get("url"))
-    ]
-    all_rows = url_rows + action_rows + opt_rows
+    all_rows = cap_inline_rows(url_rows + action_rows, max_buttons=MAX_INLINE_BUTTONS)
     if all_rows and sent is not None:
         await attach_inline_markup(adapter, cid, sent, all_rows)
     return sent
@@ -443,9 +462,11 @@ async def _attach_post_send_buttons(
         candidate_links=[],
         has_media=has_media,
     )
-    rows: list[list[dict[str, str]]] = list(decision["rows"]) if (decision.get("ran") and decision.get("rows")) else []
-    if decision.get("ran") and decision.get("optional_url_rows"):
-        rows.extend(list(decision["optional_url_rows"]))
+    rows: list[list[dict[str, str]]] = (
+        cap_inline_rows(list(decision["rows"]), max_buttons=MAX_INLINE_BUTTONS)
+        if (decision.get("ran") and decision.get("rows"))
+        else []
+    )
     if not decision.get("ran") and decision.get("error"):
         _LOG.warning("button_selector skipped: %s", decision.get("error"))
     if rows:
@@ -530,15 +551,25 @@ def _wrap_adapter_methods(adapter: Any) -> None:
                 await _media_utils.deliver_resolved_media(adapter, cid, resolved_media_paths, reply_to=reply_to, metadata=metadata)
             return sent
 
-        pending_removals = [] if is_cron else _remove_approval().consume_unattached_pending(PROFILE_DIR, chat_id=cid)
-        pending_actions = [] if is_cron else _remove_approval().consume_unattached_external_actions(PROFILE_DIR)
+        pending_removals = (
+            []
+            if is_cron
+            else _remove_approval().consume_unattached_pending(PROFILE_DIR, chat_id=cid, limit=2)
+        )
+        remaining_pairs = max(0, 2 - len(pending_removals))
+        pending_actions = (
+            []
+            if (is_cron or remaining_pairs <= 0)
+            else _remove_approval().consume_unattached_external_actions(PROFILE_DIR, limit=remaining_pairs)
+        )
         if pending_removals or pending_actions:
             sent = await _call_orig_send(orig_send, chat_id, text, reply_to=reply_to, metadata=metadata) if text else None
             if resolved_media_paths:
                 await _media_utils.deliver_resolved_media(adapter, cid, resolved_media_paths, reply_to=reply_to, metadata=metadata)
-            approval_rows = (
-                _remove_approval().build_approval_button_rows(pending_removals)
-                + _remove_approval().build_external_action_button_rows(pending_actions)
+            approval_rows = cap_inline_rows(
+                _remove_approval().build_approval_button_rows(pending_removals, profile_dir=PROFILE_DIR)
+                + _remove_approval().build_external_action_button_rows(pending_actions, profile_dir=PROFILE_DIR),
+                max_buttons=MAX_INLINE_BUTTONS,
             )
             if approval_rows and sent is not None:
                 await attach_inline_markup(adapter, cid, sent, approval_rows)

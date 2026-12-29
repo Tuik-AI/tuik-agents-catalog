@@ -1,12 +1,15 @@
-"""Welcome cards and quick-start inline button layouts for English Coach Agent."""
+"""Welcome cards, max-4 quick-start layouts, and Decision API buttons for English Coach Agent."""
 
 from __future__ import annotations
 
 from typing import Any
 
 from . import _i18n as i18n
+from . import _leak_audit
+from . import decision_api
 
 CALLBACK_PATTERN = r"^ec:"
+MAX_INLINE_BUTTONS = 4
 
 WELCOME_FRESH_MARKER = "👋 **Welcome to Your English Coach!**"
 WELCOME_BACK_MARKER = "👋 Welcome back,"
@@ -40,6 +43,36 @@ ACTION_PROMPTS: dict[str, str] = {
     ),
 }
 
+SUPPRESSED_MODE_FOR_PROMPT: dict[str, str] = {
+    ACTION_PROMPTS["ec:act:dialect_uk"]: "dialect_choice",
+    ACTION_PROMPTS["ec:act:dialect_us"]: "dialect_choice",
+    ACTION_PROMPTS["ec:act:test_level"]: "placement_offer",
+    ACTION_PROMPTS["ec:act:practice"]: "after_activity",
+    ACTION_PROMPTS["ec:act:quiz"]: "after_activity",
+    ACTION_PROMPTS["ec:act:words"]: "after_activity",
+    ACTION_PROMPTS["ec:act:progress"]: "after_activity",
+}
+
+
+def cap_rows(rows: list[list[dict[str, str]]] | None, limit: int = MAX_INLINE_BUTTONS) -> list[list[dict[str, str]]]:
+    """Hard-cap inline keyboard rows at `limit` total buttons."""
+    if not rows:
+        return []
+    capped: list[list[dict[str, str]]] = []
+    count = 0
+    for row in rows:
+        if count >= limit:
+            break
+        kept: list[dict[str, str]] = []
+        for btn in row:
+            if count >= limit:
+                break
+            kept.append(btn)
+            count += 1
+        if kept:
+            capped.append(kept)
+    return capped
+
 
 def build_welcome_text(profile: dict[str, Any] | None = None, lang: str = "") -> str:
     loc = i18n.resolve_lang(lang)
@@ -61,7 +94,7 @@ def welcome_rows(profile: dict[str, Any] | None = None, lang: str = "") -> list[
     data = profile if isinstance(profile, dict) else {}
     has_setup = bool(data.get("dialect") and data.get("level"))
     if has_setup:
-        return [
+        return cap_rows([
             [
                 {"text": i18n.t("btn_practice", loc), "callback_data": "ec:act:practice"},
                 {"text": i18n.t("btn_quiz", loc), "callback_data": "ec:act:quiz"},
@@ -70,8 +103,8 @@ def welcome_rows(profile: dict[str, Any] | None = None, lang: str = "") -> list[
                 {"text": i18n.t("btn_words", loc), "callback_data": "ec:act:words"},
                 {"text": i18n.t("btn_progress", loc), "callback_data": "ec:act:progress"},
             ],
-        ]
-    return [
+        ])
+    return cap_rows([
         [
             {"text": i18n.t("btn_uk", loc), "callback_data": "ec:act:dialect_uk"},
             {"text": i18n.t("btn_us", loc), "callback_data": "ec:act:dialect_us"},
@@ -80,14 +113,10 @@ def welcome_rows(profile: dict[str, Any] | None = None, lang: str = "") -> list[
             {"text": i18n.t("btn_test_level", loc), "callback_data": "ec:act:test_level"},
             {"text": i18n.t("btn_practice", loc), "callback_data": "ec:act:practice"},
         ],
-        [
-            {"text": i18n.t("btn_quiz", loc), "callback_data": "ec:act:quiz"},
-            {"text": i18n.t("btn_words", loc), "callback_data": "ec:act:words"},
-        ],
-    ]
+    ])
 
 
-def curated_rows_for(text: str, profile: dict[str, Any] | None = None, lang: str = "") -> list[list[dict[str, str]]] | None:
+def static_rows_for(text: str, profile: dict[str, Any] | None = None, lang: str = "") -> list[list[dict[str, str]]] | None:
     stripped = (text or "").strip()
     if not stripped:
         return None
@@ -99,3 +128,96 @@ def curated_rows_for(text: str, profile: dict[str, Any] | None = None, lang: str
     ):
         return welcome_rows(profile, lang=lang)
     return None
+
+
+def _select_contextual_rows(
+    reply_text: str,
+    user_message: str,
+    profile: dict[str, Any] | None,
+    loc: str,
+) -> list[list[dict[str, str]]] | None:
+    text = (reply_text or "").strip()
+    if not text or len(text) < 25:
+        return None
+    low = text.lower()
+    if "openrouter.ai/settings/credits" in low or any(
+        low.startswith(m)
+        for key in ("new_head", "help", "stop", "deflection", "snag", "credits_out")
+        for m in i18n.all_markers_for(key)
+    ):
+        return None
+
+    api_key = _leak_audit._resolve_openrouter_key()
+    if not api_key:
+        return None
+
+    suppressed = SUPPRESSED_MODE_FOR_PROMPT.get((user_message or "").strip(), "")
+    data = profile if isinstance(profile, dict) else {}
+    has_dialect = bool(data.get("dialect"))
+    has_level = bool(data.get("level"))
+
+    criteria = {
+        "dialect_choice": "ONLY if the coach is explicitly asking right now whether the learner wants British English or American English.",
+        "placement_offer": "ONLY if the coach is explicitly asking for the learner's English level (A1-C2) or offering to test their level right now.",
+        "after_activity": "ONLY if the coach just finished a quiz, placement test, vocabulary set, or feedback round and is explicitly offering next activity choices (practice, quiz, new words, or progress).",
+        "none": "Default for normal conversation turns, mid-quiz questions, mid-placement questions, vocabulary review questions, or any open-ended reply where buttons are not needed.",
+    }
+    instructions = (
+        "Choose which inline Telegram button preset (if any) directly helps the learner respond to the English Coach's latest reply. "
+        "Default to 'none' on normal conversation turns, active quizzes, or open-ended questions. "
+        "Pick a preset ONLY when the coach is explicitly offering those exact quick-tap choices right now."
+    )
+    state_payload = f"Learner message:\n{(user_message or '')[:400]}\n\nCoach reply:\n{text[:2200]}"
+    answers = decision_api.call_decision_api(
+        api_key,
+        state_payload,
+        {"ui_mode": {"type": "choice", "criteria": criteria, "instructions": instructions}},
+        timeout=3.0,
+        title="English Coach UI Button Selector",
+    )
+    mode = decision_api.choice_value(answers, "ui_mode", min_confidence=0.60, default="none")
+    if not mode or mode == "none" or mode == suppressed:
+        return None
+    if mode == "dialect_choice" and has_dialect and "dialect" not in low and "british" not in low:
+        return None
+    if mode == "placement_offer" and has_level and "test" not in low and "level" not in low:
+        return None
+
+    presets: dict[str, list[list[dict[str, str]]]] = {
+        "dialect_choice": [
+            [
+                {"text": i18n.t("btn_uk", loc), "callback_data": "ec:act:dialect_uk"},
+                {"text": i18n.t("btn_us", loc), "callback_data": "ec:act:dialect_us"},
+            ],
+        ],
+        "placement_offer": [
+            [
+                {"text": i18n.t("btn_test_level", loc), "callback_data": "ec:act:test_level"},
+            ],
+        ],
+        "after_activity": [
+            [
+                {"text": i18n.t("btn_practice", loc), "callback_data": "ec:act:practice"},
+                {"text": i18n.t("btn_quiz", loc), "callback_data": "ec:act:quiz"},
+            ],
+            [
+                {"text": i18n.t("btn_words", loc), "callback_data": "ec:act:words"},
+                {"text": i18n.t("btn_progress", loc), "callback_data": "ec:act:progress"},
+            ],
+        ],
+    }
+    chosen = presets.get(mode)
+    return cap_rows(chosen) if chosen else None
+
+
+def curated_rows_for(
+    text: str,
+    user_message: str = "",
+    profile: dict[str, Any] | None = None,
+    lang: str = "",
+) -> list[list[dict[str, str]]] | None:
+    static = static_rows_for(text, profile=profile, lang=lang)
+    if static is not None:
+        return cap_rows(static)
+    loc = i18n.resolve_lang(lang)
+    return _select_contextual_rows(text, user_message, profile, loc)

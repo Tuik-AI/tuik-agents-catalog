@@ -19,13 +19,13 @@ plugins:
       allow_gateway_injection: true
 openrouter_everything:
   text: deepseek/deepseek-v4.1-flash-1214
+  decision: ~google/gemini-decision-latest
   web_search: deepseek/deepseek-v4.1-flash-1214
   web_search_engine: auto
   web_fetch: deepseek/deepseek-v4.1-flash-1214
   web_fetch_engine: openrouter
   image_gen: black-forest-labs/flux-3-1-image
   stt: openai/whisper-large-v3-turbo
-  tts_voice: bf322df2096a46f18c579d0baa36f41d
 stt:
   enabled: true
   openrouter-everything:
@@ -95,10 +95,13 @@ memory:
   memory_enabled: false
   user_profile_enabled: false
 security:
+  allow_private_urls: false
   redact_secrets: true
   allow_lazy_installs: false
   protected_instruction_extra_patterns:
     - SKILL.md
+gateway:
+  strict: true
 command_allowlist: []
 lsp:
   enabled: false
@@ -216,7 +219,7 @@ approvals:
   destructive_slash_confirm: false
 platforms:
   telegram:
-    bot_name: Linkedin Agent
+    bot_name: LinkedIn Agent
     gateway_restart_notification: false
     extra:
       drop_pending_on_cold_boot: false
@@ -235,9 +238,24 @@ platforms:
         - reminders
         - credits
         - billing
+        - keys
+      group_user_allowed_commands:
+        - new
+        - reset
+        - stop
+        - start
+        - help
+        - style
+        - drafts
+        - connect
+        - ideas
+        - reminders
+        - credits
+        - billing
+        - keys
       command_menu:
         priority_mode: replace
-        max_commands: 8
+        max_commands: 9
         priority:
           - new
           - style
@@ -246,10 +264,5 @@ platforms:
           - connect
           - reminders
           - credits
+          - keys
           - help
-tts:
-  provider: openrouter-everything
-  model: fish-audio/drama-3
-  openrouter-everything:
-    model: fish-audio/drama-3
-    voice: bf322df2096a46f18c579d0baa36f41d

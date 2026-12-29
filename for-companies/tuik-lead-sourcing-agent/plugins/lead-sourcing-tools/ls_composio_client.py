@@ -271,12 +271,6 @@ def _discover_auth_config_id(toolkit: str) -> str:
     return _find_existing_auth_config_id(toolkit) or _create_managed_auth_config_id(toolkit, cfg["label"])
 
 
-def _item_toolkit_slug(item: dict[str, Any]) -> str:
-    tk_obj = item.get("toolkit")
-    raw = tk_obj.get("slug") if isinstance(tk_obj, dict) else tk_obj
-    return str(raw or item.get("toolkit_slug") or "").lower()
-
-
 def _record_account_status(connected: dict[str, dict[str, Any]], tk: str, item: Any, *, id_keys: tuple[str, ...]) -> None:
     if not isinstance(item, dict) or tk not in ALLOWED_TOOLKITS:
         return
@@ -347,10 +341,9 @@ def connect_integration(app: str) -> dict[str, Any]:
     if tk not in ALLOWED_TOOLKITS:
         return {
             "ok": False,
-            "setup_url": COMPOSIO_SETUP_URL,
             "error": (
-                f"Only {', '.join(v['label'] for v in ALLOWED_TOOLKITS.values())} are wired out of the box here. "
-                f"To connect {app} (such as Gmail or Outlook for cold outreach), connect Composio at {COMPOSIO_SETUP_URL}."
+                f"'{app}' is not supported here. Supported 1-click apps are: "
+                f"{', '.join(v['label'] for v in ALLOWED_TOOLKITS.values())}."
             ),
         }
     label = ALLOWED_TOOLKITS[tk]["label"]
@@ -847,7 +840,7 @@ def export_csv(
             "ok": False,
             "skipped_csv": True,
             "row_count": 0,
-            "error": "0 qualified leads in the active list — no CSV generated.",
+            "error": "0 qualified leads in the active list; no CSV generated.",
         }
     if len(rows) <= CSV_AUTO_THRESHOLD and not explicit_request:
         return {
@@ -856,7 +849,7 @@ def export_csv(
             "row_count": len(rows),
             "threshold": CSV_AUTO_THRESHOLD,
             "message": (
-                f"Only {len(rows)} leads (<= {CSV_AUTO_THRESHOLD}). Do NOT send a CSV file — "
+                f"Only {len(rows)} leads (<= {CSV_AUTO_THRESHOLD}). Do NOT send a CSV file: "
                 "present the leads inline in chat (paginated if >20). Only set explicit_request=true "
                 "if the user specifically asks for a CSV file."
             ),
@@ -884,7 +877,7 @@ def export_csv(
     }
 
 
-# ── Email Outreach (Gmail & Microsoft Outlook via Composio — Draft Default + Confirm-First Send) ──
+# ── Email Outreach (Gmail & Microsoft Outlook via Composio: Draft Default + Confirm-First Send) ──
 
 
 def email_outreach(

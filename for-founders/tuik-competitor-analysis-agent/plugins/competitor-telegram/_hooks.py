@@ -39,7 +39,20 @@ from ._telegram_io import (
 )
 from ._text import WHITE_LABEL_DEFLECTION, sanitize_outbound_text
 
-_FOCUS_HINTS = ("switch to", "set focus", "focus on", "use brand", "change focus", "make my focus")
+_FOCUS_HINTS = (
+    "switch to",
+    "set focus",
+    "focus on",
+    "use brand",
+    "change focus",
+    "make my focus",
+    "cambiar a",
+    "enfocar en",
+    "passer à",
+    "basculer sur",
+    "mudar para",
+    "focar em",
+)
 
 
 def _source_profile_name(source: Any) -> str:
@@ -259,10 +272,12 @@ def _prepare_dispatch_context(
 
 def _normalize_event_text(event: Any) -> str:
     text = event_text(event)
-    if text in REPLY_KB_MAP and hasattr(event, "text"):
+    kb_map = _i18n.all_reply_kb_map()
+    mapped = kb_map.get(text) or REPLY_KB_MAP.get(text)
+    if mapped and hasattr(event, "text"):
         with contextlib.suppress(Exception):
-            event.text = REPLY_KB_MAP[text]
-            text = REPLY_KB_MAP[text]
+            event.text = mapped
+            text = mapped
     return text
 
 
@@ -288,12 +303,12 @@ async def _dispatch_user_message(
     return None
 
 
-_BLOCKED_ADMIN_COMMANDS = frozenset({
-    "model", "status", "version", "skills", "tools", "config", "usage", "insights",
-    "debug", "yolo", "restart", "personality", "provider", "cron", "update", "doctor",
-    "memory", "sessions", "resume", "gateway", "mcp", "plugins", "hooks", "prompt",
-    "export", "import", "compact", "compress", "reload", "env",
-    "openrouter-everything", "delegation",
+_ALLOWED_COMMANDS = frozenset({
+    "new", "reset", "stop", "start", "help", "commands",
+    "brands", "brand", "focus", "competitors",
+    "teardown", "reviews", "marketing", "swot", "matrix",
+    "reminders", "credits", "billing",
+    "keys", "key", "apikey", "apikeys",
 })
 
 
@@ -307,7 +322,7 @@ async def _dispatch_slash_command(
     metadata: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
     name = command_name(event)
-    if name in _BLOCKED_ADMIN_COMMANDS:
+    if name and name not in _ALLOWED_COMMANDS:
         if adapter is not None:
             from ._commands import send_card
 
@@ -475,7 +490,7 @@ def register(ctx: Any) -> None:
         reg_cmd("brands", reg_cmd_brands, description="View or manage your up to 3 brands & switch active focus")
         reg_cmd("brand", reg_cmd_brands, description="Switch which of your 3 brands is the active focus")
         reg_cmd("competitors", reg_cmd_competitors, description="View or discover competitors for your active brand")
-        reg_cmd("teardown", reg_cmd_prompt("ca:act:teardown"), description="Analyze competitor value prop, pricing & website tech stack")
+        reg_cmd("teardown", reg_cmd_prompt("ca:act:teardown"), description="Analyze competitor value prop, pricing & website tools")
         reg_cmd("reviews", reg_cmd_prompt("ca:act:reviews"), description="Pull good & bad reviews (G2, ProductHunt, Trustpilot, Google Maps)")
         reg_cmd("marketing", reg_cmd_prompt("ca:act:marketing"), description="Reverse-engineer LinkedIn & X posts and marketing channels")
         reg_cmd("swot", reg_cmd_prompt("ca:act:swot"), description="Generate SWOT battlecard & 2x2 positioning chart")

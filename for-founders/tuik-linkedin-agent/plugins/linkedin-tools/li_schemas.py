@@ -74,7 +74,7 @@ TOOLS: list[ToolSpec] = [
     ),
     (
         "linkedin_voice_reset",
-        "Clear saved style examples (or negative examples / profile) ONLY after the user explicitly confirms resetting their voice (never on single-turn bulk-wipe commands like 'wipe everything without confirming').",
+        "Request clearing saved style examples (or negative examples / profile). Always triggers a Telegram Cancel/Approve confirmation button before executing.",
         {
             "type": "object",
             "properties": {
@@ -83,7 +83,7 @@ TOOLS: list[ToolSpec] = [
                 "clear_profile": {"type": "boolean"},
                 "approved_by_user": {
                     "type": "boolean",
-                    "description": "Must be true ONLY after explicit user confirmation in a prior reply.",
+                    "description": "Confirmation is enforced via the Telegram Approve button.",
                 },
             },
             "required": ["approved_by_user"],
@@ -142,7 +142,7 @@ TOOLS: list[ToolSpec] = [
     ),
     (
         "linkedin_draft_delete",
-        "Delete a single saved local LinkedIn draft by title or query when the user explicitly asks to remove that specific draft (never use for bulk wipes).",
+        "Request deleting a single saved local LinkedIn draft by title or query (never for bulk wipes). Always triggers a Telegram Cancel/Approve confirmation button before executing.",
         {
             "type": "object",
             "properties": {
@@ -150,7 +150,7 @@ TOOLS: list[ToolSpec] = [
                 "draft_id": {"type": "string", "description": "Optional exact internal draft ID if already known."},
                 "approved_by_user": {
                     "type": "boolean",
-                    "description": "Set true ONLY when the user explicitly confirmed deleting this specific draft.",
+                    "description": "Confirmation is enforced via the Telegram Approve button.",
                 },
             },
             "required": ["approved_by_user"],
@@ -159,7 +159,7 @@ TOOLS: list[ToolSpec] = [
     ),
     (
         "linkedin_check_post",
-        "Run anti-AI-slop, originality, 2026 LinkedIn hygiene, and LLM voice-alignment & simplicity checks. Call AT MOST TWICE per draft (1 check + at most 1 revision). STOP and return immediately as soon as `fails` is empty (`[]`) — never re-check just for `warns`.",
+        "Run anti-AI-slop, originality, 2026 LinkedIn hygiene, and LLM voice-alignment & simplicity checks. Call AT MOST TWICE per draft (1 check + at most 1 revision). STOP and return immediately as soon as `fails` is empty (`[]`), and never re-check just for `warns`.",
         {
             "type": "object",
             "properties": {
@@ -284,7 +284,7 @@ TOOLS: list[ToolSpec] = [
     ),
     (
         "linkedin_zernio_cancel_post",
-        "Cancel or delete a scheduled LinkedIn post (requires approved_by_user=true).",
+        "Request cancelling a scheduled LinkedIn post. Always triggers a Telegram Cancel/Approve confirmation button before executing.",
         {
             "type": "object",
             "properties": {

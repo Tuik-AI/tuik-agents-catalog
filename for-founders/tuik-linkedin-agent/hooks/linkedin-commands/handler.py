@@ -9,15 +9,16 @@ from __future__ import annotations
 from typing import Any
 
 HELP_MESSAGE = (
-    "✍️ *Linkedin Agent Commands*\n\n"
-    "• /new — Start a fresh conversation\n"
-    "• /style — View or update your writing style (up to 4 example posts/articles)\n"
-    "• /ideas — Brainstorm 3 fresh post hooks in your voice\n"
-    "• /drafts — View saved drafts & scheduled LinkedIn posts\n"
-    "• /connect — Link your LinkedIn account for 1-tap publishing\n"
-    "• /reminders — Manage your posting reminders (up to 5 active)\n"
-    "• /credits — View daily, weekly, or monthly spend & OpenRouter credits\n\n"
-    "Or just chat naturally — paste a rough thought, drop a LinkedIn URL, or ask for a post."
+    "✍️ *LinkedIn Agent Commands*\n\n"
+    "• /new: Start a fresh conversation\n"
+    "• /style: View or update your writing style (up to 4 example posts/articles)\n"
+    "• /ideas: Brainstorm 3 fresh post hooks in your voice\n"
+    "• /drafts: View saved drafts & scheduled LinkedIn posts\n"
+    "• /connect: Link your LinkedIn account for 1-tap publishing\n"
+    "• /reminders: Manage your posting reminders (up to 5 active)\n"
+    "• /credits: View daily, weekly, or monthly spend & credits\n"
+    "• /keys: View, add, or update your provider API keys\n\n"
+    "Or just chat naturally: paste a rough thought, drop a LinkedIn URL, or ask for a post."
 )
 
 ALLOWED_PASSTHROUGH = {
@@ -32,6 +33,10 @@ ALLOWED_PASSTHROUGH = {
     "reminders",
     "credits",
     "billing",
+    "keys",
+    "key",
+    "apikey",
+    "apikeys",
 }
 
 

@@ -185,7 +185,7 @@ def fetch_social_and_channels_via_treg(
 
     li_primary = ("treg.linkedin.company.posts", {"url": linkedin_url, "limit": limit}) if linkedin_url else None
     li_fallback = (
-        ("anyapi.linkedin.search.posts", {"keywords": f'"{company_name}"' if company_name else domain, "limit": limit})
+        ("anyapi.linkedin.search.posts", {"query": f'"{company_name}"' if company_name else domain, "limit": limit})
         if (company_name or domain)
         else None
     )

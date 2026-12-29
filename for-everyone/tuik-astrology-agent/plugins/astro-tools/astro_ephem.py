@@ -36,9 +36,14 @@ OUTER_BODIES = ("Jupiter", "Saturn", "Uranus", "Neptune", "Pluto")
 def _require_swe() -> Any:
     if swe is None:
         raise RuntimeError(
-            "pyswisseph is not installed. Run `pip install -r plugins/astro-tools/requirements.txt` inside the Hermes venv."
+            "Astrology calculation library (pyswisseph) is not available in this Python environment."
         )
     return swe
+
+
+def default_forecast_year() -> int:
+    now = datetime.now(UTC)
+    return now.year + 1 if now.month >= 11 else now.year
 
 
 def _core_bodies() -> tuple[tuple[str, int], ...]:
@@ -508,7 +513,7 @@ def _find_solar_return_jd(natal_sun_lon: float, target_year: int, birth_month: i
 def compute_yearly_forecast(
     natal_chart: dict[str, Any],
     *,
-    target_year: int = 2027,
+    target_year: int | None = None,
     relocation_city: str = "",
     relocation_country: str = "",
     relocation_lat: float | None = None,
@@ -516,6 +521,7 @@ def compute_yearly_forecast(
     relocation_tz: str = "",
 ) -> dict[str, Any]:
     """Compute full yearly forecast: Solar Return (at current city), Annual Profection, outer transits, and eclipses."""
+    target_year = int(target_year) if target_year else default_forecast_year()
     s = _require_swe()
     flags = _swe_flags()
     bparts = [int(p) for p in natal_chart["birth_date"].split("-")]

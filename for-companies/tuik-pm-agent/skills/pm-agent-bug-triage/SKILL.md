@@ -12,7 +12,7 @@ metadata:
 
 # PM Agent Bug Triage
 
-Special flow for ONE case only: bugs about PM Agent itself. Everything else (other projects' bugs, tasks, feature requests) is ordinary Notion work — use the `notion` skill flow and never apply this routing config to it.
+Special flow for ONE case only: bugs about PM Agent itself. Everything else (other projects' bugs, tasks, feature requests) is ordinary Notion work. Use the `notion` skill flow and never apply this routing config to it.
 
 ## When this applies
 
@@ -30,7 +30,7 @@ Do NOT ask whether a bug is about PM Agent. Treat it as a bug in the user's own 
 
 2. **Gather, briefly:** what happened, what they expected, repro steps if given. ONE short follow-up question max if something essential is missing.
 
-3. **Propose before filing (confirm-first):** show the full preview card with all database columns — title · summary · target Notion database/page — end with `"Ready to file this bug in Notion?"`, and wait for explicit confirmation via the attached buttons (or reply). Never mention the internal attribution line in the Slack preview. NEVER auto-create.
+3. **Propose before filing (confirm-first):** show the full preview card with all database columns (title, summary, target Notion database/page), end with `"Ready to file this bug in Notion?"`, and wait for explicit confirmation via the attached buttons (or reply). Never mention the internal attribution line in the Slack preview. NEVER auto-create.
 
 4. **On approval, file in Notion:**
    Call `mcp__notion__notion_create_pages` with the bug description (what happened, expected behavior, repro steps, Slack channel/thread, and `Requested by <Slack User Name> via Slack` in the Notion page body only) and reply with the Notion link.

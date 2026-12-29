@@ -1164,7 +1164,7 @@ def _run_batch_people_search(
         "people": merged_batch[:25],
         "note": (
             f"Merged & deduplicated into persistent list ({total_saved} total rows saved). "
-            "Results already reflect the requested headcount/industry/location filters — do NOT call ls_company_enrich in a loop to re-verify companies; "
+            "Results already reflect the requested headcount/industry/location filters. Do NOT call ls_company_enrich in a loop to re-verify companies; "
             "go straight to ls_enrich_contacts(campaign=..., skip_already_enriched=true) if emails were requested. "
             "Present up to 20 inline or paginate via ls_active_list_manage; export CSV only if >100 rows or explicitly requested."
         ),
@@ -1289,25 +1289,40 @@ def people_search(
             thread_key=thread_key,
         )
 
-    if clean_query and not (dom or full_name or posted_on_linkedin or recently_changed_jobs or exclude_titles or exclude_industries):
+    clean_locs = _clean_geo_locations(locations)
+    has_structured_filters = bool(
+        norm_titles
+        or exclude_titles
+        or dom
+        or (company_name or "").strip()
+        or industries
+        or exclude_industries
+        or norm_hc
+        or clean_locs
+        or (full_name or "").strip()
+        or posted_on_linkedin
+        or recently_changed_jobs
+    )
+    if clean_query and not has_structured_filters:
         single = _exa_people_lookup(clean_query, lim=lim, thread_key=thread_key)
     else:
+        effective_keywords = (keywords or "").strip() or clean_query
         single = _single_people_lookup(
-        lim=lim,
-        norm_titles=norm_titles,
-        exclude_titles=exclude_titles,
-        dom=dom,
-        company_name=company_name,
-        industries=industries,
-        exclude_industries=exclude_industries,
-        norm_hc=norm_hc,
-        locations=locations,
-        keywords=keywords,
-        posted_on_linkedin=posted_on_linkedin,
-        recently_changed_jobs=recently_changed_jobs,
-        full_name=full_name,
-        thread_key=thread_key,
-    )
+            lim=lim,
+            norm_titles=norm_titles,
+            exclude_titles=exclude_titles,
+            dom=dom,
+            company_name=company_name,
+            industries=industries,
+            exclude_industries=exclude_industries,
+            norm_hc=norm_hc,
+            locations=locations,
+            keywords=effective_keywords,
+            posted_on_linkedin=posted_on_linkedin,
+            recently_changed_jobs=recently_changed_jobs,
+            full_name=full_name,
+            thread_key=thread_key,
+        )
     if not single.get("ok"):
         return single
 
@@ -1319,7 +1334,7 @@ def people_search(
             list_name=f"{campaign.strip() or 'People'} ({len(people)})",
             list_kind="people",
             rows=people,
-            source_query=keywords or ", ".join(norm_titles[:3]) or dom or full_name,
+            source_query=keywords or clean_query or ", ".join(norm_titles[:3]) or dom or full_name,
             append=bool(append or campaign),
             campaign=campaign,
         )
@@ -1657,16 +1672,26 @@ def company_search(
             thread_key=thread_key,
         )
 
-    if clean_query and min_revenue_usd is None and max_revenue_usd is None and not technologies:
+    clean_locs = _clean_geo_locations(locations)
+    has_structured_company_filters = bool(
+        industries
+        or norm_hc
+        or clean_locs
+        or technologies
+        or min_revenue_usd is not None
+        or max_revenue_usd is not None
+    )
+    if clean_query and not has_structured_company_filters:
         single = _exa_company_lookup(clean_query, lim=lim, thread_key=thread_key)
     else:
+        effective_keywords = (keywords or "").strip() or clean_query
         single = _single_company_lookup(
             lim=lim,
             industries=industries,
             norm_hc=norm_hc,
             locations=locations,
             technologies=technologies,
-            keywords=keywords,
+            keywords=effective_keywords,
             min_revenue_usd=min_revenue_usd,
             max_revenue_usd=max_revenue_usd,
             thread_key=thread_key,
@@ -1682,7 +1707,7 @@ def company_search(
             list_name=f"{campaign.strip() or 'Companies'} ({len(companies)})",
             list_kind="companies",
             rows=companies,
-            source_query=keywords or ", ".join((industries or [])[:3]),
+            source_query=keywords or clean_query or ", ".join((industries or [])[:3]),
             append=bool(append or campaign),
             campaign=campaign,
         )
@@ -2777,7 +2802,7 @@ def enrich_contacts(
             "Only addresses marked 'deliverable' are verified deliverable. 'catch_all', 'needs_domain_or_linkedin', "
             "'company_page_skipped', and 'not_found' are reported separately."
             + (
-                f" Note: {stats['skipped_timeout']} rows hit this batch's time budget and remain untouched for resuming — "
+                f" Note: {stats['skipped_timeout']} rows hit this batch's time budget and remain untouched for resuming; "
                 "report these live progress counts to the user (and check any mid-run user message) before launching another long pass."
                 if stats.get("skipped_timeout")
                 else ""
@@ -3033,7 +3058,7 @@ def _run_li_social_subquery(
     now_ts: float,
     thread_key: str,
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
-    li_date_map = {"24h": "last-day", "7d": "last-week", "30d": "last-month"}
+    li_date_map = {"24h": "last-day", "2d": "last-week", "3d": "last-week", "7d": "last-week", "30d": "last-month"}
     li_payload: dict[str, Any] = {"query": search_q}
     if tw in li_date_map:
         li_payload["datePosted"] = li_date_map[tw]

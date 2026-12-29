@@ -169,7 +169,7 @@ async def _dispatch_command_or_turn(
 ) -> dict[str, Any] | None:
     _sync_dispatch_routing(gateway, adapter, source, chat_id)
 
-    if cmd in {"credits", "billing", "keys"}:
+    if cmd in {"credits", "billing", "keys", "key", "apikey", "apikeys"}:
         await _clear_command_status(chat_id)
         return None
 

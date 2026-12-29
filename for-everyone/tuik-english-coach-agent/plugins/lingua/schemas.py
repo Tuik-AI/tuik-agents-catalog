@@ -16,19 +16,19 @@ LINGUA_ADD = {
         "properties": {
             "term": {
                 "type": "string",
-                "description": "The word or phrase in the target language, e.g. 'bonjour' or 'je voudrais'.",
+                "description": "The English word or phrase, e.g. 'commute' or 'figure out'.",
             },
             "translation": {
                 "type": "string",
-                "description": "What the term means in the user's language, e.g. 'hello' or 'I would like'.",
+                "description": "A short, simple English definition or synonym at the learner's level.",
             },
             "language": {
                 "type": "string",
-                "description": "The language being learned, e.g. 'french', 'spanish', 'yoruba'. Each language is its own deck.",
+                "description": "Deck name, always 'english'.",
             },
             "example": {
                 "type": "string",
-                "description": "Optional example sentence using the term, with its translation if helpful.",
+                "description": "Optional natural English example sentence in the learner's chosen variety.",
             },
         },
         "required": ["term", "translation", "language"],
@@ -122,10 +122,9 @@ LINGUA_LIST = {
 LINGUA_REMOVE = {
     "name": "lingua_remove",
     "description": (
-        "Permanently delete one Lingua vocabulary card by its numeric id. "
-        "Use lingua_list first to find the id. Use this when a card is "
-        "wrong, a duplicate the user rejects, or the user simply does not "
-        "want to learn that word."
+        "Permanently delete one vocabulary card by its numeric id. "
+        "Requires confirmed=true after explicit learner confirmation. "
+        "Use lingua_list first to find the id."
     ),
     "parameters": {
         "type": "object",
@@ -133,6 +132,10 @@ LINGUA_REMOVE = {
             "id": {
                 "type": "integer",
                 "description": "The numeric id of the card to delete.",
+            },
+            "confirmed": {
+                "type": "boolean",
+                "description": "Required true ONLY after explicit learner confirmation before deleting.",
             },
         },
         "required": ["id"],

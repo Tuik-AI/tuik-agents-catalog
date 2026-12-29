@@ -120,6 +120,12 @@ def _validate_single_call(tool_name: str, args: dict[str, Any]) -> str | None:
         return _check_skill_view(args)
     if tool_name == "text_to_speech":
         return _check_text_to_speech(args)
+    if tool_name == "coach_profile":
+        if str(args.get("action") or "").strip().lower() == "clear_mistakes" and args.get("confirmed") is not True:
+            return "Clearing saved mistakes requires confirmed=true after explicit learner confirmation."
+    if tool_name == "lingua_remove":
+        if args.get("confirmed") is not True:
+            return "Removing a saved vocabulary card requires confirmed=true after explicit learner confirmation."
     if tool_name == "lingua_add":
         lang = str(args.get("language") or "").strip().lower().replace("_", "-")
         if lang and lang not in {"english", "british", "american", "british-english", "american-english", "en", "en-gb", "en-us"}:

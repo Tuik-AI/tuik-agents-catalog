@@ -14,7 +14,7 @@ if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
 
 MAX_USER_CRONS = 5
-SLOW_TURN_DELAY_S = 5.0
+SLOW_TURN_DELAY_S = 2.5
 
 RESET_BANNER_MARKER = "started a fresh conversation"
 REMINDERS_COUNT_RE = re.compile(rf"\(\d+/{MAX_USER_CRONS} used\)")
@@ -101,13 +101,22 @@ ACTION_PROMPTS = {
     "pa:act:blw_cut": "I want to check how to safely cut or prepare a food for my baby's age so it's not a choking hazard. Ask which food if I haven't said yet.",
     "pa:act:milk": "I want help checking my pumped breastmilk stash, expiry dates, or planning a 7-day oldest-first schedule.",
     "pa:act:milk_add": "I want to log a freshly pumped breastmilk bag into my living stash (ask pump date, volume in oz or mL, and fridge/freezer location if missing).",
-    "pa:act:milk_pdf": "Generate and send my printable 7-day MilkDrop FIFO feeding schedule & stash audit PDF via MEDIA:<path>.",
+    "pa:act:milk_pdf": "Generate and send my printable 7-day MilkDrop use-oldest-first feeding plan & stash audit PDF via MEDIA:<path>.",
     "pa:act:log": "Help me log today's feeds, sleep, diapers, or notes.",
     "pa:act:handoff_pdf": "Generate and send my printable Caregiver / Sitter Handoff Sheet PDF from my family notes and recent logs via MEDIA:<path>.",
     "pa:act:visit_pdf": "Generate and send my printable Pediatric Visit Prep Summary PDF from my family notes and recent logs via MEDIA:<path>.",
 }
 
-CALLBACK_PATTERN = r"^(?:pa:|rem_pause:|rem_resume:|rem_del:)"
+SUPPRESSED_MODE_FOR_PROMPT = {
+    ACTION_PROMPTS["pa:act:milk_add"]: "milk_followup",
+    ACTION_PROMPTS["pa:act:milk_pdf"]: "milk_followup",
+    ACTION_PROMPTS["pa:act:blw_cut"]: "solids_followup",
+    ACTION_PROMPTS["pa:act:blw_pdf"]: "solids_followup",
+    ACTION_PROMPTS["pa:act:handoff_pdf"]: "log_followup",
+    ACTION_PROMPTS["pa:act:visit_pdf"]: "log_followup",
+}
+
+CALLBACK_PATTERN = r"^(?:pa:|rem_pause:|rem_resume:|rem_del:|rem_del_ok:|rem_del_cancel:|rem_page:)"
 
 
 def cron_jobs_file() -> Path:

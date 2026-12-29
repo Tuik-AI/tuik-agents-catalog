@@ -49,7 +49,7 @@ def is_celeste_profile(source_or_event: Any, gateway: Any = None) -> bool:
 def is_authorized_source(gateway: Any, source: Any) -> bool:
     check = getattr(gateway, "_is_user_authorized_for_source", None)
     if not callable(check):
-        return True
+        return False
     try:
         return bool(check(source))
     except Exception:
@@ -187,10 +187,14 @@ async def on_pre_gateway_dispatch(
     chat_id = chat_id_for(source)
     skey = session_key_for(source, gateway=gateway)
     runtime.LAST_ACTIVE_CHAT_ID = chat_id or runtime.LAST_ACTIVE_CHAT_ID
+    text = event_text(event)
     if chat_id:
         runtime.LAST_SOURCES[chat_id] = source
         runtime.LAST_SESSION_KEYS[chat_id] = skey
         _register_session_aliases(chat_id, skey, source, gateway, session_store=session_store)
+        detected_lang = i18n.detect_chat_lang(text) or i18n.extract_telegram_lang(event)
+        if detected_lang:
+            runtime.CHAT_LANG_HINT[chat_id] = detected_lang
 
     patch_silent_reset_info(gateway)
     adapter = _resolve_adapter(gateway, source)
@@ -199,7 +203,6 @@ async def on_pre_gateway_dispatch(
         ensure_telegram_ux_hooks(adapter)
         install_callback_handler(adapter)
 
-    text = event_text(event)
     if not text.startswith("/"):
         if chat_id and text:
             runtime.LAST_USER_MSG[chat_id] = text[:1000]
@@ -260,7 +263,7 @@ def on_tool_start(
     runtime.TURN_PHASE[chat_id] = "tools"
     mark_tool_started(chat_id)
     tname = tool_name or function_name
-    label = i18n.tool_phase_label(tname) or TOOL_PHASE_LABELS.get(tname)
+    label = i18n.tool_phase_label(tname, runtime.CHAT_LANG_HINT.get(chat_id, "")) or TOOL_PHASE_LABELS.get(tname)
     if label:
         update_status_label(chat_id, label)
     else:
@@ -305,7 +308,8 @@ def on_transform_llm_output(
         return None
     cid = chat_for_session(session_id, session_key) or runtime.LAST_ACTIVE_CHAT_ID
     umsg = user_message or (runtime.LAST_USER_MSG.get(cid, "") if cid else "")
-    cleaned = sanitize_outbound_text(text, user_message=umsg)
+    lang = runtime.CHAT_LANG_HINT.get(cid, "") if cid else ""
+    cleaned = sanitize_outbound_text(text, user_message=umsg, lang=lang)
     return cleaned if cleaned != text else None
 
 
@@ -333,11 +337,11 @@ def register(ctx: Any) -> None:
     reg_cmd = getattr(ctx, "register_command", None)
     if callable(reg_cmd):
         cmds = (
-            ("start", "Start and open Celeste's main menu"),
+            ("start", "Start and open the main menu"),
             ("chart", "Calculate and read a full birth chart with wheel art"),
             ("signs", "Pick any of the 12 zodiac signs for today's forecast"),
             ("today", "See today's sky and your personal transits"),
-            ("year", "Full yearly forecast (Solar Return, Profections, eclipses)"),
+            ("year", "Full yearly forecast (Solar Return, year theme, eclipses)"),
             ("moon", "Current Moon phase, upcoming lunations, and eclipses"),
             ("synastry", "Compare two charts for compatibility"),
             ("news", "Fresh astrology news and transit updates"),
@@ -345,7 +349,8 @@ def register(ctx: Any) -> None:
             ("profiles", "View or manage your saved profiles directory"),
             ("reminders", "Manage scheduled general and personal briefings"),
             ("new", "Start a fresh chat while keeping saved profiles"),
-            ("help", "See what Celeste can help with"),
+            ("stop", "Pause the current reply"),
+            ("help", "See what Astrology Agent can help with"),
         )
         for cmd_name, desc in cmds:
             with contextlib.suppress(Exception):

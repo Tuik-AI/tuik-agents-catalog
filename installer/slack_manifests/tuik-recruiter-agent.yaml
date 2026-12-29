@@ -17,49 +17,102 @@ features:
     assistant_description: Chat with Recruiter Agent to screen CVs, source profiles, and prep shortlists.
   slash_commands:
     - command: /new
+      url: "https://hermes-agent.local/slack/commands"
       description: Start a fresh conversation with Recruiter Agent
       should_escape: false
       usage_hint: "[optional topic]"
     - command: /roles
+      url: "https://hermes-agent.local/slack/commands"
       description: View, switch, or add Open Roles (Job Descriptions)
       should_escape: false
       usage_hint: "[role name or criteria]"
     - command: /inbox
+      url: "https://hermes-agent.local/slack/commands"
       description: Pull and match candidate CVs from Gmail or Outlook
       should_escape: false
       usage_hint: "[optional search or days]"
     - command: /source
+      url: "https://hermes-agent.local/slack/commands"
       description: Search LinkedIn profiles matching an open role
       should_escape: false
       usage_hint: "[role or criteria]"
     - command: /match
+      url: "https://hermes-agent.local/slack/commands"
       description: Score and match CVs against open Job Descriptions
       should_escape: false
       usage_hint: "[role]"
     - command: /pool
+      url: "https://hermes-agent.local/slack/commands"
       description: Browse your Talent Pool and active candidate shortlist
       should_escape: false
     - command: /enrich
+      url: "https://hermes-agent.local/slack/commands"
       description: Find and verify candidate emails or phone numbers
       should_escape: false
     - command: /connect
+      url: "https://hermes-agent.local/slack/commands"
       description: Check or connect Gmail, Outlook, Sheets, Docs, or Drive
       should_escape: false
       usage_hint: "[app]"
     - command: /reminders
+      url: "https://hermes-agent.local/slack/commands"
       description: Schedule daily inbox CV scans or passive talent digests
       should_escape: false
       usage_hint: "[optional schedule]"
+    - command: /credits
+      url: "https://hermes-agent.local/slack/commands"
+      description: Check usage and remaining credits (owner only)
+      should_escape: false
+    - command: /keys
+      url: "https://hermes-agent.local/slack/commands"
+      description: View, add, or update your provider API keys (owner only)
+      should_escape: false
     - command: /stop
+      url: "https://hermes-agent.local/slack/commands"
       description: Cancel an in-progress response
       should_escape: false
     - command: /help
+      url: "https://hermes-agent.local/slack/commands"
       description: Show Recruiter Agent commands and quick actions
       should_escape: false
     - command: /access
+      url: "https://hermes-agent.local/slack/commands"
       description: Choose who can use Recruiter Agent (owner only)
       should_escape: false
       usage_hint: "list | add <email> | remove <email>"
+  shortcuts:
+    - name: New Recruiting Chat
+      type: global
+      callback_id: rc_shortcut_new
+      description: Start a fresh chat with Recruiter Agent
+    - name: Manage Open Roles
+      type: global
+      callback_id: rc_shortcut_roles
+      description: View, switch, or add Open Roles (Job Descriptions)
+    - name: Pull CVs from Email
+      type: global
+      callback_id: rc_shortcut_inbox
+      description: Scan connected Gmail or Outlook for candidate CVs
+    - name: Source on LinkedIn
+      type: global
+      callback_id: rc_shortcut_source
+      description: Search LinkedIn profiles matching your active role
+    - name: Enrich Active Shortlist
+      type: global
+      callback_id: rc_shortcut_enrich
+      description: Find and verify emails for your active candidate shortlist
+    - name: Extract JD from Message
+      type: message
+      callback_id: rc_msg_extract_jd
+      description: Turn this Slack message into a structured Job Description
+    - name: Match CV from Message
+      type: message
+      callback_id: rc_msg_match_cv
+      description: Match candidate details in this message to your open roles
+    - name: Source from Message
+      type: message
+      callback_id: rc_msg_source_linkedin
+      description: Prepare a LinkedIn search plan from this Slack message
 oauth_config:
   scopes:
     bot:

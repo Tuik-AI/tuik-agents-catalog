@@ -7,11 +7,12 @@ import contextlib
 import logging
 from typing import Any
 
-from li_buttons import select_buttons_for_outbound, to_ptb_markup
+from li_buttons import confirmation_rows, select_buttons_for_outbound, to_ptb_markup
 from li_callbacks import handle_li_callback
-from li_config import LINKEDIN_PROFILE
+from li_config import LINKEDIN_PROFILE, profile_dir
 import li_i18n
 from li_links import extract_links_as_buttons
+from li_rules import consume_unattached_confirmations
 from li_status import clear_slow_status, start_delegation_loading, start_slow_status
 from li_text import (
     extract_quote_blocks,
@@ -105,14 +106,19 @@ async def _decorate_outbound(
         start_delegation_loading(adapter, str(chat_id), int(msg_id), cleaned_text, metadata)
         return
 
-    btn_rows = await select_buttons_for_outbound(cleaned_text, turn_state=turn_state, url_rows=url_rows)
+    pending_confirms = consume_unattached_confirmations(profile_dir(), chat_id=str(chat_id))
+    if pending_confirms:
+        btn_rows = confirmation_rows(pending_confirms)
+    else:
+        btn_rows = await select_buttons_for_outbound(cleaned_text, turn_state=turn_state, url_rows=url_rows)
     quote_body = _select_presented_quote_body(cleaned_text)
-    if len(quote_body.split()) >= 12:
-        store.mark_draft_presented(quote_body, chat_id=str(chat_id))
-    elif turn_state.get("stage") in {"approval", "visual_offer"}:
-        recent_drafts = store.list_drafts(limit=1).get("drafts") or []
-        if recent_drafts and recent_drafts[0].get("content"):
-            store.mark_draft_presented(str(recent_drafts[0]["content"]), chat_id=str(chat_id))
+    if not pending_confirms:
+        if len(quote_body.split()) >= 12:
+            store.mark_draft_presented(quote_body, chat_id=str(chat_id))
+        elif turn_state.get("stage") in {"approval", "visual_offer"}:
+            recent_drafts = store.list_drafts(limit=1).get("drafts") or []
+            if recent_drafts and recent_drafts[0].get("content"):
+                store.mark_draft_presented(str(recent_drafts[0]["content"]), chat_id=str(chat_id))
     markup = to_ptb_markup(btn_rows)
     if bot is not None and msg_id and markup is not None:
         await bot.edit_message_reply_markup(chat_id=int(chat_id), message_id=int(msg_id), reply_markup=markup)

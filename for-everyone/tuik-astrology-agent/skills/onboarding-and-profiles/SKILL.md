@@ -31,6 +31,7 @@ When no primary profile exists yet (`is_owner=true`), guide the user gently with
 
 ## Managing the Multi-Person Directory
 - Use `astro_manage_profile` with `action="save"`, `action="get"`, `action="list"`, or `action="delete"`.
+- Before calling `astro_manage_profile(action="delete")`, ask the user to explicitly confirm deleting that profile, then pass `confirmed=true`.
 - For the primary user, pass `is_owner=true` and `relation="self"`.
 - For other people, ask for at least their name, relation (`partner`, `family`, `friend`, `client`, `other`), birth date, birth time if known, and birth city (plus current city when relevant for yearly forecasts).
 - As soon as you save a profile with a birth date, confirm their **Big Three** (Sun, Moon, and Rising sign if birth time is known) in a warm, clean message in the user's language.

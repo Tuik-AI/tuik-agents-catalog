@@ -1,4 +1,4 @@
-"""DeepSeek V4.1 Flash structured decision router for Tuik Brain Telegram UX."""
+"""Structured decision router for Tuik Brain Telegram UX (Gemini Decision + DeepSeek V4.1 Flash)."""
 
 from __future__ import annotations
 
@@ -37,11 +37,11 @@ def _load_sibling(name: str) -> Any:
 
 
 _providers = _load_sibling("providers")
+_i18n = _load_sibling("_i18n")
 _prompts = _load_sibling("button_prompts")
 _decision_api = _load_sibling("decision_api")
 CONNECT_APP_CATALOG: dict[str, str] = _providers.CONNECT_APP_CATALOG
 _CONNECT_ALIAS_NORM: dict[str, str] = _providers.CONNECT_ALIAS_NORM
-OPTIONAL_INTEGRATION_CATALOG: dict[str, dict[str, Any]] = _providers.OPTIONAL_INTEGRATION_CATALOG
 _PROVIDER_LABELS: dict[str, str] = {p.slug: p.label for p in _providers.PROVIDERS}
 
 ACTION_CATALOG: dict[str, dict[str, str]] = _prompts.ACTION_CATALOG
@@ -290,6 +290,7 @@ def _call_haiku_decision_api(
     max_tokens: int = 320,
     timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> tuple[dict[str, Any] | None, str]:
+    """Call the structured JSON fallback decision model (DeepSeek V4.1 Flash)."""
     api_key = _resolve_openrouter_api_key()
     if not api_key:
         return None, "missing_openrouter_key"
@@ -360,25 +361,6 @@ _ACTION_DECISION_RULES: dict[str, str] = {
     ),
 }
 
-_OPT_DECISION_RULES: dict[str, str] = {
-    "zernio": (
-        "True ONLY if user asks to send DMs on LinkedIn, Instagram, X, or other social platforms, or publish/schedule social posts. "
-        "False on normal notes, search, summaries, follow-ups, or OAuth prompts."
-    ),
-    "context_dev": (
-        "True ONLY if user asks for deep competitor/brand intelligence from G2, Google Maps, or Reddit reviews. "
-        "False on normal notes, search, summaries, or OAuth prompts."
-    ),
-    "treg": (
-        "True ONLY if user asks for contact lookup, dossier enrichment, verified work email finding, or when treg.to research is unconfigured. "
-        "False on normal notes, search, summaries, or OAuth prompts."
-    ),
-    "composio": (
-        "True ONLY if user asks to connect Gmail/Outlook/CRM/Drive/Notion/Slack AND Composio itself is not yet configured "
-        "(NEVER True if a live 1-click OAuth sign-in link is already in candidate_links)."
-    ),
-}
-
 _URL_KIND_CRITERIA: dict[str, str] = {
     "ignore": "Search result, article, social profile/post, website, docs, or 127.0.0.1/localhost URL (keep inline, do NOT make a button).",
     **{
@@ -386,38 +368,53 @@ _URL_KIND_CRITERIA: dict[str, str] = {
         for slug, label in _PROVIDER_LABELS.items()
     },
     "oauth_other": "OAuth / app sign-in link for an app not listed above.",
-    "opt_zernio": "Optional integration upgrade/connect link for Zernio (zernio.link or zernio.com).",
-    "opt_context_dev": "Optional integration upgrade/connect link for Context.dev (link.context.dev or context.dev).",
-    "opt_treg": "Optional integration upgrade/connect link for treg.to (go.treg.to).",
-    "opt_composio": "Optional integration setup link for Composio (app.composio.dev, non-billing).",
     "billing_openrouter": "OpenRouter credits/billing top-up link.",
     "keys_openrouter": "OpenRouter API keys settings link.",
     "billing_composio": "Composio billing management link.",
-    "billing_treg": "treg.to credits top-up link.",
-}
-
-_URL_KIND_LABELS: dict[str, str] = {
-    **{f"oauth_{slug}": f"🔗 Connect {label}" for slug, label in _PROVIDER_LABELS.items()},
-    "opt_zernio": "🚀 Connect Zernio",
-    "opt_context_dev": "🔍 Connect Context.dev",
-    "opt_treg": "⚡ Connect treg.to",
-    "opt_composio": "🔗 Connect Composio",
-    "billing_openrouter": "💳 Top Up OpenRouter",
-    "keys_openrouter": "🔑 OpenRouter Keys",
-    "billing_composio": "💳 Manage Composio Billing",
-    "billing_treg": "💳 Top Up treg.to",
+    "keys_composio": "Composio API keys settings link (dashboard.composio.dev or app.composio.dev).",
+    "billing_treg": "treg.to credits top-up or signup link.",
 }
 
 _REPL_CRITERIA: dict[str, str] = {
-    "use_below": "Link starts a sentence or follows punctuation like '.', ':', or '—' -> replace with 'Use the button below'.",
+    "use_below": "Link starts a sentence or follows punctuation like '.' or ':' -> replace with 'Use the button below'.",
     "the_below": "Link is preceded by a verb or preposition like 'Tap', 'Click', 'Use', or 'via' -> replace with 'the button below'.",
     "via_below": "Link is preceded by a noun phrase without a preposition -> replace with 'via the button below'.",
 }
-_REPL_TEXT: dict[str, str] = {
-    "use_below": "Use the button below",
-    "the_below": "the button below",
-    "via_below": "via the button below",
-}
+
+
+def _localized_url_kind_label(kind: str) -> str:
+    if kind.startswith("oauth_"):
+        slug = kind.removeprefix("oauth_")
+        label = _PROVIDER_LABELS.get(slug)
+        if label:
+            return _i18n.t("url_connect_app", label=label)
+    key_map = {
+        "billing_openrouter": "url_billing_openrouter",
+        "keys_openrouter": "url_keys_openrouter",
+        "billing_composio": "url_billing_composio",
+        "keys_composio": "url_keys_composio",
+        "billing_treg": "url_billing_treg",
+    }
+    i18n_key = key_map.get(kind)
+    return _i18n.t(i18n_key) if i18n_key else ""
+
+
+def _localized_repl_text(repl_key: str) -> str:
+    key_map = {
+        "use_below": "repl_use_below",
+        "the_below": "repl_the_below",
+        "via_below": "repl_via_below",
+    }
+    return _i18n.t(key_map.get(repl_key, "repl_use_below"))
+
+
+def _localized_action_button(aid: str) -> dict[str, str] | None:
+    spec = ACTION_CATALOG.get(aid)
+    if not spec:
+        return None
+    i18n_key = spec.get("i18n_key")
+    label = _i18n.t(i18n_key) if i18n_key else spec["text"]
+    return {"text": label or spec["text"], "callback_data": spec["callback_data"]}
 
 
 def _select_telegram_ui_with_decisions(
@@ -443,8 +440,6 @@ def _select_telegram_ui_with_decisions(
         if aid == "edit_labels" and not used_connections:
             continue
         questions[f"act_{aid}"] = {"type": "noul", "instructions": rule}
-    for opt_key, rule in _OPT_DECISION_RULES.items():
-        questions[f"opt_{opt_key}"] = {"type": "noul", "instructions": rule}
     for item in compact_links:
         idx = int(item["index"])
         questions[f"url_{idx}_kind"] = {
@@ -472,19 +467,23 @@ def _select_telegram_ui_with_decisions(
         return None
 
     url_buttons: list[dict[str, Any]] = []
+    included_urls = 0
     for item in compact_links:
         idx = int(item["index"])
         kind = _decision_api.choice_value(answers, f"url_{idx}_kind", default="ignore")
         if kind == "oauth_other":
-            # Rare unknown OAuth app name — let DeepSeek synthesize the exact button label
+            # Rare unknown OAuth app name: let fallback model synthesize the exact button label
             return None
-        include = kind != "ignore" and kind in _URL_KIND_LABELS
+        lbl = _localized_url_kind_label(kind) if kind != "ignore" else ""
+        include = bool(lbl) and included_urls < 4
+        if include:
+            included_urls += 1
         repl_key = _decision_api.choice_value(answers, f"url_{idx}_repl", default="use_below")
         url_buttons.append({
             "index": idx,
             "include": include,
-            "label": _URL_KIND_LABELS.get(kind, "🔗 Open Link"),
-            "inline_replacement": _REPL_TEXT.get(repl_key, "Use the button below"),
+            "label": lbl or _i18n.t("url_open_link"),
+            "inline_replacement": _localized_repl_text(repl_key),
         })
 
     scored_actions: list[tuple[float, str]] = []
@@ -496,20 +495,17 @@ def _select_telegram_ui_with_decisions(
         if prob is not None and prob >= 0.62:
             scored_actions.append((prob, aid))
     scored_actions.sort(reverse=True)
-    action_ids = [aid for _, aid in scored_actions[:3]]
+    remaining_budget = max(0, 4 - included_urls)
+    action_ids = [aid for _, aid in scored_actions[: min(3, remaining_budget)]]
     if "save_to_brain" in action_ids and "discard_save" not in action_ids:
-        action_ids.append("discard_save")
-
-    opt_keys = [
-        opt_key
-        for opt_key in _OPT_DECISION_RULES
-        if _decision_api.noul_yes(answers, f"opt_{opt_key}", threshold=0.65)
-    ][:3]
+        if len(action_ids) >= remaining_budget and len(action_ids) > 1:
+            action_ids = action_ids[: max(1, remaining_budget - 1)]
+        if remaining_budget >= 2:
+            action_ids.append("discard_save")
 
     return {
         "url_buttons": url_buttons,
         "action_buttons": action_ids,
-        "optional_integrations": opt_keys,
         "reason": "gemini-decision",
     }
 
@@ -543,18 +539,32 @@ def _sanitize_button_label(raw: str, *, default: str = "🔗 Open Link") -> str:
     return (cleaned[:37].rstrip() + "…") if len(cleaned) > 38 else cleaned
 
 
-def _pair_action_rows(action_ids: list[str]) -> list[list[dict[str, str]]]:
+def _pair_action_rows(action_ids: list[str], *, max_buttons: int = 4) -> list[list[dict[str, str]]]:
+    budget = max(0, int(max_buttons))
+    if budget <= 0:
+        return []
     rows: list[list[dict[str, str]]] = []
+    count = 0
     if "save_to_brain" in action_ids:
-        rows.append([dict(ACTION_CATALOG["save_to_brain"]), dict(ACTION_CATALOG["discard_save"])])
+        save_btn = _localized_action_button("save_to_brain")
+        discard_btn = _localized_action_button("discard_save")
+        if save_btn and discard_btn and budget >= 2:
+            rows.append([save_btn, discard_btn])
+            count += 2
+        elif save_btn and budget >= 1:
+            rows.append([save_btn])
+            count += 1
         action_ids = [a for a in action_ids if a not in {"save_to_brain", "discard_save"}]
 
     pair_buf: list[dict[str, str]] = []
     for aid in action_ids:
-        spec = ACTION_CATALOG.get(aid)
-        if not spec:
+        if count >= budget:
+            break
+        btn = _localized_action_button(aid)
+        if not btn:
             continue
-        pair_buf.append(dict(spec))
+        pair_buf.append(btn)
+        count += 1
         if len(pair_buf) == 2:
             rows.append(pair_buf)
             pair_buf = []
@@ -639,43 +649,6 @@ def _filter_action_buttons(
     return chosen
 
 
-def build_optional_integration_rows(
-    keys: Any,
-    *,
-    existing_text: str = "",
-    existing_urls: set[str] | None = None,
-) -> list[list[dict[str, str]]]:
-    """Build Telegram inline URL rows for optional integrations, skipping URLs already present."""
-    if not isinstance(keys, list):
-        return []
-    text_urls = [u.lower() for u in _URL_IN_TEXT_RE.findall(existing_text or "")]
-    seen_urls = set(existing_urls or set())
-    lower_seen = {u.lower() for u in seen_urls}
-    all_urls = (*text_urls, *lower_seen)
-    has_live_oauth = any(
-        any(h in u for h in ("connect.composio.dev", "/oauth", "oauth2", "authorize"))
-        for u in all_urls
-    )
-    rows: list[list[dict[str, str]]] = []
-    for raw_key in keys:
-        key = str(raw_key or "").strip().lower()
-        spec = OPTIONAL_INTEGRATION_CATALOG.get(key)
-        if not spec:
-            continue
-        if key == "composio" and has_live_oauth:
-            continue
-        url = str(spec["url"])
-        if url in seen_urls:
-            continue
-        if any(str(kw) in u for u in all_urls for kw in spec.get("keywords", ())):
-            continue
-        seen_urls.add(url)
-        rows.append([{"text": str(spec["text"]), "url": url}])
-        if len(rows) >= 3:
-            break
-    return rows
-
-
 def select_telegram_ui(
     reply_text: str,
     *,
@@ -685,7 +658,7 @@ def select_telegram_ui(
     candidate_links: list[dict[str, Any]] | tuple[dict[str, Any], ...] = (),
     has_media: bool = False,
 ) -> dict[str, Any]:
-    """Use Claude Haiku 5.5 to decide URL button labels and contextual action buttons."""
+    """Decide URL button labels and contextual action buttons (strictly max 4 total buttons)."""
     tools_list = [str(t) for t in turn_tools if str(t)]
     events_list = [str(e) for e in turn_events if str(e)]
     mutated_brain = "mutated_brain" in events_list or _has_any_tool(tools_list, _MUTATION_TOOLS)
@@ -735,23 +708,25 @@ def select_telegram_ui(
 
     valid_indices = {int(c["index"]) for c in compact_links}
     url_buttons = _parse_url_buttons(decision.get("url_buttons"), valid_indices)
+    included_url_count = 0
+    for item in url_buttons:
+        if item.get("include"):
+            if included_url_count >= 4:
+                item["include"] = False
+            else:
+                included_url_count += 1
     chosen_actions = _filter_action_buttons(
         decision.get("action_buttons"),
         mutated_brain=mutated_brain,
         saved_in_turn=saved_in_turn,
         tools_list=tools_list,
     )
-    existing_candidate_urls = {str(c.get("url") or "") for c in compact_links if c.get("url")}
-    optional_url_rows = build_optional_integration_rows(
-        decision.get("optional_integrations"),
-        existing_text=reply_text,
-        existing_urls=existing_candidate_urls,
-    )
+    remaining_action_slots = max(0, 4 - included_url_count)
     return {
         "ran": True,
         "url_buttons": url_buttons,
-        "rows": _pair_action_rows(chosen_actions),
-        "optional_url_rows": optional_url_rows,
+        "rows": _pair_action_rows(chosen_actions, max_buttons=remaining_action_slots),
+        "optional_url_rows": [],
         "reason": str(decision.get("reason") or "")[:160],
         "error": "",
         "latency_ms": elapsed_ms,
@@ -759,7 +734,7 @@ def select_telegram_ui(
 
 
 def resolve_connect_command(raw_args: str) -> dict[str, Any]:
-    """Parse natural `/connect ...` arguments via Claude Haiku 5.5 (with secret masking)."""
+    """Parse natural `/connect ...` arguments via decision router (with secret masking)."""
     clean = (raw_args or "").strip()
     if not clean:
         return {"ran": True, "action": "menu", "provider": "", "alias": "", "secret": "", "code_url": ""}

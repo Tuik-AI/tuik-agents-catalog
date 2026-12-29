@@ -17,42 +17,89 @@ features:
     assistant_description: Chat with Project Manager Agent about Notion tasks, PRDs, and bug reports.
   slash_commands:
     - command: /new
+      url: "https://hermes-agent.local/slack/commands"
       description: Start a fresh conversation with Project Manager Agent
       should_escape: false
       usage_hint: "[optional topic]"
     - command: /tasks
+      url: "https://hermes-agent.local/slack/commands"
       description: Show open Notion tasks ordered by priority
       should_escape: false
       usage_hint: "[optional filter]"
     - command: /prd
+      url: "https://hermes-agent.local/slack/commands"
       description: Draft a PRD and publish it to Notion after approval
       should_escape: false
       usage_hint: "[feature idea]"
     - command: /bug
+      url: "https://hermes-agent.local/slack/commands"
       description: File a bug report to Notion from a Slack thread or description
       should_escape: false
       usage_hint: "[bug summary]"
     - command: /find
+      url: "https://hermes-agent.local/slack/commands"
       description: Search pages and databases in your Notion workspace
       should_escape: false
       usage_hint: "[query]"
     - command: /pm
+      url: "https://hermes-agent.local/slack/commands"
       description: Open the Project Manager Agent overview and quick actions
       should_escape: false
     - command: /reminders
+      url: "https://hermes-agent.local/slack/commands"
       description: View or schedule recurring Notion digest reminders
       should_escape: false
       usage_hint: "[optional schedule]"
+    - command: /credits
+      url: "https://hermes-agent.local/slack/commands"
+      description: Check usage and remaining credits (owner only)
+      should_escape: false
+    - command: /keys
+      url: "https://hermes-agent.local/slack/commands"
+      description: View, add, or update your provider API keys (owner only)
+      should_escape: false
     - command: /stop
+      url: "https://hermes-agent.local/slack/commands"
       description: Cancel an in-progress response
       should_escape: false
     - command: /help
+      url: "https://hermes-agent.local/slack/commands"
       description: Show Project Manager Agent commands and quick actions
       should_escape: false
     - command: /access
+      url: "https://hermes-agent.local/slack/commands"
       description: Choose who can use Project Manager Agent (owner only)
       should_escape: false
       usage_hint: "list | add <email> | remove <email>"
+  shortcuts:
+    - name: New PM conversation
+      type: global
+      callback_id: pm_shortcut_new
+      description: Start a fresh chat with Project Manager Agent
+    - name: My Notion backlog
+      type: global
+      callback_id: pm_shortcut_tasks
+      description: View open Notion tasks grouped by status
+    - name: Draft a PRD
+      type: global
+      callback_id: pm_shortcut_prd
+      description: Start drafting a new PRD in Notion
+    - name: Report a bug
+      type: global
+      callback_id: pm_shortcut_bug
+      description: File a new bug report in Notion
+    - name: Turn into Notion task
+      type: message
+      callback_id: pm_msg_to_task
+      description: Preview and create a Notion task from this message
+    - name: File as Notion bug
+      type: message
+      callback_id: pm_msg_to_bug
+      description: Preview and file a Notion bug from this message
+    - name: Summarize for Notion
+      type: message
+      callback_id: pm_msg_summarize
+      description: Summarize this message and suggest Notion next steps
 oauth_config:
   scopes:
     bot:

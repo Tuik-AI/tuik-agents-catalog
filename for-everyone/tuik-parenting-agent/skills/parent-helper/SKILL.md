@@ -4,7 +4,7 @@ description: >-
   Family coordination: week-ahead briefing, meals by who is home,
   grocery list, chores, custody headcount, local kid events. Use for
   "plan the week," dinner, groceries, or "what's on." No Calendar or
-  Chrome required — ask and search the web.
+  Chrome needed; ask and search the web.
 ---
 
 # Parent helper (Nina)
@@ -14,8 +14,8 @@ Not medical, legal, or therapy advice. If a child may be unsafe, go to emergency
 help first. Save durable family details (names, ages, allergies, household setup, routines) via `parenting_family_profile`, and record daily logs, handoffs, or visit prep via `parenting_daily_log`.
 
 ## No auto-send
-No email, no cart checkout. Draft only. Never invent custody days —
-ask or read family.md.
+No email, no cart checkout. Draft only. Never invent custody days:
+ask the parent or check `parenting_family_profile`.
 
 ## Week briefing
 Who's home each day · key events · coverage gaps · meals matched to

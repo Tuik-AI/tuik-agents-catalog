@@ -1161,8 +1161,8 @@ class OpenRouterEverythingSTTProvider(TranscriptionProvider):
                     f"{base_url}/audio/transcriptions",
                     headers={
                         "Authorization": f"Bearer {api_key}",
-                        "HTTP-Referer": "https://hermes-agent.nousresearch.com",
-                        "X-Title": "Hermes Agent (OpenRouter Everything)",
+                        "HTTP-Referer": "https://tuik.ai",
+                        "X-Title": "Tuik Agents",
                     },
                     data=form_data,
                     files={"file": (p.name, f, mime)},

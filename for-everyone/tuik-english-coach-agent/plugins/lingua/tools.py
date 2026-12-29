@@ -156,6 +156,8 @@ def lingua_list(args: dict, **kwargs) -> str:
 
 def lingua_remove(args: dict, **kwargs) -> str:
     args = args or {}
+    if args.get("confirmed") is not True:
+        return _err("Ask the learner to explicitly confirm first, then call lingua_remove again with confirmed=true.")
     if args.get("id") is None:
         return _err("Provide the numeric id of the card to remove.")
     try:
@@ -163,8 +165,8 @@ def lingua_remove(args: dict, **kwargs) -> str:
         if removed is None:
             return _err(f"No card with id {args['id']}.")
         return json.dumps({"removed": removed})
-    except Exception as exc:
-        return _err(f"Could not remove card: {exc}")
+    except Exception:
+        return _err("Could not remove that vocabulary card right now.")
 
 
 def lingua_stats(args: dict, **kwargs) -> str:

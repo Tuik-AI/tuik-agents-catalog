@@ -78,6 +78,7 @@ Use natural chat anytime, or tap a shortcut from the Telegram menu:
 - `/swot`: Generate a battlecard and visual 2x2 market positioning chart
 - `/reminders`: Manage recurring competitor check-in reminders
 - `/credits`: Check your AI credit status
+- `/keys`: View, add, or update your provider API keys
 - `/new`: Start a fresh chat
 - `/help`: Show the quick command guide
 
@@ -96,17 +97,17 @@ You also get quick one-tap buttons after replies so you can jump straight to the
 
 ## 🌍 Languages
 
-Works in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, and **European Portuguese (`pt-PT`)**. Set your preferred default with `TUIK_AGENT_LANG` in `.env` (defaults to `en-US`), or write and send voice notes in any of these 4 languages and the agent replies in that language.
+Works in **English**, **Spanish**, **French**, and **European Portuguese**. Pick your default language during setup (defaults to English), or simply write and send voice notes in any of these 4 languages and the agent replies in that language.
 
 ---
 
 ## 🔑 What You Need
 
 ### Accounts (takes 3 minutes)
-1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One key that powers chat, research summaries, and voice notes.
-2. **[treg.to](https://go.treg.to/marco) (Required):** Pulls LinkedIn and X posts, company details, ads, search data, and Trustpilot/ProductHunt reviews.
-3. **[Context.dev](https://link.context.dev/marco-rodrigues) (Required):** Pulls G2, Google Maps, and Reddit reviews, brand styles, and lookalike company search.
-4. **A Telegram bot:** Free from `@BotFather` in Telegram (or created automatically through our guided setup).
+1. **[OpenRouter](https://openrouter.ai/settings/keys):** One key that powers chat, research summaries, and voice notes.
+2. **[treg.to](https://go.treg.to/marco):** Pulls LinkedIn and X posts, company details, ads, search data, and Trustpilot/ProductHunt reviews.
+3. **[Context.dev](https://link.context.dev/marco-rodrigues):** Pulls G2, Google Maps, and Reddit reviews, brand styles, and lookalike company search.
+4. **A Telegram account:** The guided setup creates your private Telegram bot in 1 tap via `@tuikmanagerbot` (or lets you paste an existing Telegram bot token).
 
 ### Server
 Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($9/month)** is more than enough:
@@ -123,8 +124,10 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-competitor-analysis-agent
 ```
 
+The guided setup asks for your three provider keys and your Telegram bot token, locks your credentials down safely on your server, and starts the bot automatically. You can view or update your provider keys anytime right inside Telegram with `/keys`.
+
 ### Manual clone option
-Make sure [Hermes Agent](https://hermes-agent.nousresearch.com/docs) is installed on your Linux server, then run:
+If you prefer cloning the catalog first on your Linux server, run:
 
 ```bash
 git clone https://github.com/Tuik-AI/tuik-agents-catalog.git
@@ -132,22 +135,14 @@ cd tuik-agents-catalog
 bash install.sh --agent tuik-competitor-analysis-agent
 ```
 
-Open `~/.hermes/profiles/tuik-competitor-analysis-agent/.env` (`chmod 600`) and add:
-- `OPENROUTER_API_KEY`
-- `TREG_TOKEN`
-- `CONTEXT_DEV_API_KEY`
-- `TELEGRAM_BOT_TOKEN` and `TELEGRAM_ALLOWED_USERS`
-
-Start the bot:
-
-```bash
-hermes --profile tuik-competitor-analysis-agent gateway run
-```
-
-Open your bot in Telegram, tap `/start`, save your first brand, and ask it to inspect your top competitor.
+Once the setup finishes, open your bot in Telegram, tap `/start`, save your first brand, and ask it to inspect your top competitor.
 
 ---
 
 ## 👋 Wrap-Up
 
 We built the Competitor Analysis Agent at [tuik.ai](https://tuik.ai) so founders and operators can turn hours of scattered competitor digging into a five-minute Telegram chat they actually own.
+
+---
+
+[Back to Tuik Agents Catalog](../../README.md) · [Competitor Analysis Agent guide on tuik.ai](https://tuik.ai/agents/competitor-analysis-agent)

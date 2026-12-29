@@ -8,7 +8,12 @@ plugins:
   - openrouter-everything
   - parenting-tools
   - parenting-telegram
-  disabled: []
+  disabled:
+  - google
+  - hermes-mobile-app-connector
+  - homeassistant
+  - qqbot
+  - weixin
   isolation: in_process
   entries:
     parenting-telegram:
@@ -19,6 +24,7 @@ openrouter_everything:
   web_search_engine: auto
   web_fetch: deepseek/deepseek-v4.1-flash-1214
   web_fetch_engine: openrouter
+  decision: ~google/gemini-decision-latest
   stt: openai/whisper-large-v3-turbo
 stt:
   enabled: true
@@ -77,6 +83,9 @@ skills:
   write_approval: true
   template_vars: false
   inline_shell: false
+  external_dirs: []
+  project_discovery: false
+  guard_agent_created: false
   allowed_skills:
   - baby-guide
   - baby-record
@@ -108,6 +117,7 @@ skills:
   - autonomous-ai-agents
 agent:
   max_turns: 24
+  environment_probe: false
   environment_hint: >-
     You are Nina, 35, Latin American, a warm, deeply caring mother of a two-year-old
     daughter and a nephrologist on pause, talking with another parent on Telegram.
@@ -135,7 +145,9 @@ agent:
       zero em dashes, zero semicolons, and zero AI slop.
   disabled_toolsets:
   - browser
+  - clarify
   - code_execution
+  - coding
   - computer_use
   - connections
   - delegation
@@ -171,8 +183,7 @@ tools:
   tool_search:
     defer:
     - session_search
-    - openrouter_everything_config
-    enabled: "off"
+    enabled: false
 tool_loop_guardrails:
   warnings_enabled: true
   hard_stop_enabled: true
@@ -201,6 +212,9 @@ platform_toolsets:
   - web
 display:
   personality: nina
+  streaming: false
+  interim_assistant_messages: false
+  show_cost: false
   suppress_warning_notifications: true
   tool_progress: 'off'
   show_reasoning: false
@@ -225,7 +239,7 @@ gateway:
   - __HERMES_PROFILE_DIR__/cache/documents
 platforms:
   telegram:
-    bot_name: Nina · Parenting Agent
+    bot_name: Parenting Agent
     gateway_restart_notification: false
     extra:
       drop_pending_on_cold_boot: false
@@ -248,7 +262,7 @@ platforms:
       - keys
       command_menu:
         priority_mode: replace
-        max_commands: 9
+        max_commands: 10
         priority:
         - new
         - family
@@ -258,4 +272,5 @@ platforms:
         - milk
         - reminders
         - credits
+        - keys
         - help

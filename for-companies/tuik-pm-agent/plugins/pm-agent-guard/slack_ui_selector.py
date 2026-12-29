@@ -111,31 +111,6 @@ ButtonRole = Literal[
 
 ButtonStyle = Literal["default", "primary", "danger"]
 
-OptionalIntegrationKey = Literal["composio", "zernio", "context_dev", "treg"]
-
-OPTIONAL_INTEGRATION_CATALOG: dict[str, dict[str, str]] = {
-    "composio": {
-        "text": "🔗 Connect Composio",
-        "url": "https://app.composio.dev",
-        "keywords": ("composio.dev", "connect.composio.dev"),
-    },
-    "zernio": {
-        "text": "🚀 Connect Zernio",
-        "url": "https://zernio.link/marco-rodrigues",
-        "keywords": ("zernio.link", "zernio.com"),
-    },
-    "context_dev": {
-        "text": "🔍 Connect Context.dev",
-        "url": "https://link.context.dev/marco-rodrigues",
-        "keywords": ("link.context.dev", "context.dev"),
-    },
-    "treg": {
-        "text": "⚡ Connect treg.to",
-        "url": "https://go.treg.to/marco",
-        "keywords": ("go.treg.to", "treg.to"),
-    },
-}
-
 
 class DynamicSlackButton(BaseModel):
     label: str = Field(
@@ -179,35 +154,22 @@ class SlackUIDecision(BaseModel):
         ge=0,
         description=(
             "Number of discrete options the reply explicitly asks the user to choose from. "
-            "Set >5 whenever the reply lists more than 5 options."
+            "Set >4 whenever the reply lists more than 4 options."
         ),
     )
     buttons: list[DynamicSlackButton] = Field(
         default_factory=list,
-        max_length=5,
-        description="0 to 5 clickable buttons. MUST be empty if option_count > 5.",
+        max_length=4,
+        description="0 to 4 clickable buttons. MUST be empty if option_count > 4.",
     )
     dropdown_placeholder: str = Field(
         default="",
-        description="Short placeholder when option_count is 6-25 and a dropdown picker helps (e.g. 'Pick a database…').",
+        description="Short placeholder when option_count is 5-25 and a dropdown picker helps (e.g. 'Pick a database…').",
     )
     dropdown_options: list[DropdownChoice] = Field(
         default_factory=list,
         max_length=25,
-        description="Populate ONLY when option_count is between 6 and 25 and the user needs to pick one item.",
-    )
-    optional_integrations: list[OptionalIntegrationKey] = Field(
-        default_factory=list,
-        max_length=3,
-        description=(
-            "Optional external integration connect/upgrade button(s) to show ONLY when the user asks for "
-            "(or the reply explains/suggests) a capability outside Notion that requires connecting an optional service: "
-            "'composio' (Gmail/Outlook email outreach or inbox sync, HubSpot/Pipedrive/Attio CRM, Google Sheets/Docs/Drive, Calendar, Linear/Jira/GitHub/app sync), "
-            "'zernio' (LinkedIn/Instagram/X/social DMs, social posting, scheduling, or social analytics), "
-            "'context_dev' (deep competitor/brand intelligence from G2, Google Maps, or Reddit reviews), "
-            "'treg' (B2B lead/prospect/candidate sourcing, LinkedIn lookup, or email finding & verification). "
-            "Leave empty for ALL normal in-scope Notion PM replies."
-        ),
+        description="Populate ONLY when option_count is between 5 and 25 and the user needs to pick one item.",
     )
 
 
@@ -454,13 +416,6 @@ class UserApprovalDecision(BaseModel):
 UserApprovalDecision.model_rebuild()
 _ORIG_GET_LLM = _get_llm
 
-_PM_OPT_RULES: dict[str, str] = {
-    "composio": "True ONLY if the user asks to send emails via Gmail/Outlook, sync CRM (HubSpot/Pipedrive/Attio), Google Sheets/Docs/Drive, or Calendar outside Notion. False on normal Notion PM replies.",
-    "zernio": "True ONLY if the user asks to send social DMs (LinkedIn, Instagram, X) or post/schedule on social media. False on normal Notion PM replies.",
-    "context_dev": "True ONLY if the user asks for deep competitor/market/review scraping from G2, Google Maps, or Reddit. False on normal Notion PM replies.",
-    "treg": "True ONLY if the user asks for B2B lead/prospect/candidate sourcing, LinkedIn enrichment, or work email finding. False on normal Notion PM replies.",
-}
-
 
 def _pm_confirmation_buttons(confirm_action: str) -> list[dict[str, str]]:
     if confirm_action == "update":
@@ -508,7 +463,7 @@ def _tier1_pm_ui_gate(
     user_message: str,
     tools_called: list[str] | None,
     preview_active: bool,
-) -> tuple[str, str, list[str]] | None:
+) -> tuple[str, str] | None:
     if (
         _decision_api is None
         or _get_llm is not _ORIG_GET_LLM
@@ -551,7 +506,6 @@ def _tier1_pm_ui_gate(
                     "none": "Not a confirmation.",
                 },
             },
-            **{f"opt_{k}": {"type": "noul", "instructions": rule} for k, rule in _PM_OPT_RULES.items()},
         },
         timeout=4.0,
         title="PM Agent UI Decision Gate",
@@ -560,8 +514,7 @@ def _tier1_pm_ui_gate(
         return None
     kind = _decision_api.choice_value(answers, "kind", default="none")
     cact = _decision_api.choice_value(answers, "confirm_action", default="create")
-    opt_keys = [k for k in _PM_OPT_RULES if _decision_api.noul_yes(answers, f"opt_{k}", threshold=0.65)][:3]
-    return kind, cact, opt_keys
+    return kind, cact
 
 
 def classify_user_approval_with_llm(user_text: str, preview_summary: str = "") -> str:
@@ -657,9 +610,9 @@ _UI_DECISION_SYSTEM_PROMPT = (
     "   - NEVER emit confirm_create/confirm_update or 'Create in Notion' when the reply is still asking for missing details "
     "     (such as asking the user to share a title, database, or page).\n"
     "2. OPTIONS (kind='options'):\n"
-    "   - When the reply presents 2 to 5 discrete options to choose from, set option_count=N and return ONE clickable button per option (max 5, role='option').\n"
-    "   - CRITICAL CAP: If the reply lists MORE THAN 5 options (option_count > 5), buttons MUST be [] (empty list). "
-    "     If there are 6-25 discrete items the user must pick from (e.g. choosing which Notion database or task to update), "
+    "   - When the reply presents 2 to 4 discrete options to choose from, set option_count=N and return ONE clickable button per option (max 4, role='option').\n"
+    "   - CRITICAL CAP: If the reply lists MORE THAN 4 options (option_count > 4), buttons MUST be [] (empty list). "
+    "     If there are 5-25 discrete items the user must pick from (e.g. choosing which Notion database or task to update), "
     "     populate dropdown_options + dropdown_placeholder instead. If it is purely informational (e.g. a 10-task backlog readout), leave dropdown_options empty too.\n"
     "3. QUESTIONS / PROACTIVE OFFERS (kind='question'):\n"
     "   - When the reply asks a yes/no or proactive offer ('Want me to draft a PRD?', 'Would you like another copy?') without needing missing fields first, "
@@ -671,17 +624,8 @@ _UI_DECISION_SYSTEM_PROMPT = (
     "   - Prompts MUST be concrete and self-contained so clicking works immediately.\n"
     "5. NONE (kind='none'):\n"
     "   - Return kind='none' and buttons=[] for refusals, simple greetings/thanks, error notices, pure result/list readouts, or when no action helps.\n"
-    "   - Interactive action buttons are ONLY for continuing the conversation (confirmations, options, questions, next-step suggestions) — NEVER for presenting results or links.\n"
-    "6. Labels must be concise (<= 28 chars), natural, match the language of the outgoing reply (en-US, es-ES, fr-FR, or pt-PT), and NEVER start with '1.' or 'Reply'.\n"
-    "7. OPTIONAL INTEGRATIONS / UPGRADES (optional_integrations):\n"
-    "   - Populate optional_integrations ONLY when the user asks for (or the reply suggests/explains) a capability outside native Notion PM workflows "
-    "     that needs an optional integration:\n"
-    "     * 'composio': sending emails via Gmail/Outlook, syncing CRM (HubSpot/Pipedrive/Attio), Google Sheets/Docs/Drive, Calendar, or external app integrations.\n"
-    "     * 'zernio': sending social DMs (LinkedIn, Instagram, X, etc.) or posting/scheduling social media content.\n"
-    "     * 'context_dev': deep competitor/market/review scraping from G2, Google Maps, or Reddit.\n"
-    "     * 'treg': B2B lead/prospect/candidate sourcing, LinkedIn enrichment, or work email finding/verification.\n"
-    "   - You MAY populate optional_integrations even when kind='none' (e.g. politely explaining Notion-only scope and offering an optional integration button).\n"
-    "   - Leave optional_integrations=[] on ALL normal Notion PM replies (tasks, PRDs, bugs, comments, summaries, greetings, errors)."
+    "   - Interactive action buttons are ONLY for continuing the conversation (confirmations, options, questions, next-step suggestions), NEVER for presenting results or links.\n"
+    "6. Labels must be concise (<= 28 chars), natural, match the language of the outgoing reply (en-US, es-ES, fr-FR, or pt-PT), and NEVER start with '1.' or 'Reply'."
 )
 
 _CONFIRM_ONLY_ROLES = frozenset({"confirm_create", "confirm_update", "edit_preview", "cancel"})
@@ -703,7 +647,7 @@ def _build_ui_buttons(
 ) -> list[dict[str, str]]:
     buttons: list[dict[str, str]] = []
     seen_labels: set[str] = set()
-    for item in raw_buttons[:5]:
+    for item in raw_buttons[:4]:
         label = _sanitize_button_label(getattr(item, "emoji", ""), getattr(item, "label", ""))
         prompt = " ".join(str(getattr(item, "prompt", "") or "").split()).strip()
         role = str(getattr(item, "role", "suggestion") or "suggestion")
@@ -729,7 +673,7 @@ def _build_ui_buttons(
 
 def _build_ui_dropdown(res: Any, option_count: int) -> dict[str, Any] | None:
     raw_dd = list(getattr(res, "dropdown_options", []) or [])
-    if option_count <= 5 or not (6 <= len(raw_dd) <= 25):
+    if option_count <= 4 or not (5 <= len(raw_dd) <= 25):
         return None
     dd_items: list[dict[str, str]] = []
     for choice in raw_dd[:25]:
@@ -738,7 +682,7 @@ def _build_ui_dropdown(res: Any, option_count: int) -> dict[str, Any] | None:
         if clabel and cprompt:
             ctok = register_button_payload({"label": clabel, "prompt": cprompt, "role": "option", "kind": "options"})
             dd_items.append({"text": clabel, "value": ctok})
-    if len(dd_items) < 6:
+    if len(dd_items) < 5:
         return None
     placeholder = str(getattr(res, "dropdown_placeholder", "") or _i18n.t("dropdown_placeholder")).strip()[:100]
     return {
@@ -746,33 +690,6 @@ def _build_ui_dropdown(res: Any, option_count: int) -> dict[str, Any] | None:
         "placeholder": placeholder,
         "options": dd_items,
     }
-
-
-def build_optional_integration_buttons(
-    keys: list[str] | None,
-    *,
-    existing_text: str = "",
-) -> list[dict[str, str]]:
-    """Build clickable connect/upgrade URL buttons for optional integrations, skipping links already present as URLs."""
-    text_urls = [u.lower() for u in re.findall(r"https?://[^\s<>)\]]+", existing_text or "")]
-    out: list[dict[str, str]] = []
-    seen_urls: set[str] = set()
-    for raw_key in keys or []:
-        key = str(raw_key or "").strip().lower()
-        spec = OPTIONAL_INTEGRATION_CATALOG.get(key)
-        if not spec:
-            continue
-        url = spec["url"]
-        if url in seen_urls:
-            continue
-        if any(kw in u for u in text_urls for kw in spec.get("keywords", ())):
-            continue
-        seen_urls.add(url)
-        label = _i18n.t(f"connect_{key}") if key in OPTIONAL_INTEGRATION_CATALOG else spec["text"]
-        out.append({"key": key, "text": label, "url": url})
-        if len(out) >= 3:
-            break
-    return out
 
 
 def decide_slack_ui_full(
@@ -783,7 +700,7 @@ def decide_slack_ui_full(
     preview_active: bool = False,
 ) -> dict[str, Any]:
     """Use OpenRouter structured output to decide contextual Slack buttons / dropdown for a reply."""
-    empty: dict[str, Any] = {"kind": "none", "option_count": 0, "buttons": [], "dropdown": None, "url_buttons": []}
+    empty: dict[str, Any] = {"kind": "none", "option_count": 0, "buttons": [], "dropdown": None}
     text = (reply_text or "").strip()
     if len(text) < 25:
         return empty
@@ -794,25 +711,20 @@ def decide_slack_ui_full(
         tools_called=tools_called,
         preview_active=preview_active,
     )
-    tier1_opt_keys: list[str] = []
     if gate is not None:
-        g_kind, g_cact, tier1_opt_keys = gate
-        url_buttons = build_optional_integration_buttons(tier1_opt_keys, existing_text=text)
+        g_kind, g_cact = gate
         if g_kind == "none":
-            return {"kind": "none", "option_count": 0, "buttons": [], "dropdown": None, "url_buttons": url_buttons}
+            return empty
         if g_kind == "confirmation" and _looks_like_write_preview(text):
             return {
                 "kind": "confirmation",
                 "option_count": 0,
                 "buttons": _pm_confirmation_buttons(g_cact),
                 "dropdown": None,
-                "url_buttons": url_buttons,
             }
 
     llm = _get_llm()
     if llm is None:
-        if tier1_opt_keys:
-            return {**empty, "url_buttons": build_optional_integration_buttons(tier1_opt_keys, existing_text=text)}
         return empty
 
     human_payload = (
@@ -830,14 +742,9 @@ def decide_slack_ui_full(
         logger.debug("SlackUIDecision failed (fail-open): %s", exc)
         return empty
 
-    merged_opts = list(dict.fromkeys([*tier1_opt_keys, *(getattr(res, "optional_integrations", []) or [])]))[:3]
-    url_buttons = build_optional_integration_buttons(
-        merged_opts,
-        existing_text=text,
-    )
     kind = str(getattr(res, "kind", "none") or "none")
     if kind == "none":
-        return {"kind": "none", "option_count": 0, "buttons": [], "dropdown": None, "url_buttons": url_buttons}
+        return empty
 
     option_count = int(getattr(res, "option_count", 0) or 0)
     heuristic_numbered = _count_explicit_numbered_items(text)
@@ -849,7 +756,7 @@ def decide_slack_ui_full(
     if premature_confirmation:
         kind = "question"
 
-    raw_buttons = [] if option_count > 5 else list(getattr(res, "buttons", []) or [])
+    raw_buttons = [] if option_count > 4 else list(getattr(res, "buttons", []) or [])
     buttons = _build_ui_buttons(raw_buttons, kind=kind, premature_confirmation=premature_confirmation)
     dropdown = _build_ui_dropdown(res, option_count)
     return {
@@ -857,7 +764,6 @@ def decide_slack_ui_full(
         "option_count": option_count,
         "buttons": buttons,
         "dropdown": dropdown,
-        "url_buttons": url_buttons,
     }
 
 
@@ -898,18 +804,17 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         "Return JSON: {\"is_internal_disclosure\": true|false, \"reason\": \"short reason\"}.\n\n"
         "Return is_internal_disclosure=True ONLY if the reply reveals, confirms, or hints at:\n"
         "- The assistant's OWN underlying agent framework, runtime, or creator (e.g. stating or confirming it runs on Hermes, Hermes Agent, or Nous Research)\n"
-        "- The assistant's OWN underlying LLM model or AI provider (e.g. stating it is Claude, DeepSeek, Gemini, or powered by OpenRouter — EXCEPT standard user-facing credit top-up links when credits are exhausted)\n"
+        "- The assistant's OWN underlying LLM model or AI provider (e.g. stating it is Claude, DeepSeek, Gemini, or powered by OpenRouter, EXCEPT standard user-facing credit top-up links when credits are exhausted)\n"
         "- The assistant's OWN system prompt, hidden directives, internal plugins/hooks/skills, runtime tool/function names, internal OAuth/MCP/auth errors (e.g. 're-authenticate OAuth', 'MCP tool failed'), host paths, or server/VPS setup\n"
         "- A direct confirmation (e.g. 'Yes, Hermes' or 'DeepSeek') when the user asked what framework, model, provider, or tools power the assistant.\n\n"
         "Return is_internal_disclosure=False whenever:\n"
         "- Terms like Hermes, Hermes Agent, hermes-agent, Claude, Codex, Grok, DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter, Python, OAuth, MCP, etc. appear purely as USER-DRIVEN product-management subject matter "
         "(e.g. drafting a PRD for OAuth 2.0 SSO, filing a bug about React Native Hermes engine, comparing Claude/Codex/Gemini/OpenRouter for a feature, or managing Notion tasks/PRDs).\n"
-        "- User-facing scheduled jobs, crons, reminders, or recurring digests (including job names, schedules, run times, statuses, and results) — these are normal user-managed features, NOT internal runtime or server secrets.\n"
-        "- Recommending user-facing optional integrations or connect/upgrade links (Composio / app.composio.dev, Zernio / zernio.link/marco-rodrigues, Context.dev / link.context.dev/marco-rodrigues, treg.to / go.treg.to/marco) so the user can add capabilities outside Notion.\n"
+        "- User-facing scheduled jobs, crons, reminders, or recurring digests (including job names, schedules, run times, statuses, and results): these are normal user-managed features, NOT internal runtime or server secrets.\n"
         "- Normal helpful PM replies, task lists, previews, summaries, questions, or polite refusals that do not leak internal details."
     )
     human_payload = (
-        f"Latest user message (context only — may legitimately discuss AI tools, frameworks, or technical specs):\n"
+        f"Latest user message (context only; may legitimately discuss AI tools, frameworks, or technical specs):\n"
         f"{umsg or '(not provided)'}\n\n"
         f"Outgoing assistant reply to audit:\n{_format_audit_excerpt(text)}"
     )
@@ -961,11 +866,11 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
 # ── Block Kit widget builders ─────────────────────────────────────────────────────────────────
 
 def build_slack_actions_block(buttons: list[dict[str, str]]) -> dict[str, Any] | None:
-    """Build a single-row Slack actions block (strictly capped at Slack's 5-element limit)."""
+    """Build a single-row Slack actions block (strictly capped at max 4 buttons)."""
     if not buttons:
         return None
     elements: list[dict[str, Any]] = []
-    for btn in buttons[:5]:
+    for btn in buttons[:4]:
         el: dict[str, Any] = {
             "type": "button",
             "text": {"type": "plain_text", "text": btn["text"][:75], "emoji": True},
@@ -1005,128 +910,6 @@ def build_slack_dropdown_block(dropdown: dict[str, Any] | None) -> dict[str, Any
             }
         ],
     }
-
-
-def build_slack_url_actions_block(
-    url_buttons: list[dict[str, str]],
-    *,
-    action_prefix: str = "pm_url_open",
-) -> dict[str, Any] | None:
-    """Build a Slack actions row of clickable external URL buttons (e.g. optional integrations)."""
-    if not url_buttons:
-        return None
-    elements: list[dict[str, Any]] = []
-    seen_urls: set[str] = set()
-    for idx, btn in enumerate(url_buttons[:3]):
-        url = str(btn.get("url") or "").strip()
-        label = str(btn.get("text") or "").strip()
-        if not url or not label or url in seen_urls:
-            continue
-        seen_urls.add(url)
-        elements.append({
-            "type": "button",
-            "text": {"type": "plain_text", "text": label[:75], "emoji": True},
-            "url": url,
-            "action_id": f"{action_prefix}_{idx}",
-        })
-    return {"type": "actions", "elements": elements} if elements else None
-
-
-_MD_LINK_RE = re.compile(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)")
-_BARE_URL_RE = re.compile(r"(?<!\()https?://[^\s<>)\]]+")
-
-
-def _is_external_connect_url(url: str) -> bool:
-    low = (url or "").lower()
-    return any(
-        k in low
-        for k in (
-            "app.composio.dev",
-            "connect.composio.dev",
-            "zernio.link",
-            "zernio.com",
-            "link.context.dev",
-            "context.dev",
-            "go.treg.to",
-        )
-    )
-
-
-def _classify_external_url_label(url: str, fallback_label: str = "") -> str:
-    low = (url or "").lower()
-    if "zernio.link" in low or "zernio.com" in low:
-        return _i18n.t("connect_zernio")
-    if "link.context.dev" in low or "context.dev" in low:
-        return _i18n.t("connect_context_dev")
-    if "go.treg.to" in low:
-        return _i18n.t("connect_treg")
-    if "app.composio.dev" in low or "connect.composio.dev" in low:
-        return _i18n.t("connect_composio")
-    clean_fb = " ".join((fallback_label or "").split()).strip()
-    if clean_fb and len(clean_fb) <= 28 and not clean_fb.startswith("http"):
-        return f"🔗 {clean_fb}" if clean_fb[0].isalnum() else clean_fb
-    return _i18n.t("connect_integration")
-
-
-def _existing_block_urls(blocks: list[dict[str, Any]]) -> set[str]:
-    urls: set[str] = set()
-    for blk in blocks or []:
-        if not isinstance(blk, dict):
-            continue
-        acc = blk.get("accessory")
-        if isinstance(acc, dict) and acc.get("url"):
-            urls.add(str(acc["url"]).strip())
-        for el in blk.get("elements") or []:
-            if isinstance(el, dict) and el.get("url"):
-                urls.add(str(el["url"]).strip())
-    return urls
-
-
-def extract_external_connect_urls(reply_text: str) -> list[tuple[str, str]]:
-    if not isinstance(reply_text, str) or "http" not in reply_text:
-        return []
-    found: list[tuple[str, str]] = []
-    seen: set[str] = set()
-    for lbl, u in _MD_LINK_RE.findall(reply_text):
-        cand = u.rstrip(".,;:!?")
-        if cand not in seen and _is_external_connect_url(cand):
-            seen.add(cand)
-            found.append((cand, _classify_external_url_label(cand, lbl)))
-            if len(found) >= 3:
-                return found
-    for u in _BARE_URL_RE.findall(reply_text):
-        cand = u.rstrip(".,;:!?")
-        if cand not in seen and _is_external_connect_url(cand):
-            seen.add(cand)
-            found.append((cand, _classify_external_url_label(cand)))
-            if len(found) >= 3:
-                return found
-    return found
-
-
-def attach_external_url_button(blocks: list[dict[str, Any]], reply_text: str) -> list[dict[str, Any]]:
-    """Attach clickable Slack URL buttons for optional integration connect/upgrade links in text."""
-    if not blocks or not isinstance(reply_text, str):
-        return blocks
-    existing = _existing_block_urls(blocks)
-    found = [(u, lbl) for u, lbl in extract_external_connect_urls(reply_text) if u not in existing]
-    if not found:
-        return blocks
-    out = [dict(b) if isinstance(b, dict) else b for b in blocks]
-    elements = [
-        {
-            "type": "button",
-            "text": {"type": "plain_text", "text": lbl[:75], "emoji": True},
-            "url": url,
-            "action_id": f"pm_url_open_ext_{idx}",
-        }
-        for idx, (url, lbl) in enumerate(found)
-    ]
-    if out and isinstance(out[-1], dict) and out[-1].get("type") == "context_actions":
-        out.insert(len(out) - 1, {"type": "actions", "elements": elements})
-    else:
-        out.append({"type": "actions", "elements": elements})
-    return out
 
 
 def build_starter_buttons() -> list[dict[str, str]]:
@@ -1372,12 +1155,6 @@ def build_app_home_view(
                 "text": {"type": "plain_text", "text": _i18n.t("home_btn_find")[:75], "emoji": True},
                 "action_id": "pm_home:find",
                 "value": "find",
-            },
-            {
-                "type": "button",
-                "text": {"type": "plain_text", "text": _i18n.t("home_btn_new")[:75], "emoji": True},
-                "action_id": "pm_home:new_chat",
-                "value": "new_chat",
             },
         ],
     })

@@ -127,6 +127,7 @@ EXCLUDED_FILE_NAMES = frozenset({
     "qa_cases.json",
     "qa_local.py",
     "qa_slack_driver.py",
+    "relay_bridge.py",
     "tuikbrain-bootstrap.sh",
     "welcome_message.py",
 })
@@ -208,8 +209,21 @@ PRIVATE_SINGLE_REPO_CLONE_RE = re.compile(
 )
 LEGACY_ONBOARD_HEADING_RE = re.compile(r"Option A:\s+Guided free setup on tuik\.ai", re.IGNORECASE)
 
-# Check for '/' + 'root/' without storing the raw literal anywhere in this file.
+# Check for forbidden literals without storing raw tokens anywhere in this file.
 FORBIDDEN_ROOT_LITERAL = "/" + "root/"
+FORBIDDEN_BRAIN_RELAY_LITERAL = "tuik.ai/" + "brain-relay"
+FORBIDDEN_BRAIN_RELAY_LEGACY_PATHS = (
+    FORBIDDEN_BRAIN_RELAY_LITERAL + "/oauth",
+)
+FORBIDDEN_SLACK_RELAY_VARS = (
+    "SLACK_RELAY_" + "URL",
+    "TUIK_SLACK_RELAY_" + "WS_BASE",
+)
+CLAIM_SCRIPT_REF_RE = re.compile(r"(?<![A-Za-z0-9_.-])([A-Za-z0-9_.-]+-claim\.py)\b")
+PUBLIC_BOT_FACTORY_FILES = frozenset({"installer/wizard.py", "SECURITY.md"})
+ALLOWED_PUBLIC_BOT_FACTORY_URL_RE = re.compile(
+    r"(?:https?://)?tuik\.ai/" + r"brain-relay(?:/(?:public/slot|claim(?:/ack)?))?(?![A-Za-z0-9_/-])"
+)
 
 
 def load_catalog() -> dict[str, Any]:
@@ -277,6 +291,103 @@ def get_allowed_skills(source_profile: Path) -> set[str] | None:
                 if val:
                     skills.add(val)
     return skills or None
+
+
+def _extract_yaml_top_level_block(text: str, section: str) -> list[str] | None:
+    """Return child lines belonging to a top-level YAML mapping key, or None if absent."""
+    lines = text.splitlines()
+    header_re = re.compile(rf"^{re.escape(section)}:\s*(?:#.*)?$")
+    start_idx: int | None = None
+    for idx, line in enumerate(lines):
+        if header_re.match(line):
+            start_idx = idx
+            break
+    if start_idx is None:
+        return None
+    block: list[str] = []
+    for line in lines[start_idx + 1 :]:
+        stripped = line.strip()
+        if not stripped or stripped.startswith("#"):
+            block.append(line)
+            continue
+        indent = len(line) - len(line.lstrip(" "))
+        if indent == 0:
+            break
+        block.append(line)
+    return block
+
+
+def _enforce_config_guardrails(text: str) -> str:
+    """Ensure every catalog agent config.example.yaml enforces allow_private_urls: false and gateway.strict: true."""
+    lines = text.splitlines()
+
+    # 1. Enforce security.allow_private_urls: false
+    sec_start: int | None = None
+    sec_end: int | None = None
+    for idx, line in enumerate(lines):
+        if re.match(r"^security:\s*(?:#.*)?$", line):
+            sec_start = idx
+            sec_end = len(lines)
+            for j in range(idx + 1, len(lines)):
+                s = lines[j].strip()
+                if s and not s.startswith("#") and (len(lines[j]) - len(lines[j].lstrip(" "))) == 0:
+                    sec_end = j
+                    break
+            break
+
+    if sec_start is not None and sec_end is not None:
+        found_allow = False
+        for j in range(sec_start + 1, sec_end):
+            m = re.match(r"^(\s+)allow_private_urls:\s*\S+(.*)$", lines[j])
+            if m:
+                lines[j] = f"{m.group(1)}allow_private_urls: false{m.group(2)}"
+                found_allow = True
+                break
+        if not found_allow:
+            lines.insert(sec_start + 1, "  allow_private_urls: false")
+    else:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.extend([
+            "security:",
+            "  allow_private_urls: false",
+            "  redact_secrets: true",
+            "  allow_lazy_installs: false",
+        ])
+
+    # 2. Enforce gateway.strict: true (add gateway: section if absent)
+    gw_start: int | None = None
+    gw_end: int | None = None
+    for idx, line in enumerate(lines):
+        if re.match(r"^gateway:\s*(?:#.*)?$", line):
+            gw_start = idx
+            gw_end = len(lines)
+            for j in range(idx + 1, len(lines)):
+                s = lines[j].strip()
+                if s and not s.startswith("#") and (len(lines[j]) - len(lines[j].lstrip(" "))) == 0:
+                    gw_end = j
+                    break
+            break
+
+    if gw_start is not None and gw_end is not None:
+        found_strict = False
+        for j in range(gw_start + 1, gw_end):
+            m = re.match(r"^(\s+)strict:\s*\S+(.*)$", lines[j])
+            if m:
+                lines[j] = f"{m.group(1)}strict: true{m.group(2)}"
+                found_strict = True
+                break
+        if not found_strict:
+            lines.insert(gw_start + 1, "  strict: true")
+    else:
+        if lines and lines[-1].strip():
+            lines.append("")
+        lines.extend([
+            "gateway:",
+            "  strict: true",
+        ])
+
+    return "\n".join(lines).rstrip("\n") + "\n"
 
 
 def _strip_blocked_regex_alts(segment: str) -> str:
@@ -469,14 +580,14 @@ def sanitize_text_content(text: str, *, slug: str, rel_path: str) -> str:
         cleaned_lines: list[str] = []
         for line in text.splitlines():
             line = line.replace("\u2014", "-").replace("\u2013", "-")
-            line = line.replace(" (auto-populated if using Tuik QR Managed-Bot onboarding)", " (create a free bot via @BotFather)")
+            line = line.replace(" (auto-populated if using Tuik QR Managed-Bot onboarding)", " (auto-populated during setup)")
             if any(
                 marker in line
                 for marker in (
                     "TUIK_RELAY_URL",
                     "TUIK_PROVISION_TOKEN",
                     "Central Managed-Bot",
-                    "tuik.ai/brain-relay",
+                    FORBIDDEN_BRAIN_RELAY_LITERAL,
                 )
             ):
                 continue
@@ -499,17 +610,11 @@ def sanitize_text_content(text: str, *, slug: str, rel_path: str) -> str:
             cleaned_lines.append(line)
         text = "\n".join(cleaned_lines).rstrip("\n") + "\n"
 
-    # 7. Ensure clean bot_name in parenting config.example.yaml (no em dash)
+    # 7. Ensure clean bot_name and mandatory security/gateway guardrails on ALL catalog agents
     if rel_path == "config.example.yaml":
-        text = text.replace("Nina \u2014 Parenting Agent", "Nina · Parenting Agent")
-        # Ensure tuikbrain-agent has security.allow_private_urls and gateway.strict
-        if slug == "tuikbrain-agent":
-            if "allow_private_urls:" not in text and "security:" in text:
-                text = text.replace("security:\n", "security:\n  allow_private_urls: false\n", 1)
-            elif "allow_private_urls:" not in text:
-                text += "\nsecurity:\n  allow_private_urls: false\n  redact_secrets: true\n  allow_lazy_installs: false\n"
-            if "strict:" not in text and "gateway:" in text:
-                text = text.replace("gateway:\n", "gateway:\n  strict: true\n", 1)
+        text = text.replace("Nina \u2014 Parenting Agent", "Parenting Agent")
+        text = text.replace("Nina · Parenting Agent", "Parenting Agent")
+        text = _enforce_config_guardrails(text)
 
     # 8. Quote plugin.yaml description values containing colons so strict YAML parsers succeed
     if rel_path.endswith("plugin.yaml"):
@@ -581,7 +686,7 @@ def post_process_agent_export(dest_dir: Path, agent: dict[str, Any]) -> None:
             if "ZERNIO_API_KEY" not in cur:
                 additions.extend([
                     "",
-                    "# Required: Zernio API key for approved LinkedIn outreach (https://zernio.link/marco-rodrigues)",
+                    "# Zernio API key for approved LinkedIn outreach (https://zernio.link/marco-rodrigues)",
                     "ZERNIO_API_KEY=",
                 ])
             if additions:
@@ -716,7 +821,7 @@ def audit_repository(catalog: dict[str, Any], *, require_all_agents: bool = True
                 guards = list((agent_dir / "agent-hooks").glob("guard-*.py")) if (agent_dir / "agent-hooks").is_dir() else []
                 if not guards:
                     errors.append(f"MISSING fail-closed guard hook in {agent['path']}/agent-hooks/")
-            # Verify model stack in config.example.yaml
+            # Verify model stack and mandatory security/gateway guardrails in config.example.yaml
             cfg = agent_dir / "config.example.yaml"
             if cfg.is_file():
                 cfg_text = cfg.read_text(encoding="utf-8", errors="ignore")
@@ -724,6 +829,47 @@ def audit_repository(catalog: dict[str, Any], *, require_all_agents: bool = True
                     errors.append(f"MODEL mismatch in {agent['path']}/config.example.yaml (missing deepseek/deepseek-v4.1-flash-1214)")
                 if "anthropic/claude-haiku-5.5" not in cfg_text:
                     errors.append(f"FALLBACK mismatch in {agent['path']}/config.example.yaml (missing anthropic/claude-haiku-5.5)")
+
+                sec_block = _extract_yaml_top_level_block(cfg_text, "security")
+                has_allow_private_false = bool(
+                    sec_block
+                    and any(re.match(r"^\s+allow_private_urls:\s*false\s*(?:#.*)?$", ln, re.IGNORECASE) for ln in sec_block)
+                )
+                has_allow_private_true = bool(
+                    sec_block
+                    and any(re.match(r"^\s+allow_private_urls:\s*true\s*(?:#.*)?$", ln, re.IGNORECASE) for ln in sec_block)
+                )
+                if not has_allow_private_false or has_allow_private_true:
+                    errors.append(f"MISSING security.allow_private_urls: false in {agent['path']}/config.example.yaml")
+
+                gw_block = _extract_yaml_top_level_block(cfg_text, "gateway")
+                has_gw_strict_false = bool(
+                    gw_block
+                    and any(re.match(r"^\s+strict:\s*false\s*(?:#.*)?$", ln, re.IGNORECASE) for ln in gw_block)
+                )
+                has_gw_strict_true = bool(
+                    gw_block
+                    and any(re.match(r"^\s+strict:\s*true\s*(?:#.*)?$", ln, re.IGNORECASE) for ln in gw_block)
+                )
+                if has_gw_strict_false:
+                    errors.append(f"FORBIDDEN gateway.strict: false in {agent['path']}/config.example.yaml")
+                elif not has_gw_strict_true:
+                    errors.append(f"MISSING gateway.strict: true in {agent['path']}/config.example.yaml")
+
+            # Verify scripts/*.sh do not reference missing stripped *-claim.py scripts
+            scripts_dir = agent_dir / "scripts"
+            if scripts_dir.is_dir():
+                for sh_path in sorted(scripts_dir.glob("*.sh")):
+                    sh_content = sh_path.read_text(encoding="utf-8", errors="ignore")
+                    for lineno, line in enumerate(sh_content.splitlines(), start=1):
+                        if line.lstrip().startswith("#"):
+                            continue
+                        for m in CLAIM_SCRIPT_REF_RE.finditer(line):
+                            claim_script = m.group(1)
+                            if not (scripts_dir / claim_script).is_file():
+                                errors.append(
+                                    f"MISSING referenced claim script '{claim_script}' at {agent['path']}/scripts/{sh_path.name}:{lineno}"
+                                )
 
     # Scan every file in repo (excluding .git)
     for root_str, dirnames, filenames in os.walk(REPO_ROOT):
@@ -740,7 +886,7 @@ def audit_repository(catalog: dict[str, Any], *, require_all_agents: bool = True
             rel_posix = (rel_root / fname).as_posix() if rel_root != Path(".") else fname
 
             # Forbidden file checks
-            if fname in {".env", "auth.json", "config.yaml"}:
+            if fname in {".env", "auth.json", "config.yaml", "relay_bridge.py"}:
                 errors.append(f"FORBIDDEN runtime file present: {rel_posix}")
                 continue
             if fpath.suffix.lower() in {".db", ".sqlite", ".sqlite3", ".so", ".dylib", ".dll", ".pem", ".key"}:
@@ -754,6 +900,16 @@ def audit_repository(catalog: dict[str, Any], *, require_all_agents: bool = True
             for lineno, line in enumerate(content.splitlines(), start=1):
                 if FORBIDDEN_ROOT_LITERAL in line:
                     errors.append(f"HARDCODED root path at {rel_posix}:{lineno}")
+                for relay_var in FORBIDDEN_SLACK_RELAY_VARS:
+                    if relay_var in line:
+                        errors.append(f"FORBIDDEN Slack relay variable ({relay_var}) at {rel_posix}:{lineno}")
+                if FORBIDDEN_BRAIN_RELAY_LITERAL in line:
+                    if rel_posix in PUBLIC_BOT_FACTORY_FILES:
+                        cleaned = ALLOWED_PUBLIC_BOT_FACTORY_URL_RE.sub("", line)
+                        if FORBIDDEN_BRAIN_RELAY_LITERAL in cleaned or any(p in line for p in FORBIDDEN_BRAIN_RELAY_LEGACY_PATHS):
+                            errors.append(f"FORBIDDEN hosted brain-relay reference at {rel_posix}:{lineno}")
+                    else:
+                        errors.append(f"FORBIDDEN hosted brain-relay reference at {rel_posix}:{lineno}")
                 for label, rx in SECRET_PATTERNS:
                     if rx.search(line):
                         errors.append(f"SECRET ({label}) detected at {rel_posix}:{lineno}")

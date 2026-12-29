@@ -36,34 +36,34 @@ def _load_i18n() -> Any:
 _i18n = _load_i18n()
 
 TOOL_PHASE_LABELS: dict[str, str] = {
-    "rc_role_manage": "Checking your open roles…",
-    "rc_ingest_document": "Reading and parsing document…",
-    "rc_email_pull_cvs": "Scanning inbox for candidate CVs…",
-    "rc_match_candidates": "Scoring candidates against role scorecard…",
-    "rc_linkedin_search": "Searching LinkedIn profiles…",
-    "rc_enrich_candidates": "Verifying candidate emails and contacts…",
-    "rc_shortlist_manage": "Loading your candidate shortlist…",
-    "rc_export_shortlist": "Preparing shortlist export…",
-    "rc_email_outreach": "Preparing candidate email…",
-    "rc_integrations_status": "Checking connected Email & Google apps…",
-    "rc_connect_integration": "Generating 1-click sign-in link…",
-    "web_search": "Researching role market context…",
-    "web_extract": "Reading job posting page…",
-    "vision_analyze": "Reading uploaded CV/JD image…",
-    "delegate_task": "Reviewing candidate profiles…",
-    "cronjob_manage": "Updating scheduled alerts…",
-    "cronjob": "Updating scheduled alerts…",
-    "schedule_cronjob": "Setting up recruiting digest…",
-    "remove_cronjob": "Removing reminder…",
+    "rc_role_manage": "📋 Checking your open roles…",
+    "rc_ingest_document": "📄 Reading and parsing document…",
+    "rc_email_pull_cvs": "📧 Scanning inbox for candidate CVs…",
+    "rc_match_candidates": "🎯 Scoring candidates against role scorecard…",
+    "rc_linkedin_search": "🔍 Searching LinkedIn profiles…",
+    "rc_enrich_candidates": "🔎 Verifying candidate emails and contacts…",
+    "rc_shortlist_manage": "👥 Loading your candidate shortlist…",
+    "rc_export_shortlist": "📊 Preparing shortlist export…",
+    "rc_email_outreach": "✉️ Preparing candidate email…",
+    "rc_integrations_status": "🔗 Checking connected Email & Google apps…",
+    "rc_connect_integration": "🔗 Generating 1-click sign-in link…",
+    "web_search": "🌐 Researching role market context…",
+    "web_extract": "📄 Reading job posting page…",
+    "vision_analyze": "🖼️ Reading uploaded CV/JD image…",
+    "delegate_task": "🤝 Reviewing candidate profiles…",
+    "cronjob_manage": "⏰ Updating scheduled alerts…",
+    "cronjob": "⏰ Updating scheduled alerts…",
+    "schedule_cronjob": "⏰ Setting up recruiting digest…",
+    "remove_cronjob": "⚙️ Removing reminder…",
 }
 
 _ACTIVE_TASKS: dict[str, asyncio.Task[Any]] = {}
 _ACTIVE_FALLBACK_MSG: dict[str, tuple[Any, Any, str, str, str]] = {}
 _DELEGATION_PENDING: set[str] = set()
 _DELEGATION_STEPS: tuple[str, ...] = (
-    "Reviewing candidate profiles…",
-    "Comparing strengths and gaps…",
-    "Preparing your ranked shortlist…",
+    "🤝 Reviewing candidate profiles…",
+    "📊 Comparing strengths and gaps…",
+    "📝 Preparing your ranked shortlist…",
 )
 _CURRENT_PHASE: dict[str, str] = {}
 _PHASE_HISTORY: dict[str, list[dict[str, str]]] = {}
@@ -182,7 +182,8 @@ async def _post_or_update_fallback_msg(
     client: Any = None,
 ) -> None:
     cli = _resolve_client(adapter, client, chat_id, team_id)
-    rendered = f"⏳ {text}"
+    clean_text = (text or "").lstrip()
+    rendered = clean_text if (clean_text and ord(clean_text[0]) >= 0x2300) else f"⏳ {text}"
     existing = _ACTIVE_FALLBACK_MSG.get(key)
     if cli is None:
         tg_bot = _resolve_telegram_bot(adapter)

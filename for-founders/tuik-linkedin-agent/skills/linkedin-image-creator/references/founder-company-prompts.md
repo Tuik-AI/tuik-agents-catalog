@@ -93,4 +93,4 @@ When the user drops reference photo(s) in chat, append these exact instructions 
 ## Fast Troubleshooting Checklist
 - Looks too "AI plastic" -> add *"35mm editorial photography, natural skin pores, slight window light falloff, subtle film grain, candid moment"*.
 - Too dark/dramatic for LinkedIn -> shift to *"bright morning architectural daylight, warm neutral interior, clean minimal background"*.
-- User wants numbers/frameworks on the graphic itself -> switch immediately to **`baoyu-infographic`** instead of photorealistic prompting!
+- User wants numbers/frameworks on the graphic itself -> switch immediately to **`linkedin-infographic`** instead of photorealistic prompting!

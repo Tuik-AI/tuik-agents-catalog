@@ -193,21 +193,21 @@ async def call_tb(args: list[str], timeout_s: int = 45, *, stdin_text: str | Non
 
 def format_summary(data: dict[str, Any]) -> str:
     if data.get("error"):
-        return f"⚠️ Could not load daily summary: {_text_utils.friendly_cli_error(str(data['error']))}"
+        return _i18n.t("summary_error", err=_text_utils.friendly_cli_error(str(data["error"])))
     for key in ("text", "summary_markdown"):
         val = data.get(key)
         if isinstance(val, str) and val.strip():
             return val.strip()
-    lines = ["🧠 **Today's Brain Summary**\n"]
+    lines = [_i18n.t("summary_header")]
     counts = data.get("counts") or {}
     if isinstance(counts, dict) and counts:
         total = sum(v for v in counts.values() if isinstance(v, int))
-        lines.append(f"📚 **Saved notes:** {total}")
+        lines.append(_i18n.t("summary_saved_notes", total=total))
     loops = data.get("open_loops") or []
     if not loops:
-        lines.append("\n✅ No open follow-ups right now.")
+        lines.append(_i18n.t("summary_no_loops"))
         return "\n".join(lines)
-    lines.append(f"\n✅ **Open follow-ups ({len(loops)}):**")
+    lines.append(_i18n.t("summary_open_loops", count=len(loops)))
     for item in loops[:8]:
         title = str(item.get("title") or "").strip()
         due = f" (due {item['due_date']})" if item.get("due_date") else ""
@@ -233,7 +233,7 @@ async def cmd_search(args: str = "") -> str:
     safe_q = _text_utils.sanitize_md_inline(query)
     if not results:
         return _i18n.t("search_no_match", query=safe_q)
-    lines = [f"🔍 **Search results for '{safe_q}':**\n"]
+    lines = [_i18n.t("search_results_header", query=safe_q)]
     for item in results[:8]:
         title = _text_utils.sanitize_md_inline(str(item.get("title") or item.get("slug") or "Note"))
         cat = _text_utils.sanitize_md_inline(str(item.get("page_type") or item.get("category") or "note"))
@@ -304,7 +304,13 @@ def render_loops_view(loops: list[dict[str, Any]], *, chat_id: str = "") -> str:
     return "\n".join(lines)
 
 
-def build_loops_button_rows(text: str, *, chat_id: str = "") -> list[list[dict[str, str]]]:
+def build_loops_button_rows(
+    text: str,
+    *,
+    chat_id: str = "",
+    page: int = 0,
+) -> list[list[dict[str, str]]]:
+    """Build follow-up completion buttons strictly capped at <= 4 buttons per view."""
     if not (text or "").strip().startswith(_i18n.all_prefixes("loops_header_prefix")):
         return []
     items: list[tuple[str, str]] = []
@@ -317,11 +323,29 @@ def build_loops_button_rows(text: str, *, chat_id: str = "") -> list[list[dict[s
     if not items:
         for match in _LOOP_LINE_RE.finditer(text):
             items.append((match.group(1), match.group(2).strip()))
-    rows: list[list[dict[str, str]]] = []
+    if not items:
+        return []
     done_prefix = _i18n.t("btn_done_prefix")
-    for lid, title in items[:6]:
-        btn_label = _truncate_button_text(f"{done_prefix}{title}", 44)
-        rows.append([{"text": btn_label, "callback_data": f"tb:lp:done:{lid}"}])
+    if len(items) <= 4:
+        return [
+            [{"text": _truncate_button_text(f"{done_prefix}{title}", 44), "callback_data": f"tb:lp:done:{lid}"}]
+            for lid, title in items
+        ]
+    page_size = 2
+    total_pages = (len(items) + page_size - 1) // page_size
+    cur = max(0, min(int(page), total_pages - 1))
+    chunk = items[cur * page_size : (cur + 1) * page_size]
+    rows: list[list[dict[str, str]]] = [
+        [{"text": _truncate_button_text(f"{done_prefix}{title}", 44), "callback_data": f"tb:lp:done:{lid}"}]
+        for lid, title in chunk
+    ]
+    nav_row: list[dict[str, str]] = []
+    if cur > 0:
+        nav_row.append({"text": f"{_i18n.t('btn_prev')} ({cur}/{total_pages})", "callback_data": f"tb:lp_p:{cur - 1}"})
+    if cur + 1 < total_pages:
+        nav_row.append({"text": f"{_i18n.t('btn_next')} ({cur + 2}/{total_pages})", "callback_data": f"tb:lp_p:{cur + 1}"})
+    if nav_row:
+        rows.append(nav_row)
     return rows
 
 
@@ -340,10 +364,10 @@ async def cmd_loops(args: str = "", *, chat_id: str = "") -> str:
     sub = tokens[0].lower() if tokens else "list"
     if sub == "dismiss":
         if len(tokens) < 2:
-            return "⚠️ Usage: `/loops dismiss <id>` (see IDs with `/loops`)."
+            return _i18n.t("loops_dismiss_hint")
         raw_id = tokens[1].lstrip("#")
         if not raw_id.isdigit():
-            return "⚠️ Please pass a numeric follow-up ID (e.g. `/loops dismiss 12`)."
+            return _i18n.t("loops_dismiss_bad_id")
         lid = int(raw_id)
         loop_title = _lookup_cached_loop_title(chat_id, lid)
         summary = f"Remove follow-up #{lid}" + (f" ({loop_title})" if loop_title else "")
@@ -356,25 +380,21 @@ async def cmd_loops(args: str = "", *, chat_id: str = "") -> str:
             chat_id=chat_id,
             attached=True,
         )
-        approval_rows = _remove_approval().build_approval_button_rows([entry])
+        approval_rows = _remove_approval().build_approval_button_rows([entry], profile_dir=PROFILE_DIR)
         _state.store_dynamic_button_rows("loop_dismiss", chat_id, approval_rows)
         title_part = f" (**{_text_utils.sanitize_md_inline(loop_title)}**)" if loop_title else ""
-        return (
-            "⚠️ **Confirm Follow-Up Removal**\n\n"
-            f"Remove follow-up **#{lid}**{title_part}?\n"
-            "Tap **Approve** below to confirm, or **Cancel** to keep it."
-        )
+        return _i18n.t("loops_confirm_body", lid=lid, title_part=title_part)
 
     if sub in {"done", "reopen"} and len(tokens) >= 2:
         loop_id = tokens[1].lstrip("#")
         data = await call_tb(["loops", "--action", sub, "--id", loop_id])
         if data.get("error"):
-            return f"⚠️ Could not update follow-up: {_text_utils.friendly_cli_error(str(data['error']))}"
-        return f"✅ Updated follow-up `{loop_id}` ({sub})."
+            return _i18n.t("loops_update_err", err=_text_utils.friendly_cli_error(str(data["error"])))
+        return _i18n.t("loops_updated", loop_id=loop_id)
 
     data = await call_tb(["loops", "--action", "list", "--status", "open"])
     if data.get("error"):
-        return f"⚠️ Could not load follow-ups: {_text_utils.friendly_cli_error(str(data['error']))}"
+        return _i18n.t("loops_load_err", err=_text_utils.friendly_cli_error(str(data["error"])))
     loops = data.get("loops") or []
     return render_loops_view(loops, chat_id=chat_id)
 
@@ -388,7 +408,11 @@ async def cmd_undo(_args: str = "") -> str:
         return f"↩️ {str(msg).strip()}"
     action = str(data.get("action_undone") or "change").replace("_", " ")
     target = str(data.get("title") or data.get("slug") or "").strip()
-    return f"↩️ Undid {action} for **{target}**." if target else f"↩️ Reverted your last {action}."
+    return (
+        _i18n.t("undo_done_target", action=action, target=target)
+        if target
+        else _i18n.t("undo_done_generic", action=action)
+    )
 
 
 _SYNC_ERR_STATUSES = frozenset({"error", "partial_error", "auth_error", "credits_exhausted", "failed", "expired"})
@@ -414,9 +438,9 @@ _SYNC_AUTH_HINTS = (
 
 _CREDIT_ERR_KEYWORDS = ("credit", "payment", "afford", "limit", "balance")
 _CREDIT_PROVIDERS: tuple[tuple[str, str, str, str], ...] = (
-    ("openrouter", "OpenRouter", "credits_openrouter", "Credits low on OpenRouter. Top up to resume AI indexing."),
-    ("treg", "treg.to", "credits_treg", "Credits low on treg.to. Top up to resume web research."),
-    ("composio", "Composio", "credits_composio", "Credits low on Composio. Top up to resume app syncing."),
+    ("openrouter", "OpenRouter", "credits_openrouter", "sync_credits_openrouter"),
+    ("treg", "treg.to", "credits_treg", "sync_credits_treg"),
+    ("composio", "Composio", "credits_composio", "sync_credits_composio"),
 )
 
 
@@ -429,11 +453,11 @@ def _is_credits_sync_error(low_st: str, low_err: str, err_text: str, node: dict[
 
 
 def _credit_sync_issue(low_err: str, canon: str) -> dict[str, str]:
-    for slug, label, action_kind, message in _CREDIT_PROVIDERS:
+    for slug, label, action_kind, msg_key in _CREDIT_PROVIDERS:
         if slug in low_err or (slug == "composio" and canon == "composio"):
-            return {"slug": slug, "label": label, "action_kind": action_kind, "message": message}
-    slug, label, action_kind, message = _CREDIT_PROVIDERS[0]
-    return {"slug": slug, "label": label, "action_kind": action_kind, "message": message}
+            return {"slug": slug, "label": label, "action_kind": action_kind, "message": _i18n.t(msg_key)}
+    slug, label, action_kind, msg_key = _CREDIT_PROVIDERS[0]
+    return {"slug": slug, "label": label, "action_kind": action_kind, "message": _i18n.t(msg_key)}
 
 
 def _classify_sync_issue(slug: str, status: str, err_text: str, node: dict[str, Any]) -> dict[str, str]:
@@ -452,15 +476,19 @@ def _classify_sync_issue(slug: str, status: str, err_text: str, node: dict[str, 
     )
     if is_auth:
         msg = (
-            f"**{app_label}** needs you to sign in again."
+            _i18n.t("sync_issue_auth_app", label=app_label)
             if reconnect_slug
-            else "One or more connected apps need you to sign in again."
+            else _i18n.t("sync_issue_auth_generic")
         )
         return {"slug": reconnect_slug, "label": app_label, "action_kind": "reconnect", "message": msg}
 
-    clean_err = _text_utils.friendly_cli_error(err_text) if err_text else "temporary sync error"
+    clean_err = _text_utils.friendly_cli_error(err_text) if err_text else _i18n.t("generic_error")
     clean_line = " ".join(clean_err.splitlines()).strip()[:160]
-    msg = f"**{app_label}** couldn't sync ({clean_line})." if reconnect_slug else f"Sync issue: {clean_line}"
+    msg = (
+        _i18n.t("sync_issue_err_app", label=app_label, err=clean_line)
+        if reconnect_slug
+        else _i18n.t("sync_issue_err_generic", err=clean_line)
+    )
     return {"slug": reconnect_slug, "label": app_label, "action_kind": "reconnect", "message": msg}
 
 
@@ -544,7 +572,28 @@ def collect_sync_issues(data: dict[str, Any] | None) -> list[dict[str, str]]:
     return issues
 
 
+def _pack_rows_max4(buttons: list[dict[str, str]]) -> list[list[dict[str, str]]]:
+    capped = buttons[:4]
+    rows: list[list[dict[str, str]]] = []
+    buf: list[dict[str, str]] = []
+    for btn in capped:
+        if btn.get("url"):
+            if buf:
+                rows.append(buf)
+                buf = []
+            rows.append([btn])
+        else:
+            buf.append(btn)
+            if len(buf) == 2:
+                rows.append(buf)
+                buf = []
+    if buf:
+        rows.append(buf)
+    return rows
+
+
 def build_sync_issue_button_rows(issues: list[dict[str, str]]) -> list[list[dict[str, str]]]:
+    """Build sync issue action buttons strictly capped at <= 4 total buttons."""
     reconnect_btns: list[dict[str, str]] = []
     seen_cb: set[str] = set()
     url_btns: list[dict[str, str]] = []
@@ -556,69 +605,62 @@ def build_sync_issue_button_rows(issues: list[dict[str, str]]) -> list[list[dict
         label = issue.get("label") or ""
         if kind == "credits_openrouter" and OPENROUTER_TOPUP_URL not in seen_url:
             seen_url.add(OPENROUTER_TOPUP_URL)
-            url_btns.append({"text": "💳 Top Up OpenRouter", "url": OPENROUTER_TOPUP_URL})
+            url_btns.append({"text": _i18n.t("btn_topup_openrouter"), "url": OPENROUTER_TOPUP_URL})
         elif kind == "credits_composio" and COMPOSIO_TOPUP_URL not in seen_url:
             seen_url.add(COMPOSIO_TOPUP_URL)
-            url_btns.append({"text": "💳 Top Up Composio", "url": COMPOSIO_TOPUP_URL})
+            url_btns.append({"text": _i18n.t("btn_topup_composio"), "url": COMPOSIO_TOPUP_URL})
         elif kind == "credits_treg" and TREG_TOPUP_URL not in seen_url:
             seen_url.add(TREG_TOPUP_URL)
-            url_btns.append({"text": "💳 Top Up treg.to", "url": TREG_TOPUP_URL})
+            url_btns.append({"text": _i18n.t("btn_topup_treg"), "url": TREG_TOPUP_URL})
         elif kind == "reconnect":
             cb = f"tb:cn:{slug}" if slug in CONNECT_APP_CATALOG else "tb:connect"
-            btn_txt = _truncate_button_text(f"🔗 Reconnect {label}", 28) if slug in CONNECT_APP_CATALOG else "🔗 Reconnect"
+            btn_txt = (
+                _truncate_button_text(_i18n.t("btn_reconnect_app", label=label), 28)
+                if slug in CONNECT_APP_CATALOG
+                else _i18n.t("btn_reconnect")
+            )
             if cb not in seen_cb:
                 seen_cb.add(cb)
                 reconnect_btns.append({"text": btn_txt, "callback_data": cb})
 
-    rows: list[list[dict[str, str]]] = []
-    buf: list[dict[str, str]] = []
-    for btn in reconnect_btns[:4]:
-        buf.append(btn)
-        if len(buf) == 2:
-            rows.append(buf)
-            buf = []
-    if buf:
-        rows.append(buf)
-    for ubtn in url_btns[:2]:
-        rows.append([ubtn])
-    if not rows:
-        rows.append([{"text": "🔗 Reconnect", "callback_data": "tb:connect"}])
-    return rows
+    selected_urls = url_btns[:2]
+    selected_reconnects = reconnect_btns[: max(0, 4 - len(selected_urls))]
+    combined = selected_reconnects + selected_urls
+    if not combined:
+        return [[{"text": _i18n.t("btn_reconnect"), "callback_data": "tb:connect"}]]
+    return _pack_rows_max4(combined)
 
 
 def _fallback_sync_buttons_from_text(text: str) -> list[list[dict[str, str]]]:
     low = (text or "").lower()
-    rows: list[list[dict[str, str]]] = []
     reconnects: list[dict[str, str]] = []
     for p in _providers.PROVIDERS:
         if p.slug == "google":
             continue
         if f"**{p.label.lower()}**" in low:
-            reconnects.append({"text": _truncate_button_text(f"🔗 Reconnect {p.label}", 28), "callback_data": f"tb:cn:{p.slug}"})
-    buf: list[dict[str, str]] = []
-    for btn in reconnects[:4]:
-        buf.append(btn)
-        if len(buf) == 2:
-            rows.append(buf)
-            buf = []
-    if buf:
-        rows.append(buf)
+            reconnects.append({
+                "text": _truncate_button_text(_i18n.t("btn_reconnect_app", label=p.label), 28),
+                "callback_data": f"tb:cn:{p.slug}",
+            })
+    url_btns: list[dict[str, str]] = []
     if "openrouter" in low:
-        rows.append([{"text": "💳 Top Up OpenRouter", "url": OPENROUTER_TOPUP_URL}])
+        url_btns.append({"text": _i18n.t("btn_topup_openrouter"), "url": OPENROUTER_TOPUP_URL})
     if "composio" in low:
-        rows.append([{"text": "💳 Top Up Composio", "url": COMPOSIO_TOPUP_URL}])
+        url_btns.append({"text": _i18n.t("btn_topup_composio"), "url": COMPOSIO_TOPUP_URL})
     if "treg.to" in low:
-        rows.append([{"text": "💳 Top Up treg.to", "url": TREG_TOPUP_URL}])
-    if not rows:
-        rows.append([{"text": "🔗 Reconnect", "callback_data": "tb:connect"}])
-    return rows
+        url_btns.append({"text": _i18n.t("btn_topup_treg"), "url": TREG_TOPUP_URL})
+    selected_urls = url_btns[:2]
+    combined = reconnects[: max(0, 4 - len(selected_urls))] + selected_urls
+    if not combined:
+        return [[{"text": _i18n.t("btn_reconnect"), "callback_data": "tb:connect"}]]
+    return _pack_rows_max4(combined)
 
 
 async def cmd_sync(_args: str = "", *, chat_id: str = "") -> str:
     data = await call_tb(["ingest"], timeout_s=120)
     if data.get("error"):
         friendly = _text_utils.friendly_cli_error(str(data["error"]))
-        return friendly if friendly.startswith("💳 ") else f"⚠️ Sync failed: {friendly}"
+        return friendly if friendly.startswith("💳 ") else _i18n.t("sync_failed", err=friendly)
 
     vault_sync = data.get("vault_sync") if isinstance(data.get("vault_sync"), dict) else {}
     indexed = vault_sync.get("indexed_pages")
@@ -643,7 +685,7 @@ async def cmd_sync(_args: str = "", *, chat_id: str = "") -> str:
         return _i18n.t("sync_complete_indexed", count=indexed)
     if isinstance(added, int):
         return _i18n.t("sync_complete_added", count=added)
-    summary = str(data.get("summary") or data.get("status") or "Sync completed.").strip()
+    summary = str(data.get("summary") or data.get("status") or _i18n.t("sync_default_done")).strip()
     return f"🔄 {summary}"
 
 
@@ -663,15 +705,12 @@ def _format_categories(cats: Any) -> list[str]:
 
 async def cmd_customize(args: str = "") -> str:
     if args.strip():
-        return (
-            "Tell me in plain language how you'd like to customize your Brain "
-            "(e.g. `Add a category called Deals`, `Link deals to companies`, or `Keep voice memos brief`)."
-        )
+        return _i18n.t("customize_hint")
     data = await call_tb(["customize", "--action", "show"])
     if data.get("error"):
-        return f"⚠️ Could not load Brain categories: {_text_utils.friendly_cli_error(str(data['error']))}"
-    lines = ["🧩 **Your Tuik Brain Categories:**\n", *_format_categories(data.get("categories"))]
-    lines.append("\nAdd a category anytime by saying: `Add a category called Deals with fields stage, value, owner`.")
+        return _i18n.t("customize_err", err=_text_utils.friendly_cli_error(str(data["error"])))
+    lines = [_i18n.t("customize_header"), *_format_categories(data.get("categories"))]
+    lines.append(_i18n.t("customize_add_example"))
     return "\n".join(lines)
 
 
@@ -813,8 +852,8 @@ def _account_status_warning(acct: dict[str, Any], *, short: bool = False) -> str
         return ""
     status = str(acct.get("status") or "").upper()
     if status == "INITIATED":
-        return " ⏳ *pending*" if short else " ⏳ *pending sign-in*"
-    return " ⚠️ *expired*" if short else " ⚠️ *sign-in expired*"
+        return _i18n.t("connect_status_pending_short") if short else _i18n.t("connect_status_pending")
+    return _i18n.t("connect_status_expired_short") if short else _i18n.t("connect_status_expired")
 
 
 def _connected_standalone_apps(data: dict[str, Any], account_providers: set[str]) -> list[str]:
@@ -842,38 +881,36 @@ def render_connect_menu(conn_or_status: dict[str, Any] | None = None) -> str:
             grouped.setdefault(acct["provider"], []).append(acct)
         standalone = _connected_standalone_apps(data, set(grouped.keys()))
 
-        lines.append("🔌 **Connected Apps & Accounts**\n")
+        lines.append(_i18n.t("connect_header_connected"))
         if grouped or standalone:
             for prov in _DISPLAY_PROVIDER_ORDER:
                 accts = grouped.get(prov)
                 if accts:
                     emoji = _APP_EMOJIS.get(prov, "🔗")
                     app_label = PROVIDER_LABELS.get(prov, prov.title())
-                    count_note = f" ({len(accts)} connected)" if len(accts) > 1 else ""
+                    count_note = _i18n.t("connect_count_note", count=len(accts)) if len(accts) > 1 else ""
                     lines.append(f"{emoji} **{app_label}**{count_note}")
                     for acct in accts:
                         ident = _format_account_identity(acct)
                         alias = acct.get("alias") or ""
-                        lbl_txt = f" · label: **{alias}**" if alias else " · *no label yet*"
+                        lbl_txt = _i18n.t("connect_label_prefix", alias=alias) if alias else _i18n.t("connect_no_label")
                         warn = _account_status_warning(acct, short=False)
                         lines.append(f"• {ident}{lbl_txt}{warn}")
                     lines.append("")
                 elif prov in standalone:
                     emoji = _APP_EMOJIS.get(prov, "🔗")
                     app_label = PROVIDER_LABELS.get(prov, prov.title())
-                    lines.append(f"{emoji} **{app_label}**: Connected\n")
+                    lines.append(f"{emoji} **{app_label}**: {_i18n.t('connect_connected_word')}\n")
         else:
-            lines.append("*No external apps connected yet.*\n")
-        lines.append("➕ **Connect an App or Add Another Account**\n")
+            lines.append(_i18n.t("connect_none_yet"))
+        lines.append(_i18n.t("connect_add_more"))
     else:
-        lines.append("🔌 **Connect an App**\n")
+        lines.append(_i18n.t("connect_header_short"))
 
     for num, slug, label, desc in CONNECT_MENU_APPS:
         badge = "✅ " if statuses.get(slug) else ""
         lines.append(f"{num}. {badge}**{label}**: {desc}")
-    lines.append(
-        "\nTap an app below to connect in 1 tap (or type `/connect <name> <label>`, e.g. `/connect gmail Work`, or `/labels`)."
-    )
+    lines.append(_i18n.t("connect_footer_hint"))
     return "\n".join(lines)
 
 
@@ -882,21 +919,22 @@ def render_label_picker(conn_data: dict[str, Any] | None, *, chat_id: str = "") 
     if chat_id:
         _state.store_label_accounts(chat_id, accounts)
     if not accounts:
-        return (
-            "✏️ **Edit Account Labels**\n\n"
-            "No connected accounts with editable labels yet. Use `/connect` first to link Gmail, Google Calendar, or another app."
-        )
+        return _i18n.t("labels_empty")
     lines = [
-        "✏️ **Edit Account Labels**\n",
-        "Tap an account below to add or change its label:\n",
+        f"{_i18n.t('labels_header')}\n",
+        _i18n.t("labels_pick_prompt"),
     ]
     for idx, acct in enumerate(accounts, start=1):
         ident = _format_account_identity(acct)
         alias = acct.get("alias") or ""
-        lbl_txt = f"label: **{alias}**" if alias else "*no label yet*"
+        lbl_txt = (
+            _i18n.t("connect_label_prefix", alias=alias).lstrip(" ·")
+            if alias
+            else _i18n.t("connect_no_label").lstrip(" ·")
+        )
         warn = _account_status_warning(acct, short=True)
         lines.append(f"{idx}. {acct['emoji']} **{acct['app_label']}**: {ident} · {lbl_txt}{warn}")
-    lines.append("\n*(Or type `/labels <number> <new label>`, e.g. `/labels 4 Personal`.)*")
+    lines.append(_i18n.t("labels_footer_hint"))
     return "\n".join(lines)
 
 
@@ -905,13 +943,8 @@ def render_label_prompt(acct: dict[str, Any]) -> str:
     emoji = str(acct.get("emoji") or "🔗")
     ident = _format_account_identity(acct)
     alias = str(acct.get("alias") or "").strip()
-    cur_txt = f"**{alias}**" if alias else "*none*"
-    return (
-        f"✏️ **Rename {emoji} {app_label} Account**\n\n"
-        f"**Account:** {ident}\n"
-        f"**Current label:** {cur_txt}\n\n"
-        "Send the new label in your next message (for example `Personal`, `Work`, or `Marco Tuik`), or tap Cancel."
-    )
+    cur_txt = f"**{alias}**" if alias else _i18n.t("label_rename_none")
+    return _i18n.t("label_rename_body", emoji=emoji, app_label=app_label, ident=ident, cur_txt=cur_txt)
 
 
 def _truncate_button_text(text: str, max_len: int = 58) -> str:
@@ -920,46 +953,99 @@ def _truncate_button_text(text: str, max_len: int = 58) -> str:
     return text[: max_len - 1].rstrip() + "…"
 
 
-def build_connect_button_rows(text: str, *, chat_id: str = "") -> list[list[dict[str, str]]]:
-    s = (text or "").strip()
-    if s.startswith(("🔌 **Connected Apps", "🔌 **Connect an App**")):
-        rows: list[list[dict[str, str]]] = [
-            [{"text": btn_label, "callback_data": f"tb:cn:{slug}"} for btn_label, slug in pair]
-            for pair in CONNECT_BUTTON_GRID
+def build_connect_page_rows(page: int = 0) -> list[list[dict[str, str]]]:
+    """Build one page of /connect app buttons strictly capped at 4 buttons per view."""
+    total_pages = len(CONNECT_BUTTON_GRID)
+    cur = max(0, min(int(page), total_pages - 1))
+    pair = CONNECT_BUTTON_GRID[cur]
+    rows: list[list[dict[str, str]]] = [
+        [{"text": btn_label, "callback_data": f"tb:cn:{slug}"} for btn_label, slug in pair]
+    ]
+    if cur == 0:
+        footer = [
+            {"text": _i18n.t("btn_edit_labels"), "callback_data": "tb:labels"},
+            {"text": f"{_i18n.t('btn_more')} (2/{total_pages})", "callback_data": "tb:cn_p:1"},
         ]
-        rows.append(
-            [
-                {"text": _i18n.t("btn_edit_labels"), "callback_data": "tb:labels"},
-                {"text": _i18n.t("btn_sync_now"), "callback_data": "tb:sync"},
-            ]
-        )
-        return rows
-    if s.startswith("✏️ **Edit Account Labels**"):
-        accounts: list[dict[str, Any]] = []
-        if chat_id:
-            # Read cached ordered list stored by render_label_picker
-            idx = 0
-            while True:
-                item = _state.resolve_label_account(chat_id, str(idx))
-                if item is None:
-                    break
-                accounts.append(item)
-                idx += 1
-        rows = []
-        for idx, acct in enumerate(accounts):
-            aid = str(acct.get("id") or "")
-            cb_data = f"tb:lbl:{aid}" if aid and len(f"tb:lbl:{aid}") <= 64 else f"tb:lbl:{idx}"
-            short_ident = _format_account_plain_desc(acct, compact=True)
-            if len(short_ident) > 36:
-                short_ident = short_ident[:35] + "…"
-            lbl = str(acct.get("alias") or "no label").strip()
-            btn_text = _truncate_button_text(f"{acct['emoji']} {short_ident} · {lbl}")
-            rows.append([{"text": btn_text, "callback_data": cb_data}])
+    elif cur + 1 < total_pages:
+        footer = [
+            {"text": _i18n.t("btn_back"), "callback_data": f"tb:cn_p:{cur - 1}"},
+            {"text": f"{_i18n.t('btn_more')} ({cur + 2}/{total_pages})", "callback_data": f"tb:cn_p:{cur + 1}"},
+        ]
+    else:
+        footer = [
+            {"text": _i18n.t("btn_back"), "callback_data": f"tb:cn_p:{cur - 1}"},
+            {"text": _i18n.t("btn_sync_now"), "callback_data": "tb:sync"},
+        ]
+    rows.append(footer)
+    return rows
+
+
+def build_labels_page_rows(chat_id: str = "", page: int = 0) -> list[list[dict[str, str]]]:
+    """Build one page of /labels account buttons strictly capped at <= 4 buttons per view."""
+    accounts: list[dict[str, Any]] = []
+    if chat_id:
+        idx = 0
+        while True:
+            item = _state.resolve_label_account(chat_id, str(idx))
+            if item is None:
+                break
+            accounts.append(item)
+            idx += 1
+
+    def _acct_btn(idx: int, acct: dict[str, Any]) -> dict[str, str]:
+        aid = str(acct.get("id") or "")
+        cb_data = f"tb:lbl:{aid}" if aid and len(f"tb:lbl:{aid}") <= 64 else f"tb:lbl:{idx}"
+        short_ident = _format_account_plain_desc(acct, compact=True)
+        if len(short_ident) > 34:
+            short_ident = short_ident[:33] + "…"
+        lbl = str(acct.get("alias") or "").strip()
+        btn_text = _truncate_button_text(f"{acct['emoji']} {short_ident}" + (f" · {lbl}" if lbl else ""))
+        return {"text": btn_text, "callback_data": cb_data}
+
+    if len(accounts) <= 3:
+        rows: list[list[dict[str, str]]] = [[_acct_btn(i, a)] for i, a in enumerate(accounts)]
         rows.append([{"text": _i18n.t("btn_back_apps"), "callback_data": "tb:connect"}])
         return rows
-    if s.startswith("✏️ **Rename "):
+
+    page_size = 2
+    total_pages = (len(accounts) + page_size - 1) // page_size
+    cur = max(0, min(int(page), total_pages - 1))
+    start = cur * page_size
+    chunk = accounts[start : start + page_size]
+    rows = [[_acct_btn(start + offset, acct)] for offset, acct in enumerate(chunk)]
+    if cur == 0:
+        nav = [
+            {"text": _i18n.t("btn_back_to_apps"), "callback_data": "tb:connect"},
+            {"text": f"{_i18n.t('btn_more')} (2/{total_pages})", "callback_data": "tb:lbl_p:1"},
+        ]
+    elif cur + 1 < total_pages:
+        nav = [
+            {"text": f"{_i18n.t('btn_prev')} ({cur}/{total_pages})", "callback_data": f"tb:lbl_p:{cur - 1}"},
+            {"text": f"{_i18n.t('btn_next')} ({cur + 2}/{total_pages})", "callback_data": f"tb:lbl_p:{cur + 1}"},
+        ]
+    else:
+        nav = [
+            {"text": f"{_i18n.t('btn_prev')} ({cur}/{total_pages})", "callback_data": f"tb:lbl_p:{cur - 1}"},
+            {"text": _i18n.t("btn_back_to_apps"), "callback_data": "tb:connect"},
+        ]
+    rows.append(nav)
+    return rows
+
+
+def build_connect_button_rows(text: str, *, chat_id: str = "", page: int = 0) -> list[list[dict[str, str]]]:
+    s = (text or "").strip()
+    if s.startswith((
+        "🔌 **Connected Apps",
+        "🔌 **Connect an App**",
+        *_i18n.all_prefixes("connect_header_connected"),
+        *_i18n.all_prefixes("connect_header_short"),
+    )):
+        return build_connect_page_rows(page=page)
+    if s.startswith(("✏️ **Edit Account Labels**", *_i18n.all_prefixes("labels_header"))):
+        return build_labels_page_rows(chat_id=chat_id, page=page)
+    if s.startswith(("✏️ **Rename ", *_i18n.all_prefixes("label_rename_prefix"))):
         return [[{"text": _i18n.t("btn_cancel"), "callback_data": "tb:lbl_cancel"}]]
-    if s.startswith("✅ **Account Label Updated**"):
+    if s.startswith(("✅ **Account Label Updated**", *_i18n.all_prefixes("label_updated_header"))):
         return [[
             {"text": _i18n.t("btn_edit_another_label"), "callback_data": "tb:labels"},
             {"text": _i18n.t("btn_back_to_apps"), "callback_data": "tb:connect"},
@@ -975,16 +1061,38 @@ def render_custom_timezone_prompt(*, lang: str | None = None) -> str:
     return _i18n.t("tz_custom_prompt", lang=lang)
 
 
-def build_timezone_button_rows(*, lang: str | None = None) -> list[list[dict[str, str]]]:
+def build_timezone_button_rows(*, page: int = 0, lang: str | None = None) -> list[list[dict[str, str]]]:
+    """Build paginated timezone quick-pick buttons strictly capped at <= 4 buttons per view."""
+    picks = list(TIMEZONE_QUICK_PICKS)
+    page_size = 2
+    total_pages = (len(picks) + page_size - 1) // page_size
+    cur = max(0, min(int(page), total_pages - 1))
+    chunk = picks[cur * page_size : (cur + 1) * page_size]
+    row1 = [{"text": label, "callback_data": f"tb:tz:{tz_name}"} for label, tz_name in chunk]
     rows: list[list[dict[str, str]]] = []
-    buf: list[dict[str, str]] = []
-    for label, tz_name in TIMEZONE_QUICK_PICKS:
-        buf.append({"text": label, "callback_data": f"tb:tz:{tz_name}"})
-        if len(buf) == 2:
-            rows.append(buf)
-            buf = []
-    buf.append({"text": _i18n.t("btn_custom_tz", lang=lang), "callback_data": "tb:tz:custom"})
-    rows.append(buf)
+    if cur == 0:
+        rows.append(row1)
+        rows.append([
+            {"text": _i18n.t("btn_custom_tz", lang=lang), "callback_data": "tb:tz:custom"},
+            {"text": f"{_i18n.t('btn_more', lang=lang)} (2/{total_pages})", "callback_data": "tb:tz_p:1"},
+        ])
+    elif cur + 1 < total_pages:
+        rows.append(row1)
+        rows.append([
+            {"text": _i18n.t("btn_back", lang=lang), "callback_data": f"tb:tz_p:{cur - 1}"},
+            {"text": f"{_i18n.t('btn_more', lang=lang)} ({cur + 2}/{total_pages})", "callback_data": f"tb:tz_p:{cur + 1}"},
+        ])
+    else:
+        if len(row1) < 2:
+            row1.append({"text": _i18n.t("btn_custom_tz", lang=lang), "callback_data": "tb:tz:custom"})
+            rows.append(row1)
+            rows.append([{"text": _i18n.t("btn_back", lang=lang), "callback_data": f"tb:tz_p:{cur - 1}"}])
+        else:
+            rows.append(row1)
+            rows.append([
+                {"text": _i18n.t("btn_back", lang=lang), "callback_data": f"tb:tz_p:{cur - 1}"},
+                {"text": _i18n.t("btn_custom_tz", lang=lang), "callback_data": "tb:tz:custom"},
+            ])
     return rows
 
 
@@ -998,7 +1106,7 @@ def build_starter_button_rows(*, lang: str | None = None) -> list[list[dict[str,
 
 def build_static_button_rows(text: str, *, chat_id: str = "") -> list[list[dict[str, str]]]:
     s = (text or "").strip()
-    if s.startswith(("🧠 **Hey, welcome to your Second Brain!", "🧠 **Welcome to Tuik Brain —", *_i18n.all_prefixes("welcome_starter"))):
+    if s.startswith(("🧠 **Hey, welcome to your Second Brain!", *_i18n.all_prefixes("welcome_starter"))):
         return build_starter_button_rows()
     if s.startswith(_i18n.all_prefixes("tz_picker")):
         return build_timezone_button_rows()
@@ -1010,7 +1118,7 @@ def build_static_button_rows(text: str, *, chat_id: str = "") -> list[list[dict[
         return _state.peek_dynamic_button_rows("sync_issues", chat_id, consume=True) or _fallback_sync_buttons_from_text(s)
     if s.startswith(_i18n.all_prefixes("loops_header_prefix")):
         return build_loops_button_rows(s, chat_id=chat_id)
-    if s.startswith("⚠️ **Confirm Follow-Up Removal**"):
+    if s.startswith(("⚠️ **Confirm Follow-Up Removal**", *_i18n.all_prefixes("loops_confirm_header"))):
         return _state.peek_dynamic_button_rows("loop_dismiss", chat_id, consume=True)
     return build_connect_button_rows(s, chat_id=chat_id)
 
@@ -1042,28 +1150,24 @@ async def render_start_message(*, lang: str | None = None) -> str:
 async def apply_account_rename(acct: dict[str, Any], new_alias: str) -> str:
     clean_alias = " ".join((new_alias or "").split()).strip()[:48]
     if not clean_alias:
-        return "⚠️ Please provide a non-empty label."
+        return _i18n.t("label_empty_err")
     toolkit = str(acct.get("toolkit") or acct.get("provider") or "").strip()
     aid = str(acct.get("id") or "").strip()
     if not (toolkit and aid):
-        return "⚠️ Could not identify which account to rename. Tap `/labels` to pick an account again."
+        return _i18n.t("label_missing_err")
     data = await call_tb(["rename-account", toolkit, "--account-id", aid, "--alias", clean_alias], timeout_s=25)
     if data.get("error"):
-        return f"⚠️ Could not update label: {_text_utils.friendly_cli_error(str(data['error']))}"
+        return _i18n.t("label_update_err", err=_text_utils.friendly_cli_error(str(data["error"])))
     app_label = str(acct.get("app_label") or PROVIDER_LABELS.get(toolkit, toolkit.title()))
     emoji = str(acct.get("emoji") or _APP_EMOJIS.get(toolkit, "🔗"))
     ident = _format_account_identity(acct)
-    return (
-        "✅ **Account Label Updated**\n\n"
-        f"{emoji} **{app_label}**: {ident}\n"
-        f"**New label:** **{clean_alias}**"
-    )
+    return _i18n.t("label_updated_body", emoji=emoji, app_label=app_label, ident=ident, alias=clean_alias)
 
 
 async def cmd_labels(args: str = "", *, chat_id: str = "") -> str:
     conn_data = await call_tb(["connections"], timeout_s=15)
     if conn_data.get("error"):
-        return f"⚠️ Could not load connected accounts: {_text_utils.friendly_cli_error(str(conn_data['error']))}"
+        return _i18n.t("labels_load_err", err=_text_utils.friendly_cli_error(str(conn_data["error"])))
     raw = args.strip()
     accounts = collect_connected_accounts(conn_data)
     if chat_id:
@@ -1167,10 +1271,10 @@ def _format_non_url_connect_response(label: str, data: dict[str, Any]) -> str:
             sub_label = PROVIDER_LABELS.get(sub_slug, str(key).replace("_", " ").title())
             sub_links.append((sub_label, sub_url))
     if sub_links:
-        lines = [f"🔗 **Connect {label}**\n"]
+        lines = [_i18n.t("connect_multi_header", label=label)]
         for sub_label, sub_url in sub_links:
-            lines.append(f"• **{sub_label}:** [Tap here to sign in]({sub_url})")
-        lines.append("\nTap each link to sign in. Once approved, it activates automatically.")
+            lines.append(_i18n.t("connect_multi_link", sub_label=sub_label, sub_url=sub_url))
+        lines.append(_i18n.t("connect_multi_footer"))
         return "\n".join(lines)
 
     for key in ("message", "instructions", "summary", "text"):
@@ -1183,19 +1287,19 @@ def _format_non_url_connect_response(label: str, data: dict[str, Any]) -> str:
 
     status = str(data.get("status") or "").strip().replace("_", " ")
     if status:
-        return f"ℹ️ **{label}:** {status.capitalize()}. Use `/connect` to check status or try again."
-    return f"ℹ️ **{label}:** Couldn't generate a sign-in link right now. Please try `/connect` again in a moment."
+        return _i18n.t("connect_status_info", label=label, status=status.capitalize())
+    return _i18n.t("connect_no_link_err", label=label)
 
 
 def render_connect_link(slug: str, label: str, data: dict[str, Any], *, chat_id: str = "") -> str:
     if data.get("error"):
-        return f"⚠️ Could not start **{label}** connection: {_text_utils.friendly_cli_error(str(data['error']))}"
+        return _i18n.t("connect_start_err", label=label, err=_text_utils.friendly_cli_error(str(data["error"])))
     status = str(data.get("status") or "").lower()
     if status == "connected":
         if chat_id:
             _state.clear_pending_oauth(chat_id)
         acct = f" ({data['account']})" if data.get("account") else ""
-        return f"✅ **{label}** is connected{acct}! Syncing recent items in the background."
+        return _i18n.t("connect_already_connected", label=label, acct=acct)
     url = str(data.get("auth_url") or data.get("redirect_url") or data.get("connect_url") or "").strip()
     if not url:
         return _format_non_url_connect_response(label, data)
@@ -1203,24 +1307,12 @@ def render_connect_link(slug: str, label: str, data: dict[str, Any], *, chat_id:
         if chat_id:
             _state.set_pending_oauth(chat_id, slug, label)
         key_hint = (
-            f"\n\n*(Or paste a {label} API key directly right here if you prefer.)*"
+            _i18n.t("connect_redirect_key_hint", label=label)
             if slug in {"fireflies", "granola", "notion"}
             else ""
         )
-        return (
-            f"🔗 **Connect {label}**\n\n"
-            f"[Tap here to sign in]({url})\n\n"
-            "1. Tap the button below and approve access in your browser.\n"
-            "2. Your browser will redirect to a `http://127.0.0.1:...` page (it won't load, and that's expected).\n"
-            "3. Copy that full `127.0.0.1` URL from your address bar and paste it back here in chat to finish connecting."
-            f"{key_hint}"
-        )
-    return (
-        f"🔗 **Connect {label}**\n\n"
-        f"[Tap here to sign in]({url})\n\n"
-        "Tap the button below to sign in. Once you approve access you can close the tab, and it activates automatically. "
-        "The button stays valid for about 10 minutes."
-    )
+        return _i18n.t("connect_redirect_flow", label=label, url=url, key_hint=key_hint)
+    return _i18n.t("connect_oneclick_flow", label=label, url=url)
 
 
 async def complete_paste_oauth_url(pasted_url: str, *, provider_hint: str = "") -> str:
@@ -1230,16 +1322,16 @@ async def complete_paste_oauth_url(pasted_url: str, *, provider_hint: str = "") 
     if not prov:
         prov, label = LOCAL_OAUTH_PORT_PROVIDER.get(str(parsed.port or ""), ("", ""))
     if not prov:
-        return "⚠️ That local redirect URL doesn't match a supported connector. Try `/connect` again."
+        return _i18n.t("connect_bad_redirect")
     qs = parse_qs(parsed.query)
     if qs.get("error"):
         desc = (qs.get("error_description") or qs.get("error") or ["access denied"])[0]
-        return f"⚠️ **{label}** authorization wasn't completed ({desc}). Run `/connect {prov}` to try again."
+        return _i18n.t("connect_auth_failed", label=label, desc=desc, prov=prov)
 
     cmd_args, stdin_text = extract_connect_args(prov, code=pasted_url.strip())
     data = await call_tb(cmd_args, timeout_s=45, stdin_text=stdin_text)
     if data.get("error"):
-        return f"⚠️ Could not finish **{label}** sign-in: {_text_utils.friendly_cli_error(str(data['error']))}"
+        return _i18n.t("connect_finish_err", label=label, err=_text_utils.friendly_cli_error(str(data["error"])))
     if str(data.get("status") or "").lower() == "connected":
         _state.track_bg_task(asyncio.create_task(call_tb(["ingest"], timeout_s=120)))
     return render_connect_link(prov, label, data)
@@ -1317,7 +1409,7 @@ def _parse_connect_rest_tokens(slug: str, rest: list[str]) -> tuple[str, str, st
 
 
 def resolve_connect_local(raw: str) -> dict[str, str] | None:
-    """Deterministically resolve `/connect <slug/alias> [alias|url|key]` before calling Haiku."""
+    """Deterministically resolve `/connect <slug/alias> [alias|url|key]` before calling the decision router."""
     tokens = (raw or "").strip().split()
     if not tokens:
         return None

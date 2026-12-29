@@ -1,11 +1,7 @@
-<p align="center">
-  <img src="https://raw.githubusercontent.com/Tuik-AI/tuikbrain/main/assets/banner.png" alt="Tuik Brain: A new brain, with zero headaches." width="100%" />
-</p>
-
 <h1 align="center">🧠 Second Brain Agent (Telegram)</h1>
 
 <p align="center">
-  <strong>A private Telegram assistant plugged straight into your Tuik Brain.</strong><br/>
+  <strong>A private Telegram assistant connected straight to your Tuik Brain.</strong><br/>
   Send voice notes, drop screenshots, search past meetings and emails, and get pre-call briefs without opening ten apps.
 </p>
 
@@ -32,7 +28,7 @@ We built the **Second Brain Agent** at [tuik.ai](https://tuik.ai) to fix that. I
 | See everything the Telegram agent can do | [What It Does](#-what-it-does) |
 | Check the automatic briefs and reminders | [Automatic Daily Help](#-automatic-daily-help) |
 | Browse the one-tap Telegram commands | [Handy Telegram Commands](#-handy-telegram-commands) |
-| See the keys and server needed | [What You Need](#-what-you-need) |
+| See the accounts and server you need | [What You Need](#-what-you-need) |
 | Install it step by step | [Quick Setup](#-quick-setup) |
 
 ---
@@ -89,6 +85,7 @@ The agent runs **8 quiet background checks** so you get helpful nudges without n
 - `/customize`: Add or adjust folders and contact sections
 - `/undo` (or `/revert`): Reverse your last save, edit, or follow-up update
 - `/credits`: Check your AI credit balance
+- `/keys`: View, add, or update your provider API keys
 - `/new`: Start a fresh chat
 - `/help`: Show the quick command list
 
@@ -105,22 +102,22 @@ The agent runs **8 quiet background checks** so you get helpful nudges without n
 
 ## 🌍 Languages
 
-Works in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, and **European Portuguese (`pt-PT`)**. Set your preferred default with `TUIK_AGENT_LANG` in `.env` (defaults to `en-US`), or write and send voice notes in any of these 4 languages and the assistant replies in that language.
+Works in **English**, **Spanish**, **French**, and **European Portuguese**. Pick your preferred default language during setup, or write and send voice notes in any of these 4 languages and the assistant replies in that language.
 
 ---
 
 ## 🔑 What You Need
 
 ### Accounts (takes 3 minutes)
-1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One key that runs chat, search, image reading, and voice messages.
-2. **[Composio](https://dashboard.composio.dev/settings/api-keys) (Required):** One key for 1-click sign-in across your 10 work apps.
-3. **[treg.to](https://go.treg.to/marco) (Required):** Powers deeper LinkedIn and company lookups before calls (capped at `$0.25` per lookup).
-4. **A Telegram bot:** Free from `@BotFather` in Telegram (or created automatically through our guided setup).
+1. **[OpenRouter](https://openrouter.ai/settings/keys):** One key that runs chat, search, image reading, and voice messages.
+2. **[Composio](https://dashboard.composio.dev/settings/api-keys):** One key for 1-click sign-in across your 10 work apps.
+3. **[treg.to](https://go.treg.to/marco):** Powers deeper LinkedIn and company lookups before calls (capped at `$0.25` per lookup).
+4. **A Telegram account:** The guided setup creates your private Telegram bot in one tap and starts it on your machine.
 
 ### Server
-Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($9/month)** easily runs Tuik Brain and your Telegram agent together:
-- [Starter 12 GB VPS ($9/month)](https://www.kqzyfj.com/click-101540368-17323474)
-- [Multi-agent 24 GB VPS ($16.80/month)](https://www.dpbolvw.net/click-101540368-17165317)
+Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB server ($9/month)** runs [Tuik Brain](https://github.com/Tuik-AI/tuikbrain) and your Telegram agent together:
+- [Starter 12 GB Server ($9/month)](https://www.kqzyfj.com/click-101540368-17323474)
+- [Multi-agent 24 GB Server ($16.80/month)](https://www.dpbolvw.net/click-101540368-17165317)
 
 ---
 
@@ -132,8 +129,7 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 curl -fsSL https://tuik.ai/install.sh | bash -s -- tuikbrain-agent
 ```
 
-### Manual clone option
-Make sure [Tuik Brain](https://github.com/Tuik-AI/tuikbrain) and [Hermes Agent](https://hermes-agent.nousresearch.com/docs) are installed on your server first, then run:
+### Clone and run the guided setup
 
 ```bash
 git clone https://github.com/Tuik-AI/tuik-agents-catalog.git
@@ -141,16 +137,14 @@ cd tuik-agents-catalog
 bash install.sh --agent tuikbrain-agent
 ```
 
-Next, open `.env` and add your keys (`OPENROUTER_API_KEY`, `TELEGRAM_BOT_TOKEN`, `TELEGRAM_ALLOWED_USERS`, `COMPOSIO_API_KEY`, `TREG_TOKEN`, and optional `TUIK_AGENT_LANG`). Update any default home directory path in `config.yaml` to match your server user, then start the bot:
-
-```bash
-hermes --profile tuikbrain-agent gateway run
-```
-
-Open your bot in Telegram, tap `/start`, and send `/connect` to link your first app.
+The guided setup checks [Tuik Brain](https://github.com/Tuik-AI/tuikbrain), asks for your language and API keys, connects your private Telegram bot, and starts your agent automatically. At the end, click your bot link, tap `/start`, and send `/connect` to link your first work app. You can also update any key later right inside Telegram with `/keys`.
 
 ---
 
 ## 👋 Wrap-Up
 
 We built the Second Brain Agent at [tuik.ai](https://tuik.ai) so founders and operators can remember everything from their week in one private Telegram chat, without paying per-seat software fees or giving up control of their data.
+
+---
+
+[Back to Tuik Agents Catalog](../../README.md) · [Second Brain Agent guide on tuik.ai](https://tuik.ai/agents/second-brain-agent)

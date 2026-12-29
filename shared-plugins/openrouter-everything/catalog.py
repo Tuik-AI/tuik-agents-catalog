@@ -16,17 +16,17 @@ ALPHA_BASE_URL = "https://openrouter.ai/api/alpha"
 
 # Curated defaults per capability (Marco's specifications + best-in-class defaults)
 DEFAULTS: dict[str, str] = {
-    "text": "deepseek/deepseek-v4.1-flash-1017",
-    "web_search": "deepseek/deepseek-v4.1-flash-1017",  # Drives openrouter:web_search server tool by default
+    "text": "deepseek/deepseek-v4.1-flash-1214",
+    "web_search": "deepseek/deepseek-v4.1-flash-1214",  # Drives openrouter:web_search server tool by default
     "web_search_engine": "auto",  # "auto" | "parallel" | "exa" | "perplexity" | "firecrawl" | "native"
-    "web_fetch": "deepseek/deepseek-v4.1-flash-1017",  # Drives openrouter:web_fetch server tool by default
+    "web_fetch": "deepseek/deepseek-v4.1-flash-1214",  # Drives openrouter:web_fetch server tool by default
     "web_fetch_engine": "openrouter",  # "openrouter" (free) | "exa" | "parallel" | "firecrawl" | "auto" | "native"
     "image_gen": "google/gemini-nano-banana-2.1",
     "video_gen": "alibaba/wan-3.0-prime",
     "tts": "fish-audio/drama-3",
     "tts_voice": "",  # Optional voice id (drama-3 uses default expressive voice or inline [emotion] tags)
     "stt": "openai/whisper-large-v3-turbo",
-    "decision": "typesafe/jev-1.14",
+    "decision": "~google/gemini-decision-latest",
     "extraction": "cloudflare/clairic",
     "rerank": "cohere/rerank-v3.5",
     "embeddings": "google/gemini-embedding-2",
@@ -39,7 +39,8 @@ CAPABILITY_SPECS: dict[str, dict[str, Any]] = {
         "required_endpoints": ("/api/v1/chat/completions",),
         "required_output_modalities": ("text",),
         "recommended": [
-            "deepseek/deepseek-v4.1-flash-1017",
+            "deepseek/deepseek-v4.1-flash-1214",
+            "anthropic/claude-haiku-5.5",
             "google/gemini-3-flash-preview",
             "anthropic/claude-sonnet-4.6",
             "openai/gpt-5.4-mini",
@@ -51,7 +52,7 @@ CAPABILITY_SPECS: dict[str, dict[str, Any]] = {
         "required_output_modalities": ("text",),
         "disallow_pure_modalities": ("image", "video", "speech", "embeddings"),
         "recommended": [
-            "deepseek/deepseek-v4.1-flash-1017",
+            "deepseek/deepseek-v4.1-flash-1214",
             "google/gemini-3-flash-preview",
             "perplexity/sonar",
             "perplexity/sonar-pro",
@@ -63,7 +64,7 @@ CAPABILITY_SPECS: dict[str, dict[str, Any]] = {
         "required_endpoints": ("/api/v1/chat/completions",),
         "required_output_modalities": ("text",),
         "recommended": [
-            "deepseek/deepseek-v4.1-flash-1017",
+            "deepseek/deepseek-v4.1-flash-1214",
             "google/gemini-3-flash-preview",
             "openai/gpt-5.4-mini",
         ],
@@ -129,8 +130,9 @@ CAPABILITY_SPECS: dict[str, dict[str, Any]] = {
     },
     "decision": {
         "label": "Decision / Probabilistic Routing",
-        "required_endpoints": ("/api/alpha/decisions",),
+        "required_endpoints": ("/api/v1/decisions", "/api/alpha/decisions"),
         "recommended": [
+            "~google/gemini-decision-latest",
             "typesafe/jev-1.14",
             "typesafe/jev-1.13",
             "scaledown/scale-decide-v1",
@@ -188,13 +190,25 @@ def has_credentials() -> bool:
     return bool(api_key)
 
 
+def is_v1_decision_model(model_id: str) -> bool:
+    """Return True for OpenRouter v1 Decisions API `~`-prefixed models (e.g. `~google/gemini-decision-latest`)."""
+    cleaned = (model_id or "").strip()
+    if not cleaned.startswith("~") or any(ch.isspace() for ch in cleaned):
+        return False
+    body = cleaned[1:]
+    if "/" not in body:
+        return False
+    vendor, slug = body.split("/", 1)
+    return bool(vendor.strip() and slug.strip())
+
+
 def build_headers(api_key: Optional[str] = None) -> dict[str, str]:
     if api_key is None:
         api_key, _ = resolve_credentials()
     headers = {
         "Content-Type": "application/json",
-        "HTTP-Referer": "https://hermes-agent.nousresearch.com",
-        "X-Title": "Hermes Agent (OpenRouter Everything)",
+        "HTTP-Referer": "https://tuik.ai",
+        "X-Title": "Tuik Agents",
     }
     if api_key:
         headers["Authorization"] = f"Bearer {api_key}"
@@ -399,7 +413,7 @@ def describe_model_capabilities(entry: dict[str, Any]) -> list[str]:
         supported.append("tts (Text-to-Speech)")
     if "/api/v1/audio/transcriptions" in endpoints:
         supported.append("stt (Speech-to-Text)")
-    if "/api/alpha/decisions" in endpoints:
+    if "/api/v1/decisions" in endpoints or "/api/alpha/decisions" in endpoints:
         supported.append("decision (Probabilistic Decision Routing)")
     if "/api/alpha/extractions" in endpoints:
         supported.append("extraction (Structured Field Extraction)")
@@ -428,6 +442,20 @@ def validate_model_for_capability(
         return True, None, None
     if not model_id:
         return False, f"No model specified for {spec['label']}. Default is '{DEFAULTS.get(capability)}'.", None
+
+    # OpenRouter v1 Decisions models (`~provider/model`, e.g. `~google/gemini-decision-latest`)
+    # run on POST /api/v1/decisions and are not listed in /api/v1/models?output_modalities=all.
+    if capability == "decision" and model_id.startswith("~"):
+        if is_v1_decision_model(model_id):
+            entry = catalog.get(model_id) if isinstance(catalog, dict) else None
+            return True, None, entry
+        rec = ", ".join(spec.get("recommended", [])[:4])
+        return (
+            False,
+            f"Invalid v1 decision model slug '{model_id}'. Expected '~<provider>/<model>' "
+            f"(for example '{DEFAULTS['decision']}'). Recommended models for decision: {rec}.",
+            None,
+        )
 
     if catalog is None:
         catalog = fetch_full_catalog()
@@ -510,11 +538,13 @@ def list_models_for_capability(capability: str) -> list[dict[str, Any]]:
     rec_rank = {m: i for i, m in enumerate(recommended)}
 
     rows: list[dict[str, Any]] = []
+    seen_ids: set[str] = set()
     for mid, entry in catalog.items():
         ok, _, _ = validate_model_for_capability(mid, capability, catalog=catalog)
         if not ok:
             continue
         arch = entry.get("architecture") or {}
+        seen_ids.add(mid)
         rows.append({
             "id": mid,
             "display": entry.get("name") or mid,
@@ -523,5 +553,17 @@ def list_models_for_capability(capability: str) -> list[dict[str, Any]]:
             "recommended": mid in rec_rank,
             "_rank": rec_rank.get(mid, 999),
         })
+    if capability == "decision":
+        for rec_id in recommended:
+            if is_v1_decision_model(rec_id) and rec_id not in seen_ids:
+                seen_ids.add(rec_id)
+                rows.append({
+                    "id": rec_id,
+                    "display": f"{rec_id} (v1 Decisions)",
+                    "modality": "text->decision",
+                    "endpoints": ["/api/v1/decisions"],
+                    "recommended": True,
+                    "_rank": rec_rank.get(rec_id, 0),
+                })
     rows.sort(key=lambda r: (r["_rank"], r["id"]))
     return rows

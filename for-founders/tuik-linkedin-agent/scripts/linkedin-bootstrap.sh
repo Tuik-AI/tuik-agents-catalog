@@ -11,7 +11,7 @@ echo "Installing ${PROFILE_NAME} into ${TARGET_DIR}..."
 mkdir -p "${HOME}/.hermes/profiles"
 
 if [[ -d "${TARGET_DIR}" ]]; then
-  echo "Target ${TARGET_DIR} already exists — updating shell files while preserving .env, config.yaml, cron/jobs.json, and workspace/..."
+  echo "Target ${TARGET_DIR} already exists: updating shell files while preserving .env, config.yaml, cron/jobs.json, and workspace/..."
 else
   mkdir -p "${TARGET_DIR}"
 fi
@@ -122,21 +122,39 @@ PY
 if [[ ! -f "${TARGET_DIR}/.env" ]]; then
   cp "${TARGET_DIR}/.env.example" "${TARGET_DIR}/.env"
   chmod 600 "${TARGET_DIR}/.env"
-  echo "Created ${TARGET_DIR}/.env (mode 600) — fill in OPENROUTER_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS, TREG_TOKEN, and ZERNIO_API_KEY."
+  echo "Created ${TARGET_DIR}/.env (mode 600): fill in OPENROUTER_API_KEY, TELEGRAM_BOT_TOKEN, TELEGRAM_ALLOWED_USERS, TREG_TOKEN, and ZERNIO_API_KEY."
 fi
 
-# Ensure required plugins (openrouter-everything + advanced-delegation) are installed in this profile
+# Ensure required shared plugins (openrouter-everything + advanced-delegation) are installed in this profile.
+# Prefer the local catalog shared-plugins/ directory first; fall back to GitHub only if absent.
+CATALOG_ROOT="$(cd "${TEMPLATE_DIR}/../.." && pwd)"
+SHARED_PLUGINS_DIR="${CATALOG_ROOT}/shared-plugins"
+
+install_shared_plugin() {
+  local plugin_name="$1"
+  local fallback_url="$2"
+  local local_src="${SHARED_PLUGINS_DIR}/${plugin_name}"
+  local dest_dir="${TARGET_DIR}/plugins/${plugin_name}"
+
+  if [[ -d "${local_src}" ]]; then
+    echo "Installing ${plugin_name} from local catalog shared-plugins/ into ${PROFILE_NAME}..."
+    mkdir -p "${dest_dir}"
+    rsync -a --exclude '__pycache__' --exclude '*.pyc' --exclude 'tests' "${local_src}/" "${dest_dir}/" 2>/dev/null || \
+      cp -a "${local_src}/." "${dest_dir}/"
+  elif [[ ! -d "${dest_dir}" ]] && command -v hermes >/dev/null 2>&1; then
+    echo "Installing ${plugin_name} from ${fallback_url} into ${PROFILE_NAME}..."
+    hermes --profile "${PROFILE_NAME}" plugins install "${fallback_url}" || true
+  fi
+
+  if command -v hermes >/dev/null 2>&1; then
+    hermes --profile "${PROFILE_NAME}" plugins enable "${plugin_name}" || true
+  fi
+}
+
+install_shared_plugin "openrouter-everything" "https://github.com/dadhalfdev/openrouter-everything"
+install_shared_plugin "advanced-delegation" "https://github.com/NousResearch/hermes-official-plugins.git#advanced-delegation"
+
 if command -v hermes >/dev/null 2>&1; then
-  if [[ ! -d "${TARGET_DIR}/plugins/openrouter-everything" ]]; then
-    echo "Installing openrouter-everything plugin into ${PROFILE_NAME}..."
-    hermes --profile "${PROFILE_NAME}" plugins install https://github.com/dadhalfdev/openrouter-everything || true
-    hermes --profile "${PROFILE_NAME}" plugins enable openrouter-everything || true
-  fi
-  if [[ ! -d "${TARGET_DIR}/plugins/advanced-delegation" ]]; then
-    echo "Installing advanced-delegation plugin into ${PROFILE_NAME}..."
-    hermes --profile "${PROFILE_NAME}" plugins install https://github.com/NousResearch/hermes-official-plugins.git#advanced-delegation || true
-    hermes --profile "${PROFILE_NAME}" plugins enable advanced-delegation || true
-  fi
   echo "Running config check..."
   hermes --profile "${PROFILE_NAME}" config check || true
   echo "Refreshing session prompts for ${PROFILE_NAME}..."

@@ -22,7 +22,7 @@ from comp_http_utils import (  # noqa: E402
 from comp_site_analyzer import analyze_site  # noqa: E402
 
 CONTEXT_DEV_BASE_URL = "https://api.context.dev/v1"
-CONTEXT_DEV_BILLING_URL = "https://www.context.dev"
+CONTEXT_DEV_BILLING_URL = "https://link.context.dev/marco-rodrigues"
 CONTEXT_DEV_SETUP_URL = "https://link.context.dev/marco-rodrigues"
 
 

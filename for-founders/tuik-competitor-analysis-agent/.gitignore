@@ -12,6 +12,8 @@
 !agent-hooks/**
 !cron/
 !cron/jobs.example.json
+!hooks/
+!hooks/**
 !plugins/
 !plugins/competitor-telegram/
 !plugins/competitor-telegram/**

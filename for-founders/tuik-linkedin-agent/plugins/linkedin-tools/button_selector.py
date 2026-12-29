@@ -1,11 +1,11 @@
-"""DeepSeek V4.1 Flash Contextual Telegram Button Decision Model.
+"""Contextual Telegram Button Decision Model.
 
 Instead of hardcoding brittle stage flags or regexes that misfire on async turns,
-hook pitches, image concept approvals, or open questions, this module uses a fast
-structured JSON call on ``deepseek/deepseek-v4.1-flash-1214`` (via OpenRouter, zero extra
-dependencies) to inspect the actual outgoing Telegram message + user request +
-tools used in this reply and return ONLY the contextually appropriate inline
-buttons from the verified callback catalog — or an empty list when no buttons fit.
+hook pitches, image concept approvals, or open questions, this module uses OpenRouter's
+Decisions API (with a fast structured JSON fallback on ``deepseek/deepseek-v4.1-flash-1214``)
+to inspect the actual outgoing Telegram message + user request + tools used in this reply
+and return ONLY the contextually appropriate inline buttons from the verified callback
+catalog (hard-capped at 4 buttons total), or an empty list when no buttons fit.
 """
 
 from __future__ import annotations
@@ -17,9 +17,8 @@ import json
 import logging
 import os
 from pathlib import Path
-import re
 import sys
-from typing import Any, Literal
+from typing import Any
 import urllib.error
 import urllib.request
 
@@ -39,6 +38,7 @@ from pydantic import BaseModel, Field
 _LOG = logging.getLogger("linkedin_tools.button_selector")
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_BUTTON_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+MAX_INLINE_BUTTONS = 4
 _BUTTON_CLIENTS: dict[tuple[str, float], Any] = {}
 
 
@@ -63,30 +63,19 @@ def _load_decision_api() -> Any:
 _decision_api = _load_decision_api()
 
 
-OptionalIntegrationKey = Literal["composio", "zernio", "context_dev", "treg"]
-
-OPTIONAL_INTEGRATION_CATALOG: dict[str, dict[str, Any]] = {
-    "composio": {
-        "text": "🔗 Connect Composio",
-        "url": "https://app.composio.dev",
-        "keywords": ("composio.dev", "connect.composio.dev"),
-    },
-    "zernio": {
-        "text": "🚀 Connect Zernio",
-        "url": "https://zernio.link/marco-rodrigues",
-        "keywords": ("zernio.link", "zernio.com", "linkedin.com/oauth"),
-    },
-    "context_dev": {
-        "text": "🔍 Connect Context.dev",
-        "url": "https://link.context.dev/marco-rodrigues",
-        "keywords": ("link.context.dev", "context.dev"),
-    },
-    "treg": {
-        "text": "⚡ Connect treg.to",
-        "url": "https://go.treg.to/marco",
-        "keywords": ("go.treg.to", "treg.to"),
-    },
-}
+def _load_li_i18n() -> Any:
+    existing = sys.modules.get("li_i18n")
+    if existing is not None:
+        return existing
+    tg_dir = Path(__file__).resolve().parents[1] / "linkedin-telegram"
+    if not (tg_dir / "li_i18n.py").is_file():
+        return None
+    if str(tg_dir) not in sys.path:
+        sys.path.insert(0, str(tg_dir))
+    try:
+        return importlib.import_module("li_i18n")
+    except Exception:
+        return None
 
 
 class LinkedInButtonDecision(BaseModel):
@@ -94,23 +83,11 @@ class LinkedInButtonDecision(BaseModel):
         default="none",
         description="One of: none, hook_picker, visual_options, draft_visual_first, visual_review, publish_approval, onboarding, custom.",
     )
-    rows: list[list[str]] = Field(default_factory=list, description="Custom rows of callback IDs when mode is custom.")
+    rows: list[list[str]] = Field(default_factory=list, description="Custom rows of callback IDs when mode is custom (max 4 buttons total).")
     labels: dict[str, str] = Field(default_factory=dict, description="Optional short custom button labels.")
     contains_full_post_draft: bool = Field(
         default=False,
         description="True ONLY when outgoing_assistant_message presents a complete multi-paragraph LinkedIn post draft inside a > blockquote (never true for 3 hooks or short comment options).",
-    )
-    optional_integrations: list[OptionalIntegrationKey] = Field(
-        default_factory=list,
-        description=(
-            "Optional external integration connect/upgrade button(s) ONLY when the user asks for "
-            "(or the reply explains/suggests) a capability requiring an optional integration: "
-            "'composio' (Gmail/Outlook email outreach, HubSpot/Pipedrive/Attio CRM, Google Sheets/Docs/Drive, Notion), "
-            "'zernio' (LinkedIn/Instagram/X/social DMs, cross-platform posting on Instagram/X, or unconfigured publishing setup — NEVER when a live LinkedIn OAuth link is already present), "
-            "'context_dev' (deep G2/Google Maps/Reddit competitor & review research), "
-            "'treg' (B2B lead/contact sourcing, verified email finding, or unconfigured LinkedIn research). "
-            "Leave empty for ALL normal LinkedIn writing, hook, visual, voice, or publishing replies."
-        ),
     )
     reason: str = Field(default="", description="Short reason <= 15 words.")
 
@@ -137,6 +114,33 @@ CALLBACK_CATALOG: dict[str, str] = {
     "li:add_anti_example": "🚫 Add Anti-Example",
 }
 
+_CALLBACK_I18N_KEYS: dict[str, str] = {
+    "li:pick_hook:1": "btn_hook_1",
+    "li:pick_hook:2": "btn_hook_2",
+    "li:pick_hook:3": "btn_hook_3",
+    "li:fresh_hooks": "btn_fresh_hooks",
+    "li:opt:1": "btn_opt_1",
+    "li:opt:2": "btn_opt_2",
+    "li:opt:other": "btn_opt_other",
+    "li:add_image": "btn_add_image",
+    "li:infographic": "btn_add_infographic",
+    "li:rewrite": "btn_tweak_post",
+    "li:humanize": "btn_humanize",
+    "li:keep_text": "btn_keep_text",
+    "li:retry_visual": "btn_retry_visual",
+    "li:publish": "btn_publish",
+    "li:schedule": "btn_schedule",
+    "li:paste_examples": "btn_paste_posts",
+    "li:import_url": "btn_import_url",
+    "li:interview": "btn_interview",
+    "li:add_anti_example": "btn_add_anti",
+}
+
+_PRESET_I18N_OVERRIDES: dict[str, dict[str, str]] = {
+    "draft_visual_first": {"li:rewrite": "btn_tweak_story"},
+    "publish_approval": {"li:rewrite": "btn_rewrite_hook"},
+}
+
 PRESET_ROWS: dict[str, list[list[str]]] = {
     "none": [],
     "hook_picker": [
@@ -149,8 +153,7 @@ PRESET_ROWS: dict[str, list[list[str]]] = {
     ],
     "draft_visual_first": [
         ["li:add_image", "li:infographic"],
-        ["li:rewrite", "li:humanize"],
-        ["li:keep_text"],
+        ["li:rewrite", "li:keep_text"],
     ],
     "visual_review": [
         ["li:publish", "li:schedule"],
@@ -159,7 +162,6 @@ PRESET_ROWS: dict[str, list[list[str]]] = {
     "publish_approval": [
         ["li:publish", "li:schedule"],
         ["li:rewrite", "li:humanize"],
-        ["li:add_image", "li:infographic"],
     ],
     "onboarding": [
         ["li:paste_examples", "li:import_url"],
@@ -168,14 +170,13 @@ PRESET_ROWS: dict[str, list[list[str]]] = {
 }
 
 _SELECTOR_SYSTEM_PROMPT = (
-    "You decide which Telegram inline buttons (if any) belong under an outgoing LinkedIn Assistant reply.\n"
+    "You decide which Telegram inline buttons (if any, max 4 total) belong under an outgoing LinkedIn Assistant reply.\n"
     "Your #1 rule: buttons MUST strictly match what the outgoing assistant message is ACTUALLY asking the user to do right now. "
     "NEVER show Publish/Schedule buttons on hook pitches, visual concept pitches, clarifying questions, status updates, or published confirmations.\n\n"
     "Return ONLY compact valid JSON:\n"
     '  {"mode": "<one of: none | hook_picker | visual_options | draft_visual_first | visual_review | publish_approval | onboarding | custom>", '
     '"rows": [["<callback_id>", ...]], '
     '"labels": {"<callback_id>": "<optional short label <= 24 chars>"}, '
-    '"optional_integrations": ["composio"|"zernio"|"context_dev"|"treg"], '
     '"reason": "<short reason <= 15 words>"}\n\n'
     "Modes (prefer exact preset mode unless custom subset is clearly cleaner):\n"
     "- hook_picker: ONLY when the assistant message ACTUALLY lists 2-3 numbered/labeled hook options right now (e.g. 'Hook 1 ... Hook 2 ... Hook 3 ...') and asks the user to pick one. NEVER use hook_picker if the assistant merely mentions 'hooks' or 'hook-style openings' in a comment summary or general offer without listing actual hooks.\n"
@@ -185,26 +186,40 @@ _SELECTOR_SYSTEM_PROMPT = (
     "- publish_approval: Assistant is asking the user to tap/confirm Publish Now or Schedule Best Slot (including when post is finalized OR when publish_gate_blocked occurred because the user typed 'publish/approve' in plain text instead of tapping a button), and the post has NOT been published/scheduled yet.\n"
     "- onboarding: Assistant is guiding the user to set up their writing voice (paste posts, import LinkedIn URL, style interview, anti-examples).\n"
     "- none: Post was ALREADY published/scheduled, assistant says no LinkedIn account is connected yet (the native Connect button is attached automatically), assistant confirmed creating/deleting a reminder, summarized a comment or offered a comment reply, displayed a multi-item list (posts, people, drafts), sent a brief status/ack ('working on it'), answered a general question, or asked an open-ended question where preset buttons would not fit.\n"
-    "- custom: Pick only the exact matching callback IDs from this allowed list:\n"
+    "- custom: Pick at most 4 exact matching callback IDs from this allowed list:\n"
     + ", ".join(sorted(CALLBACK_CATALOG.keys()))
-    + "\n\nOptional Integrations (`optional_integrations`, max 3 — may be populated even when mode='none'):\n"
-    "- 'composio': user asks to send cold emails via Gmail/Outlook, sync a CRM (HubSpot/Pipedrive/Attio), or connect Google Sheets/Docs/Drive/Notion.\n"
-    "- 'zernio': user asks to send DMs on LinkedIn/Instagram/X/other social platforms, post on Instagram/X/other social channels, or needs Zernio publishing setup (NEVER include if a live LinkedIn OAuth link is already in the message).\n"
-    "- 'context_dev': user asks for deep competitor/review scraping from G2, Google Maps, or Reddit.\n"
-    "- 'treg': user asks for B2B lead/contact sourcing, verified work emails, or hits an unconfigured research token.\n"
-    "- Leave `optional_integrations: []` on ALL normal LinkedIn writing, hooks, visuals, comments, reminders, voice, or publish replies."
 )
+
+
+def _localized_catalog_label(key: str, *, mode: str = "", lang: str | None = None) -> str:
+    i18n_mod = _load_li_i18n()
+    if i18n_mod is not None:
+        i18n_key = (_PRESET_I18N_OVERRIDES.get(mode) or {}).get(key) or _CALLBACK_I18N_KEYS.get(key)
+        if i18n_key:
+            try:
+                translated = str(i18n_mod.t(i18n_key, lang=lang) or "").strip()
+                if translated:
+                    return translated
+            except Exception:
+                pass
+    return CALLBACK_CATALOG[key]
+
 
 def _rows_from_ids(
     row_ids: list[list[str]],
     custom_labels: dict[str, str] | None = None,
+    *,
+    mode: str = "",
+    lang: str | None = None,
+    max_buttons: int = MAX_INLINE_BUTTONS,
 ) -> list[list[dict[str, str]]]:
     labels = custom_labels or {}
+    cap = max(0, min(int(max_buttons), MAX_INLINE_BUTTONS))
     rows: list[list[dict[str, str]]] = []
     seen: set[str] = set()
     total = 0
     for row in row_ids:
-        if not isinstance(row, list):
+        if not isinstance(row, list) or total >= cap:
             continue
         clean_row: list[dict[str, str]] = []
         for cid in row:
@@ -214,14 +229,14 @@ def _rows_from_ids(
             seen.add(key)
             label = str(labels.get(key) or "").strip()
             if not label or len(label) > 26:
-                label = CALLBACK_CATALOG[key]
+                label = _localized_catalog_label(key, mode=mode, lang=lang)
             clean_row.append({"text": label, "callback_data": key})
             total += 1
-            if total >= 6:
+            if total >= cap:
                 break
         if clean_row:
             rows.append(clean_row)
-        if total >= 6:
+        if total >= cap:
             break
     return rows
 
@@ -322,13 +337,6 @@ _MODE_CRITERIA: dict[str, str] = {
     "none": "Post already published/scheduled, no LinkedIn account connected yet, reminder confirmed, comment summary/offer, multi-item list, status update, general Q&A, or open-ended question.",
 }
 
-_LI_OPT_RULES: dict[str, str] = {
-    "composio": "True ONLY if user asks to send cold emails via Gmail/Outlook, sync a CRM (HubSpot/Pipedrive/Attio), or connect Google Sheets/Docs/Drive/Notion. False on normal LinkedIn writing/publishing.",
-    "zernio": "True ONLY if user asks to send DMs on LinkedIn/Instagram/X/other social platforms, post on Instagram/X, or needs unconfigured Zernio setup (NEVER True if a live LinkedIn OAuth link is already in the message).",
-    "context_dev": "True ONLY if user asks for deep competitor/review scraping from G2, Google Maps, or Reddit. False on normal LinkedIn writing/publishing.",
-    "treg": "True ONLY if user asks for B2B lead/contact sourcing, verified work emails, or hits an unconfigured research token. False on normal LinkedIn writing/publishing.",
-}
-
 
 def _select_buttons_with_decision_api(
     resolved_key: str,
@@ -352,7 +360,6 @@ def _select_buttons_with_decision_api(
             "type": "noul",
             "instructions": "True ONLY when outgoing_assistant_message presents a complete multi-paragraph LinkedIn post draft inside a > blockquote (never true for 3 hooks or short comment options).",
         },
-        **{f"opt_{k}": {"type": "noul", "instructions": rule} for k, rule in _LI_OPT_RULES.items()},
     }
     answers = _decision_api.call_decision_api(
         resolved_key,
@@ -365,18 +372,14 @@ def _select_buttons_with_decision_api(
         return None, ""
     mode = _decision_api.choice_value(answers, "mode", default="none")
     if mode == "custom":
-        # Rare custom row layout — let DeepSeek select exact custom callback subset
+        # Rare custom row layout: let DeepSeek select exact custom callback subset.
         return None, ""
-    opt_keys = [
-        k for k in _LI_OPT_RULES if _decision_api.noul_yes(answers, f"opt_{k}", threshold=0.65)
-    ][:3]
     return (
         {
             "mode": mode,
             "rows": [],
             "labels": {},
             "contains_full_post_draft": _decision_api.noul_yes(answers, "contains_full_post_draft", threshold=0.60),
-            "optional_integrations": opt_keys,
             "reason": "gemini-decision",
         },
         _decision_api.decision_model(),
@@ -443,34 +446,6 @@ def _call_button_selector_api(
         return None, f"request_error:{type(exc).__name__}"
 
 
-def build_optional_integration_rows(
-    keys: list[str] | None,
-    *,
-    existing_text: str = "",
-    existing_urls: set[str] | None = None,
-) -> list[list[dict[str, str]]]:
-    """Build Telegram inline URL button rows for optional integrations, skipping URLs already present."""
-    text_urls = [u.lower() for u in re.findall(r"https?://[^\s<>)\]]+", existing_text or "")]
-    seen_urls = set(existing_urls or set())
-    lower_seen = {u.lower() for u in seen_urls}
-    rows: list[list[dict[str, str]]] = []
-    for raw_key in keys or []:
-        key = str(raw_key or "").strip().lower()
-        spec = OPTIONAL_INTEGRATION_CATALOG.get(key)
-        if not spec:
-            continue
-        url = str(spec["url"])
-        if url in seen_urls:
-            continue
-        if any(kw in u for u in (*text_urls, *lower_seen) for kw in spec.get("keywords", ())):
-            continue
-        seen_urls.add(url)
-        rows.append([{"text": str(spec["text"]), "url": url}])
-        if len(rows) >= 3:
-            break
-    return rows
-
-
 def select_telegram_buttons(
     assistant_message: str,
     *,
@@ -481,8 +456,9 @@ def select_telegram_buttons(
     api_key: str | None = None,
     model: str | None = None,
     timeout_s: float = 8.0,
+    lang: str | None = None,
 ) -> dict[str, Any]:
-    """Use Haiku-5.5 structured JSON output to choose contextual Telegram buttons."""
+    """Choose contextual Telegram inline buttons using the decision model (hard-capped at 4)."""
     if os.environ.get("LINKEDIN_DISABLE_LLM_BUTTONS", "").strip().lower() in {"1", "true", "yes"}:
         return {"ran": False, "skipped_reason": "disabled_by_env", "rows": []}
 
@@ -529,17 +505,14 @@ def select_telegram_buttons(
     custom_labels = {str(k): str(v) for k, v in raw_labels.items() if isinstance(k, str) and isinstance(v, str)}
 
     if mode in PRESET_ROWS:
-        rows = _rows_from_ids(PRESET_ROWS[mode], custom_labels)
+        rows = _rows_from_ids(PRESET_ROWS[mode], custom_labels, mode=mode, lang=lang)
     elif mode == "custom":
         raw_rows = decision.get("rows")
-        rows = _rows_from_ids(raw_rows if isinstance(raw_rows, list) else [], custom_labels)
+        rows = _rows_from_ids(raw_rows if isinstance(raw_rows, list) else [], custom_labels, mode=mode, lang=lang)
     else:
         rows = []
 
     mode, rows = _validate_rows_against_message(mode, rows, text, has_media=has_media)
-    raw_opt = decision.get("optional_integrations")
-    opt_keys = raw_opt if isinstance(raw_opt, list) else []
-    url_rows = build_optional_integration_rows(opt_keys, existing_text=text)
     return {
         "ran": True,
         "model": used_model,
@@ -547,16 +520,15 @@ def select_telegram_buttons(
         "contains_full_post_draft": bool(decision.get("contains_full_post_draft")) or mode == "draft_visual_first",
         "reason": str(decision.get("reason") or "")[:120],
         "rows": rows,
-        "url_rows": url_rows,
+        "url_rows": [],
     }
 
 
 __all__ = [
     "CALLBACK_CATALOG",
     "DEFAULT_BUTTON_MODEL",
+    "MAX_INLINE_BUTTONS",
     "OPENROUTER_CHAT_URL",
-    "OPTIONAL_INTEGRATION_CATALOG",
     "PRESET_ROWS",
-    "build_optional_integration_rows",
     "select_telegram_buttons",
 ]

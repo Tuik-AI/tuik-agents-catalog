@@ -4,7 +4,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import importlib.util
 import inspect
+from pathlib import Path
 import re
 from typing import Any
 
@@ -33,6 +35,7 @@ from ._constants import (
     BRANDS_CARD_MARKER,
     COMPETITOR_PROFILE,
     COMPETITORS_CARD_MARKER,
+    MAX_INLINE_BUTTONS,
     PICK_FOCUS_MARKER,
     PROFILE_DIR,
     REMINDERS_CARD_MARKER,
@@ -43,6 +46,22 @@ from ._text import extract_urls, is_stt_transcript_echo, rewrite_urls, sanitize_
 
 _ALLOWLIST_SPLIT_RE = re.compile(r"[,;\s]+")
 _PLAIN_SEND_TTL_S = 30.0
+_MODULE_PROFILE_DIR = Path(__file__).resolve().parents[2]
+_REMOVE_APPROVAL_MOD: Any = None
+
+
+def _load_remove_approval() -> Any:
+    global _REMOVE_APPROVAL_MOD
+    if _REMOVE_APPROVAL_MOD is not None:
+        return _REMOVE_APPROVAL_MOD
+    path = _MODULE_PROFILE_DIR / "agent-hooks" / "remove_approval.py"
+    spec = importlib.util.spec_from_file_location("competitor_io_remove_approval", path)
+    if spec is None or spec.loader is None:
+        return None
+    mod = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(mod)
+    _REMOVE_APPROVAL_MOD = mod
+    return mod
 
 
 def chat_id_for(source: Any) -> str:
@@ -161,22 +180,34 @@ async def ui_decision_for(text: str, urls: list[str], source: Any) -> Any:
     # Only substantive replies (links to label or substantive analysis/explanations) warrant an LLM routing call;
     # very short confirmations ("Saved your competitor...") get the deterministic keyboard instantly.
     umsg = runtime.LAST_USER_MSG.get(chat_id_for(source), "")
+    active_lang = _i18n.get_agent_lang()
     worth_llm = bool(urls) or len(text) > 80
     if is_static_outbound(text, urls) or not worth_llm:
-        decision = button_selector.heuristic_ui_decision(text, urls, has_active, has_comps)
+        try:
+            decision = button_selector.heuristic_ui_decision(text, urls, has_active, has_comps, lang=active_lang)
+        except TypeError:
+            decision = button_selector.heuristic_ui_decision(text, urls, has_active, has_comps)
     else:
         def _call_router() -> Any:
             try:
                 return button_selector.decide_telegram_ui(
-                    text, urls, has_active, has_comps, user_message=umsg
+                    text, urls, has_active, has_comps, user_message=umsg, lang=active_lang
                 )
             except TypeError:
-                return button_selector.decide_telegram_ui(text, urls, has_active, has_comps)
+                try:
+                    return button_selector.decide_telegram_ui(
+                        text, urls, has_active, has_comps, user_message=umsg
+                    )
+                except TypeError:
+                    return button_selector.decide_telegram_ui(text, urls, has_active, has_comps)
 
         try:
             decision = await asyncio.to_thread(_call_router)
         except Exception:
-            decision = button_selector.heuristic_ui_decision(text, urls, has_active, has_comps)
+            try:
+                decision = button_selector.heuristic_ui_decision(text, urls, has_active, has_comps, lang=active_lang)
+            except TypeError:
+                decision = button_selector.heuristic_ui_decision(text, urls, has_active, has_comps)
     runtime.UI_DECISION[key] = {"turn": turn, "decision": decision}
     return decision
 
@@ -397,16 +428,7 @@ async def _apply_outbound_markup(
     same_turn_continuation: bool,
 ) -> None:
     rows = _build_outbound_rows(curated, final_text, decision)
-    merged_url_buttons = list(url_buttons or [])
-    if curated is None and decision is not None:
-        existing_urls = {str(b.get("url") or "") for b in merged_url_buttons}
-        opt_buttons = button_selector.build_optional_integration_buttons(
-            list(getattr(decision, "optional_integrations", None) or []),
-            existing_text=final_text,
-            existing_urls=existing_urls,
-        )
-        merged_url_buttons.extend(opt_buttons)
-    markup = _compose_markup(rows, merged_url_buttons)
+    markup = _compose_markup(rows, list(url_buttons or []))
     final_msg_id = _final_message_id(result)
 
     if same_turn_continuation and prev_markup and prev_markup[1] and prev_markup[1] != final_msg_id:
@@ -446,7 +468,8 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
 
     low_final = final_text.lower()
     if (
-        _consume_plain_send(chat_id_s, content)
+        meta_dict.get("skip_buttons")
+        or _consume_plain_send(chat_id_s, content)
         or RESET_BANNER_MARKER in low_final
         or any(m in low_final for m in _i18n.all_markers("reset_banner_marker"))
     ):
@@ -454,8 +477,31 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
             extra["metadata"] = {k: v for k, v in metadata.items() if k != "reply_keyboard"}
         return await orig(chat_id, final_text, **extra)
 
-    urls = extract_urls(final_text)
     curated = _cards.curated_rows_for(final_text)
+    is_cron = bool(meta_dict.get("is_cron") or meta_dict.get("cron_job_id"))
+    if curated is None and not is_cron and not meta_dict.get("notify"):
+        rem_mod = _load_remove_approval()
+        pending_removals = (
+            rem_mod.consume_unattached_pending(PROFILE_DIR, chat_id=chat_id_s)
+            if rem_mod is not None
+            else []
+        )
+        if pending_removals:
+            _source, turn, prev_markup, same_turn_continuation = _resolve_turn_state(
+                chat_id, chat_id_s, None
+            )
+            result = await orig(chat_id, final_text, **extra)
+            approval_rows = _cards.build_approval_button_rows(pending_removals)
+            markup = _compose_markup(approval_rows, [])
+            final_msg_id = _final_message_id(result)
+            if same_turn_continuation and prev_markup and prev_markup[1] and prev_markup[1] != final_msg_id:
+                await _clear_previous_markup(adapter, chat_id, prev_markup[1])
+            await _attach_markup(adapter, chat_id, result, markup)
+            if turn > 0 and final_msg_id and markup is not None:
+                runtime.LAST_MARKUP_MSG[chat_id_s] = (turn, final_msg_id)
+            return result
+
+    urls = extract_urls(final_text)
     source, turn, prev_markup, same_turn_continuation = _resolve_turn_state(
         chat_id, chat_id_s, curated
     )
@@ -492,21 +538,29 @@ def _rows_from_markup(markup: Any) -> list[list[dict[str, str]]]:
 
 
 def _compose_markup(rows: list[list[dict[str, str]]], url_buttons: list[dict[str, str]]) -> Any:
+    """Build an InlineKeyboardMarkup strictly capped at MAX_INLINE_BUTTONS (4) total buttons."""
     try:
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     except Exception:
         return None
+    deduped_urls: list[dict[str, str]] = []
+    seen_urls: set[str] = set()
+    for btn in url_buttons or []:
+        u = str(btn.get("url") or "").strip()
+        t = str(btn.get("text") or "").strip()
+        if u and t and u not in seen_urls:
+            seen_urls.add(u)
+            deduped_urls.append({"text": t, "url": u})
+            if len(deduped_urls) >= MAX_INLINE_BUTTONS:
+                break
+    row_budget = max(0, MAX_INLINE_BUTTONS - len(deduped_urls))
+    capped_rows = _cards.cap_button_rows(rows or [], row_budget)
     buttons = [
-        [InlineKeyboardButton(btn["text"], callback_data=btn["callback_data"]) for btn in row] for row in rows
+        [InlineKeyboardButton(btn["text"], callback_data=btn["callback_data"]) for btn in row]
+        for row in capped_rows
     ]
-    if url_buttons:
-        seen_urls: set[str] = set()
-        for btn in url_buttons:
-            u = str(btn.get("url") or "").strip()
-            t = str(btn.get("text") or "").strip()
-            if u and t and u not in seen_urls:
-                seen_urls.add(u)
-                buttons.append([InlineKeyboardButton(t, url=u)])
+    for btn in deduped_urls:
+        buttons.append([InlineKeyboardButton(btn["text"], url=btn["url"])])
     return InlineKeyboardMarkup(buttons) if buttons else None
 
 

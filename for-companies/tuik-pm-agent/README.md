@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/avatar.png" alt="Project Manager Agent" width="96" height="96" />
+</p>
+
 <h1 align="center">📋 Project Manager Agent</h1>
 
 <p align="center">
@@ -52,7 +56,7 @@ We built the **Project Manager Agent** at [tuik.ai](https://tuik.ai) to close th
 - Send a quick voice note or screenshot in Slack, and the agent understands it cleanly using the same single OpenRouter key.
 
 ### 🌍 Works in 4 languages
-- Chat or send voice notes in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, or **Portuguese (`pt-PT`)**. The agent switches automatically to match your message, and you can set your default language anytime via `TUIK_AGENT_LANG` in `.env`.
+- Chat or send voice notes in **English**, **Spanish**, **French**, or **Portuguese**. The agent switches automatically to match your message, and you pick your default language right during setup.
 
 ---
 
@@ -67,13 +71,16 @@ Chat naturally in DMs or channels, or use quick shortcuts:
 - `/find`: Search pages, specs, and tasks across Notion
 - `/reminders`: Set recurring standup or backlog check reminders
 - `/new`: Start a fresh thread context
+- `/stop`: Stop the current task
 - `/help`: Show the quick command guide
 
 ### Owner-only team controls
-The person who sets up the agent controls access right inside Slack (live, with no restart needed):
+The person who sets up the agent controls access, spend, and keys right inside Slack (live, with no restart needed):
 - `/access add name@company.com`: Allow a teammate to talk to the agent
 - `/access remove name@company.com`: Remove a teammate's access
 - `/access list`: See everyone who currently has access
+- `/credits`: View your daily, weekly, or monthly AI spend
+- `/keys`: View or update your OpenRouter API key
 
 ---
 
@@ -90,12 +97,12 @@ The person who sets up the agent controls access right inside Slack (live, with 
 ## 🔑 What You Need
 
 ### Accounts (takes 3 minutes)
-1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One single key covers chat, screenshot reading, web lookup, and voice notes.
-2. **Notion account (Required):** Connects with a one-time sign-in link, so you do not need to hunt for a Notion developer key.
-3. **Slack workspace (Required):** Connects through our guided setup (one dedicated private Slack app for your company).
+1. **[OpenRouter](https://openrouter.ai/settings/keys):** One single key covers chat, screenshot reading, web lookup, and voice notes.
+2. **Notion account:** Connects with a one-time sign-in link during setup, so you do not need to hunt for a Notion developer key.
+3. **Slack workspace:** Connects through our guided setup (one dedicated private Slack app for your company).
 
 ### Server
-Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($9/month)** is plenty:
+Runs 24/7 on any Mac, Ubuntu, or Debian machine. A starter **Contabo 12 GB VPS ($9/month)** is plenty:
 - [Starter 12 GB VPS ($9/month)](https://www.kqzyfj.com/click-101540368-17323474)
 - [Multi-agent 24 GB VPS ($16.80/month)](https://www.dpbolvw.net/click-101540368-17165317)
 
@@ -103,14 +110,15 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 
 ## 🚀 Quick Setup
 
-### One-command install (easiest)
+### One-command guided setup (easiest)
 
 ```bash
 curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-pm-agent
 ```
 
-### Manual clone option
-Make sure [Hermes Agent](https://hermes-agent.nousresearch.com/docs) is installed on your Linux server, then run:
+The guided setup walks you through pasting your OpenRouter key, connecting your Slack app, completing the one-time Notion sign-in, and installing the always-on background service automatically.
+
+### Or run from a local copy
 
 ```bash
 git clone https://github.com/Tuik-AI/tuik-agents-catalog.git
@@ -118,25 +126,14 @@ cd tuik-agents-catalog
 bash install.sh --agent tuik-pm-agent
 ```
 
-1. Open `.env` and fill in `OPENROUTER_API_KEY`, `SLACK_BOT_TOKEN`, `SLACK_APP_TOKEN`, `SLACK_ALLOWED_USERS`, and `PM_AGENT_OWNER_IDS` (plus optional `TUIK_AGENT_LANG` if you want to default to `es-ES`, `fr-FR`, or `pt-PT`).
-2. In `config.yaml`, replace `REPLACE_WITH_SLACK_ADMIN_USER_ID` with your Slack member ID (`U...`) so you can run owner commands like `/access`.
-3. Sign in to Notion once:
-
-```bash
-hermes --profile tuik-pm-agent mcp login notion
-hermes --profile tuik-pm-agent mcp test notion
-```
-
-4. Start the agent:
-
-```bash
-hermes --profile tuik-pm-agent gateway run
-```
-
-Open Slack, message your PM Agent with `/help` or ask it to pull your open Notion tasks, and add teammates anytime with `/access add`.
+Once setup finishes, open Slack, message your PM Agent with `/help` or ask it to pull your open Notion tasks, and add teammates anytime with `/access add`.
 
 ---
 
 ## 👋 Wrap-Up
 
 We built the Project Manager Agent at [tuik.ai](https://tuik.ai) so product and engineering teams stop losing decisions in Slack threads and keep Notion clean without spending hours every week moving cards by hand.
+
+---
+
+[Back to Tuik Agents Catalog](../../README.md) · [Project Manager Agent guide on tuik.ai](https://tuik.ai/agents/project-manager-agent)

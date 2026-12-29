@@ -17,45 +17,97 @@ features:
     assistant_description: Chat with Lead Sourcing Agent to build ICPs, find buyers, and sync leads.
   slash_commands:
     - command: /new
+      url: "https://hermes-agent.local/slack/commands"
       description: Start a fresh conversation with Lead Sourcing Agent
       should_escape: false
       usage_hint: "[optional topic]"
     - command: /icp
+      url: "https://hermes-agent.local/slack/commands"
       description: View, switch, or create an Ideal Customer Profile (up to 3)
       should_escape: false
       usage_hint: "[name or criteria]"
     - command: /find
+      url: "https://hermes-agent.local/slack/commands"
       description: Find matching prospects or target companies
       should_escape: false
       usage_hint: "[criteria]"
     - command: /signals
+      url: "https://hermes-agent.local/slack/commands"
       description: Check hiring, tech stack, funding, or news signals
       should_escape: false
       usage_hint: "[domain or role]"
     - command: /enrich
+      url: "https://hermes-agent.local/slack/commands"
       description: Find and verify work emails and phone numbers for your active list
       should_escape: false
     - command: /lists
+      url: "https://hermes-agent.local/slack/commands"
       description: Inspect your active list, export CSV, or sync to CRM and Sheets
       should_escape: false
     - command: /connect
-      description: Check or connect HubSpot, Pipedrive, Attio, Sheets, or Docs
+      url: "https://hermes-agent.local/slack/commands"
+      description: Check or connect Gmail, Outlook, HubSpot, Pipedrive, Attio, Sheets, or Docs
       should_escape: false
       usage_hint: "[app]"
     - command: /reminders
+      url: "https://hermes-agent.local/slack/commands"
       description: View or schedule recurring sourcing digests
       should_escape: false
       usage_hint: "[optional schedule]"
+    - command: /credits
+      url: "https://hermes-agent.local/slack/commands"
+      description: Check usage and remaining credits (owner only)
+      should_escape: false
+    - command: /keys
+      url: "https://hermes-agent.local/slack/commands"
+      description: View, add, or update your provider API keys (owner only)
+      should_escape: false
     - command: /stop
+      url: "https://hermes-agent.local/slack/commands"
       description: Cancel an in-progress response
       should_escape: false
     - command: /help
+      url: "https://hermes-agent.local/slack/commands"
       description: Show Lead Sourcing Agent commands and quick actions
       should_escape: false
     - command: /access
+      url: "https://hermes-agent.local/slack/commands"
       description: Choose who can use Lead Sourcing Agent (owner only)
       should_escape: false
       usage_hint: "list | add <email> | remove <email>"
+  shortcuts:
+    - name: New Sourcing Chat
+      type: global
+      callback_id: ls_shortcut_new
+      description: Start a fresh chat with Lead Sourcing Agent
+    - name: Manage ICP Profiles
+      type: global
+      callback_id: ls_shortcut_icp
+      description: View, switch, or create an Ideal Customer Profile (up to 3)
+    - name: Find Decision-Makers
+      type: global
+      callback_id: ls_shortcut_find
+      description: Search B2B and B2C buyers and target accounts matching your ICP
+    - name: Check Buying Signals
+      type: global
+      callback_id: ls_shortcut_signals
+      description: Check hiring, tech stack, funding, and news signals
+    - name: Enrich Active List
+      type: global
+      callback_id: ls_shortcut_enrich
+      description: Find and verify work emails and phones for your active list
+    - name: Find Leads from Message
+      type: message
+      callback_id: ls_msg_find_leads
+      description: Find matching prospects or target companies relevant to this message
+    - name: Check Company Signals
+      type: message
+      callback_id: ls_msg_company_signals
+      description: Check hiring, tech stack, funding, and news for the company in this message
+    - name: Extract ICP from Message
+      type: message
+      callback_id: ls_msg_extract_icp
+      description: Extract or refine an Ideal Customer Profile from this message
 oauth_config:
   scopes:
     bot:

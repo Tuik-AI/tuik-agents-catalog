@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/avatar.png" alt="Recruiter Agent" width="96" height="96" />
+</p>
+
 <h1 align="center">🤝 Recruiter Agent</h1>
 
 <p align="center">
@@ -58,7 +62,7 @@ We built the **Recruiter Agent** at [tuik.ai](https://tuik.ai) so solo recruiter
 - **One-click exports:** Automatically builds a CSV for lists over 100 candidates, syncs to Google Sheets or Google Docs, and generates polished **Word (`.docx`)** and **PDF Hiring Manager Briefs** delivered straight in chat.
 
 ### 🌍 Works in 4 languages
-- Chat or send voice notes in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, or **Portuguese (`pt-PT`)**. The agent switches automatically to match your message, and you can set a default language anytime via `TUIK_AGENT_LANG` in `.env`.
+- Chat or send voice notes in **English**, **Spanish**, **French**, or **Portuguese**. The agent switches automatically to match your message, and you pick your default language right during setup.
 
 ---
 
@@ -74,8 +78,10 @@ Chat naturally in **Telegram or Slack**, or use quick shortcuts:
 - `/pool`: Browse, filter, or update stages across your local talent pool
 - `/connect`: Link Gmail, Outlook, Google Sheets, Google Docs, or Google Drive in one click
 - `/reminders`: Set follow-up reminders for active hiring pipelines
-- `/credits`: Check your AI credit status
+- `/credits`: Check your daily, weekly, or monthly AI spend
+- `/keys`: View, add, or update your provider API keys
 - `/new`: Start a fresh chat
+- `/stop`: Stop the current task
 - `/help`: Show the quick command guide
 
 In **Slack**, workspace owners can also add or remove teammates live with `/access add`, `/access remove`, and `/access list`.
@@ -94,13 +100,13 @@ In **Slack**, workspace owners can also add or remove teammates live with `/acce
 ## 🔑 What You Need
 
 ### Accounts (takes 3 minutes)
-1. **[OpenRouter](https://openrouter.ai/settings/keys) (Required):** One key for chat, resume reading, scanned CV reading, and candidate scoring.
-2. **[treg.to](https://go.treg.to/marco) (Required):** Pay-as-you-go LinkedIn sourcing and verified email/phone lookups.
-3. **[Composio](https://dashboard.composio.dev/settings/api-keys) (Required):** One key for 1-click sign-in to Gmail, Microsoft Outlook, Google Docs, Google Sheets, and Google Drive.
-4. **Telegram or Slack:** A free Telegram bot from `@BotFather`, or a Slack app connected through our guided setup.
+1. **[OpenRouter](https://openrouter.ai/settings/keys):** One key for chat, resume reading, scanned CV reading, and candidate scoring.
+2. **[treg.to](https://go.treg.to/marco):** Pay-as-you-go LinkedIn sourcing and verified email/phone lookups.
+3. **[Composio](https://dashboard.composio.dev/settings/api-keys):** One key for 1-click sign-in to Gmail, Microsoft Outlook, Google Docs, Google Sheets, and Google Drive.
+4. **Telegram or Slack:** Created in 1 tap through the guided setup (via `@tuikmanagerbot` or your own Telegram bot token, or a pre-filled Slack app link).
 
 ### Server
-Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($9/month)** handles it comfortably:
+Runs 24/7 on any Mac, Ubuntu, or Debian machine. A starter **Contabo 12 GB VPS ($9/month)** handles it comfortably:
 - [Starter 12 GB VPS ($9/month)](https://www.kqzyfj.com/click-101540368-17323474)
 - [Multi-agent 24 GB VPS ($16.80/month)](https://www.dpbolvw.net/click-101540368-17165317)
 
@@ -108,25 +114,20 @@ Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($
 
 ## 🚀 Quick Setup
 
-### One-command install (easiest)
+### One-command guided setup (easiest)
 
 ```bash
 curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-recruiter-agent
 ```
 
-### Manual clone option
-Make sure [Hermes Agent](https://hermes-agent.nousresearch.com/docs) is installed on your Linux server, then run:
+The guided setup walks you through pasting your OpenRouter, treg.to, and Composio keys, connecting Telegram or Slack, picking your default language, and starting the always-on background service automatically.
+
+### Or run from a local copy
 
 ```bash
 git clone https://github.com/Tuik-AI/tuik-agents-catalog.git
 cd tuik-agents-catalog
 bash install.sh --agent tuik-recruiter-agent
-```
-
-Open `.env` and fill in your `OPENROUTER_API_KEY`, `TREG_TOKEN`, `COMPOSIO_API_KEY`, your Telegram or Slack tokens, and optional `TUIK_AGENT_LANG` if you want to default to `es-ES`, `fr-FR`, or `pt-PT`. Then start the agent:
-
-```bash
-hermes --profile tuik-recruiter-agent gateway install
 ```
 
 Open your bot in Telegram or Slack, send `/start`, paste your first job description, and drop a few CVs to see it rank candidates immediately.
@@ -136,3 +137,7 @@ Open your bot in Telegram or Slack, send `/start`, paste your first job descript
 ## 👋 Wrap-Up
 
 We built the Recruiter Agent at [tuik.ai](https://tuik.ai) so recruiters and founders can screen resumes, source strong candidates, and send crisp hiring briefs in minutes without paying for a stack of per-seat hiring software.
+
+---
+
+[Back to Tuik Agents Catalog](../../README.md) · [Recruiter Agent guide on tuik.ai](https://tuik.ai/agents/recruiter-agent)

@@ -195,7 +195,7 @@ logging:
 model_catalog:
   enabled: false
 gateway:
-  strict: false
+  strict: true
   media_delivery_allow_dirs: []
   trust_recent_files: true
   trust_recent_files_seconds: 600
@@ -227,7 +227,6 @@ mcp_servers:
     auth: oauth
     oauth:
       client_name: PM Agent
-      redirect_uri: https://tuik.ai/brain-relay/oauth/callback
     tools:
       include:
         - notion-search
@@ -283,6 +282,8 @@ platforms:
         - bug
         - find
         - reminders
+        - keys
+        - credits
       group_user_allowed_commands:
         - new
         - reset
@@ -294,6 +295,8 @@ platforms:
         - bug
         - find
         - reminders
+        - keys
+        - credits
       # Strangers get no reply at all (no pairing codes, nothing that reveals the bot).
       unauthorized_dm_behavior: ignore
       rich_blocks: true
@@ -337,7 +340,7 @@ platform_hints:
       You are in a Slack workspace communicating with your user. Standard markdown is auto-converted to Slack
       formatting (bold, headers, links, code). For task lists (open tasks, backlog, sprint tasks, /tasks), always
       render concise bullet points with clickable Notion links, priority, and due date
-      (- [Task Title](url) — **Priority:** High · **Due:** Dec 12), ordered highest priority first and capped at
+      (- [Task Title](url) · **Priority:** High · **Due:** Dec 12), ordered highest priority first and capped at
       20 items max in chat. For non-task items (PRDs, pages, projects), show concise cards: a bold linked name, then
       one detail per line, with a line containing only --- between cards. Only when the user asks for a table, write
       a Markdown pipe table directly in the reply (it renders as a real Slack table), never inside a code block.

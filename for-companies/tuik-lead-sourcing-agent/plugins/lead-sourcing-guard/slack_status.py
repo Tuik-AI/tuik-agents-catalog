@@ -36,39 +36,40 @@ def _load_i18n() -> Any:
 _i18n = _load_i18n()
 
 TOOL_PHASE_LABELS: dict[str, str] = {
-    "ls_icp_manage": "Checking your ICP profiles…",
-    "ls_people_search": "Searching matching B2B buyers…",
-    "ls_social_search": "Searching X & LinkedIn posts…",
-    "ls_company_search": "Finding matching companies…",
-    "ls_company_enrich": "Enriching company details…",
-    "ls_company_signals": "Checking hiring, tech, and funding signals…",
-    "ls_enrich_contacts": "Verifying work emails and contacts…",
-    "ls_active_list_manage": "Loading your active lead list…",
-    "ls_export_csv": "Preparing CSV export…",
-    "ls_integrations_status": "Checking connected CRM and Google apps…",
-    "ls_connect_integration": "Generating 1-click sign-in link…",
-    "ls_crm_read": "Reading CRM deals and contacts…",
-    "ls_crm_push_leads": "Syncing leads to your CRM…",
-    "ls_sheets_export": "Writing leads to Google Sheets…",
-    "ls_docs_create": "Creating brief in Google Docs…",
-    "ls_email_outreach": "Drafting or sending outreach email…",
-    "web_search": "Researching market context…",
-    "web_extract": "Reading company website…",
-    "vision_analyze": "Reviewing uploaded screenshot…",
-    "delegate_task": "Summarizing research results…",
-    "cronjob_manage": "Updating scheduled reminders…",
-    "cronjob": "Updating scheduled reminders…",
-    "schedule_cronjob": "Setting up reminder…",
-    "remove_cronjob": "Removing reminder…",
+    "ls_icp_manage": "🎯 Checking your ICP profiles…",
+    "ls_people_search": "🔍 Searching matching B2B buyers…",
+    "ls_social_search": "📡 Searching X & LinkedIn posts…",
+    "ls_company_search": "🏢 Finding matching companies…",
+    "ls_company_enrich": "🏢 Enriching company details…",
+    "ls_company_signals": "📊 Checking hiring, tech, and funding signals…",
+    "ls_enrich_contacts": "📧 Verifying work emails and contacts…",
+    "ls_active_list_manage": "📋 Loading your active lead list…",
+    "ls_export_csv": "📄 Preparing CSV export…",
+    "ls_integrations_status": "🔌 Checking connected CRM, email, and social apps…",
+    "ls_connect_integration": "🔗 Generating 1-click sign-in link…",
+    "ls_crm_read": "🤝 Reading CRM deals and contacts…",
+    "ls_crm_push_leads": "🤝 Syncing leads to your CRM…",
+    "ls_sheets_export": "📊 Writing leads to Google Sheets…",
+    "ls_docs_create": "📄 Creating brief in Google Docs…",
+    "ls_email_outreach": "📧 Drafting or sending outreach email…",
+    "ls_social_outreach": "📣 Running social outreach action…",
+    "web_search": "🔍 Researching market context…",
+    "web_extract": "🌐 Reading company website…",
+    "vision_analyze": "🖼️ Reviewing uploaded screenshot…",
+    "delegate_task": "📝 Summarizing research results…",
+    "cronjob_manage": "⏰ Updating scheduled reminders…",
+    "cronjob": "⏰ Updating scheduled reminders…",
+    "schedule_cronjob": "⏰ Setting up reminder…",
+    "remove_cronjob": "⏰ Removing reminder…",
 }
 
 _ACTIVE_TASKS: dict[str, asyncio.Task[Any]] = {}
 _ACTIVE_FALLBACK_MSG: dict[str, tuple[Any, Any, str, str, str]] = {}
 _DELEGATION_PENDING: set[str] = set()
 _DELEGATION_STEPS: tuple[str, ...] = (
-    "Summarizing research results…",
-    "Organizing leads & key signals…",
-    "Preparing your final list…",
+    "📝 Summarizing research results…",
+    "📊 Organizing leads & key signals…",
+    "📋 Preparing your final list…",
 )
 _CURRENT_PHASE: dict[str, str] = {}
 _PHASE_HISTORY: dict[str, list[dict[str, str]]] = {}
@@ -207,7 +208,7 @@ async def _post_or_update_fallback_msg(
     client: Any = None,
 ) -> None:
     cli = _resolve_client(adapter, client, chat_id, team_id)
-    rendered = f"⏳ {text}"
+    rendered = text if (text and ord(text[0]) > 127) else f"⏳ {text}"
     existing = _ACTIVE_FALLBACK_MSG.get(key)
     if cli is None:
         tg_bot = _resolve_telegram_bot(adapter)
