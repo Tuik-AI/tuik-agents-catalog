@@ -587,8 +587,19 @@ def resolve_agent(catalog: dict[str, Any], raw_query: str) -> dict[str, Any] | N
     return None
 
 
-def print_agent_list(catalog: dict[str, Any]) -> None:
+def is_agent_installed(home_dir: Path, slug: str) -> bool:
+    """Return True when an agent is already installed under home_dir."""
+    if not slug or slug == "default":
+        return False
+    profile_dir = home_dir / ".hermes" / "profiles" / slug
+    if not profile_dir.is_dir():
+        return False
+    return any((profile_dir / marker).is_file() for marker in ("config.yaml", "SOUL.md", ".env"))
+
+
+def print_agent_list(catalog: dict[str, Any], home_dir: Path | None = None) -> None:
     count = len(catalog.get("agents", []))
+    effective_home = home_dir if home_dir is not None else Path.home()
     print(bold(f"\nTuik Agents Catalog ({count} free self-hosted agents)\n"))
     by_cat: dict[str, list[dict[str, Any]]] = {}
     for ag in catalog["agents"]:
@@ -599,7 +610,8 @@ def print_agent_list(catalog: dict[str, Any]) -> None:
         print(bold(cyan(f"  {cat['label']}")) + dim(f" - {cat['description']}"))
         for ag in by_cat.get(cat["id"], []):
             ch = " + ".join(c.title() for c in ag["channels"])
-            print(f"    {bullet} {bold(ag['title'])} ({ch})  {dim(ag['short_slug'])}")
+            installed_badge = green(" (Already installed)") if is_agent_installed(effective_home, ag["slug"]) else ""
+            print(f"    {bullet} {bold(ag['title'])} ({ch})  {dim(ag['short_slug'])}{installed_badge}")
             print(f"      {ag['one_liner']}")
         print()
 
@@ -1600,16 +1612,23 @@ def step_0_vps_check(catalog: dict[str, Any], io: PromptIO, *, dry_run: bool) ->
     return True
 
 
-def step_1_pick_agent(catalog: dict[str, Any], io: PromptIO, requested: str | None) -> dict[str, Any]:
+def step_1_pick_agent(
+    catalog: dict[str, Any],
+    io: PromptIO,
+    requested: str | None,
+    home_dir: Path | None = None,
+) -> dict[str, Any]:
     arrow = _sym("→", "->")
+    effective_home = home_dir if home_dir is not None else Path.home()
     if requested:
         found = resolve_agent(catalog, requested)
         if found is None:
             print(red(f"\n  Could not find an agent named '{requested}'."))
-            print_agent_list(catalog)
+            print_agent_list(catalog, effective_home)
             raise SystemExit(2)
         print_step(1, 5, "Selected agent")
-        print(f"  {green(arrow)} {bold(found['title'])} ({found['category_label']})")
+        installed_badge = green(" (Already installed)") if is_agent_installed(effective_home, found["slug"]) else ""
+        print(f"  {green(arrow)} {bold(found['title'])} ({found['category_label']}){installed_badge}")
         print(f"    {found['one_liner']}")
         return found
 
@@ -1629,7 +1648,8 @@ def step_1_pick_agent(catalog: dict[str, Any], io: PromptIO, requested: str | No
         print(bold(cyan(f"  {cat['label']}")) + dim(f" ({cat['description']})"))
         for ag in by_cat.get(cat["id"], []):
             channels = " / ".join(c.title() for c in ag["channels"])
-            print(f"    {bold(str(idx))}. {bold(ag['title'])} {dim(f'[{channels}]')}")
+            installed_badge = green(" (Already installed)") if is_agent_installed(effective_home, ag["slug"]) else ""
+            print(f"    {bold(str(idx))}. {bold(ag['title'])} {dim(f'[{channels}]')}{installed_badge}")
             print(f"       {ag['one_liner']}")
             ordered.append(ag)
             idx += 1
@@ -1673,7 +1693,13 @@ def _render_language_grid() -> None:
         print("  " + "".join(cells))
 
 
-def step_1b_pick_language(io: PromptIO, requested_lang: str | None, *, dry_run: bool) -> str:
+def step_1b_pick_language(
+    io: PromptIO,
+    requested_lang: str | None,
+    *,
+    dry_run: bool,
+    agent: dict[str, Any] | None = None,
+) -> str:
     arrow = _sym("→", "->")
     if requested_lang is not None:
         choice = resolve_language_choice(requested_lang)
@@ -1687,6 +1713,10 @@ def step_1b_pick_language(io: PromptIO, requested_lang: str | None, *, dry_run: 
             print(f"  {green(arrow)} Language: {bold(value)}")
             print(f"  Your agent will chat in {value} (menu buttons stay in English).")
         return value
+
+    if agent is not None and agent.get("slug") == "tuik-english-coach-agent":
+        print(f"  {green(arrow)} Language: {bold(language_label('en-US'))}")
+        return "en-US"
 
     if io.non_interactive or dry_run:
         print(f"  {green(arrow)} Language: {bold('English (US)')}")
@@ -2909,16 +2939,61 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
+def _print_already_installed_notice(agent: dict[str, Any]) -> None:
+    ok_sym = _sym("✓", "[ok]")
+    print_box(
+        [
+            green(f"{ok_sym} {agent['title']} is already installed on this machine."),
+            "Your existing keys, settings, and history are protected from being overwritten.",
+        ],
+        title="Already Installed",
+        border_fn=green,
+    )
+
+
+def _run_safe_upgrade(
+    catalog_dir: Path,
+    agent: dict[str, Any],
+    home_dir: Path,
+    io: PromptIO,
+    dry_run: bool,
+    write_files: bool,
+) -> int:
+    """Update an already-installed agent safely without touching keys, settings, or history."""
+    print(bold(f"\n  Updating your {agent['title']} (your keys, settings, and history stay safe)"))
+    upgrade_isolated_profile(
+        catalog_dir=catalog_dir,
+        agent=agent,
+        home_dir=home_dir,
+        dry_run=dry_run,
+        write_files=write_files,
+    )
+    hermes_bin = find_hermes_binary(home_dir)
+    restarted = False
+    if not dry_run and not io.non_interactive and hermes_bin:
+        if io.confirm(f"  Restart your {agent['title']} now so updates take effect?", default=True):
+            r = subprocess.run([hermes_bin, "--profile", agent["slug"], "gateway", "restart"], check=False)
+            restarted = r.returncode == 0
+    msg = (
+        f"{_sym('✓', '[ok]')} Your {agent['title']} is updated and running!"
+        if restarted
+        else f"{_sym('✓', '[ok]')} Your {agent['title']} is up to date!"
+    )
+    print_box([green(msg)], title="Update Complete", border_fn=green)
+    print()
+    return 0
+
+
 def main(argv: list[str] | None = None) -> int:
     args = parse_args(sys.argv[1:] if argv is None else argv)
     catalog_dir = args.catalog_dir.resolve()
     catalog = load_catalog(catalog_dir)
+    home_dir = args.home.resolve() if args.home is not None else Path.home().resolve()
 
     if args.list:
-        print_agent_list(catalog)
+        print_agent_list(catalog, home_dir)
         return 0
 
-    home_dir = args.home.resolve() if args.home is not None else Path.home().resolve()
     write_files = (not args.dry_run) or (args.home is not None)
     requested_agent = args.agent_flag or args.positional_agent
 
@@ -2933,35 +3008,87 @@ def main(argv: list[str] | None = None) -> int:
     io = PromptIO(non_interactive=args.non_interactive)
     try:
         if args.upgrade:
-            agent = step_1_pick_agent(catalog, io, requested_agent)
-            print(bold(f"\n  Updating your {agent['title']} (your keys, settings, and history stay safe)"))
-            upgrade_isolated_profile(
-                catalog_dir=catalog_dir,
-                agent=agent,
-                home_dir=home_dir,
-                dry_run=args.dry_run,
-                write_files=write_files,
+            agent = step_1_pick_agent(catalog, io, requested_agent, home_dir=home_dir)
+            return _run_safe_upgrade(catalog_dir, agent, home_dir, io, args.dry_run, write_files)
+
+        if requested_agent:
+            target_agent = resolve_agent(catalog, requested_agent)
+            if target_agent is None:
+                print(red(f"\n  Could not find an agent named '{requested_agent}'."))
+                print_agent_list(catalog, home_dir)
+                raise SystemExit(2)
+            if is_agent_installed(home_dir, target_agent["slug"]):
+                _print_already_installed_notice(target_agent)
+                if io.non_interactive or args.dry_run:
+                    print("  To update it without touching your keys, settings, or history, run setup with --upgrade.\n")
+                    return 0
+                print(f"  1. Update {target_agent['title']} safely (keeps your keys, settings, and history)")
+                print("  2. Exit and keep my current setup as is")
+                while True:
+                    dup_choice = io.ask("  Choose 1 or 2", default="2").strip()
+                    if dup_choice in ("1", "2"):
+                        break
+                    print(yellow("  Please enter 1 or 2."))
+                if dup_choice == "1":
+                    return _run_safe_upgrade(catalog_dir, target_agent, home_dir, io, args.dry_run, write_files)
+                print(dim(f"\n  Kept your current {target_agent['title']} setup as is.\n"))
+                return 0
+        else:
+            if io.non_interactive:
+                print(red("  Pass --agent <name> when running in automated mode."), file=sys.stderr)
+                raise SystemExit(2)
+            all_installed = bool(catalog.get("agents")) and all(
+                is_agent_installed(home_dir, ag["slug"]) for ag in catalog["agents"]
             )
-            hermes_bin = find_hermes_binary(home_dir)
-            restarted = False
-            if not args.dry_run and not io.non_interactive and hermes_bin:
-                if io.confirm(f"  Restart your {agent['title']} now so updates take effect?", default=True):
-                    r = subprocess.run([hermes_bin, "--profile", agent["slug"], "gateway", "restart"], check=False)
-                    restarted = r.returncode == 0
-            msg = (
-                f"{_sym('✓', '[ok]')} Your {agent['title']} is updated and running!"
-                if restarted
-                else f"{_sym('✓', '[ok]')} Your {agent['title']} is up to date!"
-            )
-            print_box([green(msg)], title="Update Complete", border_fn=green)
-            print()
-            return 0
+            if all_installed:
+                ok_sym = _sym("✓", "[ok]")
+                print_box(
+                    [
+                        green(f"{ok_sym} All Tuik agents are already installed on this machine."),
+                        "Run setup with --upgrade to update one safely.",
+                    ],
+                    title="All Agents Installed",
+                    border_fn=green,
+                )
+                if args.dry_run:
+                    return 0
+                print("  1. Pick an agent to update safely (keeps your keys, settings, and history)")
+                print("  2. Exit")
+                while True:
+                    all_choice = io.ask("  Choose 1 or 2", default="2").strip()
+                    if all_choice in ("1", "2"):
+                        break
+                    print(yellow("  Please enter 1 or 2."))
+                if all_choice == "1":
+                    agent_to_update = step_1_pick_agent(catalog, io, None, home_dir=home_dir)
+                    return _run_safe_upgrade(catalog_dir, agent_to_update, home_dir, io, args.dry_run, write_files)
+                print(dim("\n  No changes made. Your existing agents were kept as is.\n"))
+                return 0
 
         if not step_0_vps_check(catalog, io, dry_run=args.dry_run):
             return 0
 
-        agent = step_1_pick_agent(catalog, io, requested_agent)
-        chosen_lang = step_1b_pick_language(io, args.lang, dry_run=args.dry_run)
+        while True:
+            agent = step_1_pick_agent(catalog, io, requested_agent, home_dir=home_dir)
+            if not is_agent_installed(home_dir, agent["slug"]):
+                break
+            _print_already_installed_notice(agent)
+            print("  1. Pick a different agent")
+            print(f"  2. Update {agent['title']} safely (keeps your keys, settings, and history)")
+            print("  3. Exit")
+            while True:
+                dup_choice = io.ask("  Choose 1, 2, or 3", default="1").strip()
+                if dup_choice in ("1", "2", "3"):
+                    break
+                print(yellow("  Please enter 1, 2, or 3."))
+            if dup_choice == "1":
+                continue
+            if dup_choice == "2":
+                return _run_safe_upgrade(catalog_dir, agent, home_dir, io, args.dry_run, write_files)
+            print(dim(f"\n  Kept your current {agent['title']} setup as is.\n"))
+            return 0
+
+        chosen_lang = step_1b_pick_language(io, args.lang, dry_run=args.dry_run, agent=agent)
         hermes_bin = step_2_engine_check(agent, io, home_dir=home_dir, dry_run=args.dry_run)
 
         # Load any existing keys from previous setup BEFORE staging
