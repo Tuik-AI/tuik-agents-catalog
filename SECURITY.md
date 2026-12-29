@@ -8,6 +8,7 @@ Every agent in the Tuik Agents Catalog is built so you keep full ownership and c
 - **Your own accounts and keys:** You connect your own provider accounts and chat apps directly. Tuik never sees your messages, notes, files, contacts, or API keys.
 - **One-time Telegram bot creation (optional):** If you use the 1-tap `@tuikmanagerbot` link during setup to create your Telegram bot, `tuik.ai` holds a temporary 10-minute setup slot, hands the newly created bot token directly to your machine once, and immediately wipes it as soon as your machine confirms setup. After setup finishes, your machine talks directly to Telegram with zero relay in between. Prefer zero contact with `tuik.ai` during setup? Choose the manual option in the installer and paste an existing Telegram bot token instead.
 - **Zero tracking or telemetry:** Tuik does not collect analytics, usage logs, or error reports from your installation.
+- **How this stays free forever:** Some optional server and API links in the catalog are partner links (at no extra cost to you), and companies hire us at [tuik.ai](https://tuik.ai) for custom private builds. Everything here is MIT-licensed and works with any server or direct signup.
 
 ## Built-In Safety Boundaries
 

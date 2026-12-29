@@ -12,17 +12,25 @@
   <a href="https://tuik.ai"><img src="https://img.shields.io/badge/Built%20by-tuik.ai-313131?style=flat-square" alt="Visit tuik.ai" /></a>
 </p>
 
+<p align="center">
+  <a href="#-which-free-self-hosted-ai-agents-are-included">Agents</a> ·
+  <a href="#-how-do-you-install-a-free-agent-in-one-command">Install</a> ·
+  <a href="#-how-much-do-self-hosted-ai-agents-cost-compared-to-saas">Cost vs SaaS</a> ·
+  <a href="#-free-self-hosted-catalog-or-custom-build-at-tuikai">Custom Builds</a>
+</p>
+
 Tuik Agents Catalog is a free, MIT-licensed collection of self-hosted AI agents for Telegram and Slack built by [tuik.ai](https://tuik.ai). Founders, teams, and individuals install any agent in one command on a Mac, Linux computer, or $9/month cloud server, pay $0 to Tuik, and keep full control of their accounts and data.
 
 ---
 
 ## 🚀 How do you install a free agent in one command?
 
-Run this on your Mac, Linux computer, or Ubuntu server:
-
 ```bash
 curl -fsSL https://tuik.ai/install.sh | bash
 ```
+
+<details>
+<summary>More install options (pick one agent, set language, update, or inspect first)</summary>
 
 Jump straight to a specific agent, pick your language, or safely update an existing setup:
 
@@ -41,33 +49,29 @@ curl -fsSL https://tuik.ai/install.sh | bash -s -- --agent tuik-linkedin-agent -
 curl -fsSL https://tuik.ai/install.sh -o install.sh && less install.sh
 ```
 
----
-
-## 📱 See the agents in action
+</details>
 
 <table align="center">
   <tr>
-    <td align="center" valign="top" width="50%">
-      <a href="for-founders/tuikbrain-agent/README.md"><img src="assets/examples/second-brain-telegram.jpg" alt="Second Brain Agent running in Telegram saving books, ideas, and open consultation follow-ups" width="280" /></a><br/>
-      <a href="for-founders/tuikbrain-agent/README.md"><strong>Second Brain Agent</strong></a><br/>
-      Saves books, ideas, and open follow-ups from one chat.
+    <td align="center" valign="top" width="25%">
+      <a href="for-founders/tuikbrain-agent/README.md"><img src="assets/examples/second-brain-telegram.jpg" alt="Second Brain Agent running in Telegram saving books, ideas, and open consultation follow-ups" width="195" /></a><br/>
+      <a href="for-founders/tuikbrain-agent/README.md"><strong>Second Brain</strong></a><br/>
+      Saves notes, books, and follow-ups from chat.
     </td>
-    <td align="center" valign="top" width="50%">
-      <a href="for-companies/tuik-lead-sourcing-agent/README.md"><img src="assets/examples/lead-sourcing-telegram.jpg" alt="Lead Sourcing Agent running in Telegram showing a 6-cluster X buyer intent sweep plan with estimated cost before running" width="280" /></a><br/>
-      <a href="for-companies/tuik-lead-sourcing-agent/README.md"><strong>Lead Sourcing Agent</strong></a><br/>
-      Plans a 6-cluster buyer sweep with cost estimate before running.
+    <td align="center" valign="top" width="25%">
+      <a href="for-companies/tuik-lead-sourcing-agent/README.md"><img src="assets/examples/lead-sourcing-telegram.jpg" alt="Lead Sourcing Agent running in Telegram showing a 6-cluster X buyer intent sweep plan with estimated cost before running" width="195" /></a><br/>
+      <a href="for-companies/tuik-lead-sourcing-agent/README.md"><strong>Lead Sourcing</strong></a><br/>
+      Plans a 6-cluster sweep with cost estimate first.
     </td>
-  </tr>
-  <tr>
-    <td align="center" valign="top" width="50%">
-      <a href="for-founders/tuik-competitor-analysis-agent/README.md"><img src="assets/examples/competitor-analysis-telegram.jpg" alt="Competitor Analysis Agent running in Telegram generating a Tuik vs Lindy 2x2 market positioning chart" width="280" /></a><br/>
-      <a href="for-founders/tuik-competitor-analysis-agent/README.md"><strong>Competitor Analysis Agent</strong></a><br/>
-      Builds a live 2x2 positioning map right inside Telegram.
+    <td align="center" valign="top" width="25%">
+      <a href="for-founders/tuik-competitor-analysis-agent/README.md"><img src="assets/examples/competitor-analysis-telegram.jpg" alt="Competitor Analysis Agent running in Telegram generating a Tuik vs Lindy 2x2 market positioning chart" width="195" /></a><br/>
+      <a href="for-founders/tuik-competitor-analysis-agent/README.md"><strong>Competitor Analysis</strong></a><br/>
+      Builds a live 2x2 positioning map in Telegram.
     </td>
-    <td align="center" valign="top" width="50%">
-      <a href="for-founders/tuik-linkedin-agent/README.md"><img src="assets/examples/linkedin-agent-telegram.jpg" alt="LinkedIn Agent running in Telegram offering infographic visual options with one-tap approval buttons" width="280" /></a><br/>
+    <td align="center" valign="top" width="25%">
+      <a href="for-founders/tuik-linkedin-agent/README.md"><img src="assets/examples/linkedin-agent-telegram.jpg" alt="LinkedIn Agent running in Telegram offering infographic visual options with one-tap approval buttons" width="195" /></a><br/>
       <a href="for-founders/tuik-linkedin-agent/README.md"><strong>LinkedIn Agent</strong></a><br/>
-      Pitches infographic options with one-tap approval buttons.
+      Pitches visuals with one-tap approval buttons.
     </td>
   </tr>
 </table>
@@ -131,6 +135,8 @@ Warm, private everyday companions on Telegram.
 Every agent works in any language. Pick from 29 built-in languages during setup (including English, Spanish, Portuguese, French, German, Italian, Dutch, Chinese, Japanese, Korean, Arabic, Hebrew, and regional variants like Brazilian Portuguese and Mexican Spanish), or type any other language you want. You can also write or send voice notes in another language anytime. (English Coach Agent always teaches English as the target language while coaching you in your chosen language.)
 
 ---
+
+How this stays free forever: some optional server and API links below are partner links (at no extra cost to you), and companies hire us at [tuik.ai](https://tuik.ai) for custom private builds. Everything here is MIT-licensed and works with any server or direct signup.
 
 ## 🖥️ Do you need a 24/7 cloud server?
 
