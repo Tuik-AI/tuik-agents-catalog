@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/avatar.png" alt="Project Manager Agent" width="96" height="96" />
+  <img src="assets/slack-icon.png" alt="Project Manager Agent" width="120" />
 </p>
 
 <h1 align="center">📋 Project Manager Agent</h1>

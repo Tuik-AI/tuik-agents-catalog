@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.png" alt="Second Brain Agent" width="120" />
+</p>
+
 <h1 align="center">🧠 Second Brain Agent (Telegram)</h1>
 
 <p align="center">

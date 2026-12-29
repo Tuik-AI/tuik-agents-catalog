@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.png" alt="Parenting Agent" width="120" />
+</p>
+
 <h1 align="center">💛 Parenting Agent</h1>
 
 <p align="center">

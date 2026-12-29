@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.png" alt="English Coach Agent" width="120" />
+</p>
+
 <h1 align="center">🇬🇧 English Coach Agent 🇺🇸</h1>
 
 <p align="center">

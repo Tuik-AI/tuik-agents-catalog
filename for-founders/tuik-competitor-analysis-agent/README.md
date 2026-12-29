@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.png" alt="Competitor Analysis Agent" width="120" />
+</p>
+
 <h1 align="center">🎯 Competitor Analysis Agent</h1>
 
 <p align="center">

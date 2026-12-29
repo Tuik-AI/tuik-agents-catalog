@@ -1,5 +1,5 @@
 <p align="center">
-  <img src="assets/avatar.png" alt="Recruiter Agent" width="96" height="96" />
+  <img src="assets/slack-icon.png" alt="Recruiter Agent" width="120" />
 </p>
 
 <h1 align="center">🤝 Recruiter Agent</h1>

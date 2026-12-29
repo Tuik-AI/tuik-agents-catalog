@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.png" alt="LinkedIn Agent" width="120" />
+</p>
+
 <h1 align="center">✍️ LinkedIn Agent</h1>
 
 <p align="center">
