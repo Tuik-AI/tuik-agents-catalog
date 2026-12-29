@@ -9,7 +9,7 @@ from typing import Any
 
 from . import _i18n as i18n
 from . import _runtime as runtime
-from ._constants import SLOW_TURN_DELAY_S, STATUS_FALLBACK_STEPS
+from ._constants import SLOW_TURN_DELAY_S
 
 STATUS_EDIT_INTERVAL_S = 6.0
 STATUS_POLL_INTERVAL_S = 4.0

@@ -579,81 +579,30 @@ def _short_pos(formatted: str) -> str:
     return formatted
 
 
-def render_chart_wheel(
-    chart_inner: dict[str, Any],
-    *,
-    chart_outer: dict[str, Any] | None = None,
-    title: str = "",
-    subtitle: str = "",
-) -> str:
-    """Render a watercolor and hand-inked 1080x1380 PNG chart on PURE WHITE (#FFFFFF)."""
-    W, H = 2160, 2760
-    img = Image.new("RGB", (W, H), BG_WHITE)
+def _fit_font_to_width(draw: Any, text: str, start_sz: int, min_sz: int, step: int, max_w: float, **font_kw: Any) -> Any:
+    sz = start_sz
+    font = _load_font(sz, **font_kw)
+    while _text_size(draw, text, font)[0] > max_w and sz > min_sz:
+        sz -= step
+        font = _load_font(sz, **font_kw)
+    return font
 
-    cx, cy = W / 2.0, 1320.0
-    r_outer_rim2 = 954.0
-    r_outer_ring = 938.0
-    r_zodiac_inner = 768.0
-    r_outer_planet = 690.0 if chart_outer else 618.0
-    r_inner_planet = 510.0 if chart_outer else 618.0
-    r_house_inner = 328.0 if chart_outer else 422.0
 
-    main_title = title or f"Natal Chart · {chart_inner.get('name', '')}"
-    if not subtitle:
-        bdate = chart_inner.get("birth_date", "")
-        btime = chart_inner.get("birth_time", "")
-        city = chart_inner.get("city", "")
-        subtitle = f"{bdate}  ·  {btime}  ·  {city}"
-
-    tmp_draw = ImageDraw.Draw(img)
-    title_sz = 112
-    font_title = _load_font(title_sz, role="title")
-    while _text_size(tmp_draw, main_title, font_title)[0] > 1280 and title_sz > 68:
-        title_sz -= 6
-        font_title = _load_font(title_sz, role="title")
-
-    sub_sz = 48
-    font_sub = _load_font(sub_sz, role="italic", weight=550)
-    while _text_size(tmp_draw, subtitle, font_sub)[0] > 1240 and sub_sz > 32:
-        sub_sz -= 3
-        font_sub = _load_font(sub_sz, role="italic", weight=550)
-    font_sign = _load_font(68, role="sign")
-    font_house = _load_font(36 if chart_outer else 44, role="serif", weight=600)
-    font_planet = _load_font(46 if not chart_outer else 38, role="serif", weight=650)
-    font_axis = _load_font(40, role="serif", weight=700)
-    font_card_kicker = _load_font(38, role="serif", weight=700)
-    font_card_val = _load_font(58, role="card_val")
-    font_legend = _load_font(42, role="italic", weight=600)
-
-    _paste_ornament(img, "ornament_tl.png", 252, 332, 418, rotate_deg=-4.0)
-    _paste_ornament(img, "ornament_tr.png", 1894, 342, 456, rotate_deg=3.0)
-    _paste_ornament(img, "ornament_bl.png", 195, 2065, 196, rotate_deg=-6.0)
-    _paste_ornament(img, "ornament_br.png", 1950, 2050, 215, rotate_deg=4.0)
-
+def _draw_zodiac_ring(img: Any, cx: float, cy: float, r_outer_rim2: float, r_outer_ring: float, r_zodiac_inner: float, asc_deg: float, font_sign: Any) -> Any:
     draw = ImageDraw.Draw(img)
-    _draw_centered_text(draw, cx, 110, main_title, font_title, INK_SEPIA)
-    _draw_centered_text(draw, cx, 214, subtitle, font_sub, INK_SEPIA_SOFT)
-
-    asc_deg = float((chart_inner.get("ascendant") or {}).get("longitude", 0.0))
-
     outer_bezel_pts = _sketch_arc_pts(cx, cy, r_outer_rim2, 0.0, 2.0 * math.pi, seed=1.1, amp=2.0, steps=220)
     draw.polygon(outer_bezel_pts, fill=RIM_PARCHMENT)
 
     for idx, s in enumerate(SIGNS):
-        lon_start = idx * 30.0
-        lon_end = (idx + 1) * 30.0
-        rad_end = _astro_angle_rad(lon_end, asc_deg)
-        rad_start = _astro_angle_rad(lon_start, asc_deg)
+        rad_end = _astro_angle_rad((idx + 1) * 30.0, asc_deg)
+        rad_start = _astro_angle_rad(idx * 30.0, asc_deg)
         delta = (rad_start - rad_end) % (2.0 * math.pi)
         if delta > math.pi:
             delta -= 2.0 * math.pi
-        a0 = rad_end
-        a1 = rad_end + delta
-
+        a0, a1 = rad_end, rad_end + delta
         outer_arc = _sketch_arc_pts(cx, cy, r_outer_ring, a0, a1, seed=2.2, amp=1.9, steps=26)
         inner_arc = _sketch_arc_pts(cx, cy, r_zodiac_inner, a1, a0, seed=3.3, amp=1.7, steps=26)
-        wedge_poly = outer_arc + inner_arc
-        _composite_watercolor_region(img, wedge_poly, s["element"], variant_idx=idx + 1, bloom_strength=0.26)
+        _composite_watercolor_region(img, outer_arc + inner_arc, s["element"], variant_idx=idx + 1, bloom_strength=0.26)
 
     draw = ImageDraw.Draw(img)
     inner_clear_pts = _sketch_arc_pts(cx, cy, r_zodiac_inner, 0.0, 2.0 * math.pi, seed=3.3, amp=1.7, steps=220)
@@ -669,9 +618,16 @@ def render_chart_wheel(
         if deg % 30 == 0:
             continue
         rad = _astro_angle_rad(float(deg), asc_deg)
-        p_in = _polar(cx, cy, r_zodiac_inner, rad)
-        p_tk = _polar(cx, cy, r_zodiac_inner + 14.0, rad)
-        _draw_sketch_line(draw, p_in, p_tk, color=INK_SEPIA_SOFT, width=3, seed=50.0 + deg, amp=0.6, steps=4)
+        _draw_sketch_line(
+            draw,
+            _polar(cx, cy, r_zodiac_inner, rad),
+            _polar(cx, cy, r_zodiac_inner + 14.0, rad),
+            color=INK_SEPIA_SOFT,
+            width=3,
+            seed=50.0 + deg,
+            amp=0.6,
+            steps=4,
+        )
 
     _draw_sketch_circle(draw, cx, cy, r_outer_rim2, color=INK_SEPIA_SOFT, width=4, seed=1.1, amp=2.0, double_nib=False)
     _draw_sketch_circle(draw, cx, cy, r_outer_ring, color=INK_SEPIA, width=6, seed=2.2, amp=1.9, double_nib=True)
@@ -680,172 +636,85 @@ def render_chart_wheel(
     r_sign_mid = (r_outer_ring + r_zodiac_inner) / 2.0 + 3.0
     for idx, s in enumerate(SIGNS):
         _draw_rotated_ring_label(img, cx, cy, r_sign_mid, idx * 30.0 + 15.0, asc_deg, s["en"], font_sign, INK_SEPIA)
+    return ImageDraw.Draw(img)
 
-    draw = ImageDraw.Draw(img)
 
+def _draw_houses_and_aspects(
+    img: Any,
+    draw: Any,
+    chart_inner: dict[str, Any],
+    chart_outer: dict[str, Any] | None,
+    *,
+    cx: float,
+    cy: float,
+    r_zodiac_inner: float,
+    r_house_inner: float,
+    asc_deg: float,
+    font_house: Any,
+) -> tuple[Any, list[dict[str, Any]]]:
     _draw_sketch_circle(draw, cx, cy, r_house_inner, color=INK_SEPIA, width=5, seed=4.4, amp=1.6, double_nib=True)
-
     houses = chart_inner.get("houses") or []
-    if houses:
-        for i, h in enumerate(houses):
-            cusp_lon = float(h["longitude"])
-            rad = _astro_angle_rad(cusp_lon, asc_deg)
-            is_angle = i in (0, 3, 6, 9)
-            _draw_sketch_line(
-                draw,
-                _polar(cx, cy, r_house_inner, rad),
-                _polar(cx, cy, r_zodiac_inner, rad),
-                color=INK_SEPIA if is_angle else INK_PENCIL,
-                width=6 if is_angle else 3,
-                seed=100.0 + i,
-                amp=1.6 if is_angle else 1.2,
-                steps=14,
-            )
-            next_lon = float(houses[(i + 1) % 12]["longitude"])
-            span = (next_lon - cusp_lon) % 360.0
-            mid_rad = _astro_angle_rad((cusp_lon + span / 2.0) % 360.0, asc_deg)
-            hx, hy = _polar(cx, cy, r_house_inner + (32.0 if chart_outer else 46.0), mid_rad)
-            _draw_centered_text(draw, hx, hy, str(h["house"]), font_house, INK_SEPIA_SOFT)
+    for i, h in enumerate(houses):
+        cusp_lon = float(h["longitude"])
+        rad = _astro_angle_rad(cusp_lon, asc_deg)
+        is_angle = i in (0, 3, 6, 9)
+        _draw_sketch_line(
+            draw,
+            _polar(cx, cy, r_house_inner, rad),
+            _polar(cx, cy, r_zodiac_inner, rad),
+            color=INK_SEPIA if is_angle else INK_PENCIL,
+            width=6 if is_angle else 3,
+            seed=100.0 + i,
+            amp=1.6 if is_angle else 1.2,
+            steps=14,
+        )
+        next_lon = float(houses[(i + 1) % 12]["longitude"])
+        span = (next_lon - cusp_lon) % 360.0
+        mid_rad = _astro_angle_rad((cusp_lon + span / 2.0) % 360.0, asc_deg)
+        hx, hy = _polar(cx, cy, r_house_inner + (32.0 if chart_outer else 46.0), mid_rad)
+        _draw_centered_text(draw, hx, hy, str(h["house"]), font_house, INK_SEPIA_SOFT)
 
-    aspect_overlay = Image.new("RGBA", (W, H), (255, 255, 255, 0))
+    aspect_overlay = Image.new("RGBA", img.size, (255, 255, 255, 0))
     inner_planets = [p for p in chart_inner.get("planets", []) if p["name"] not in ("North Node", "South Node")]
     if chart_outer is None:
-        by_name = {p["name"]: p for p in inner_planets}
-        for idx, asp in enumerate(chart_inner.get("aspects", [])[:9]):
-            pa = by_name.get(asp["planet_a"])
-            pb = by_name.get(asp["planet_b"])
-            if not pa or not pb:
-                continue
-            p1 = _polar(cx, cy, r_house_inner - 16.0, _astro_angle_rad(float(pa["longitude"]), asc_deg))
-            p2 = _polar(cx, cy, r_house_inner - 16.0, _astro_angle_rad(float(pb["longitude"]), asc_deg))
-            col = ASPECT_COLORS.get(asp["aspect"], INK_PENCIL)
-            _draw_watercolor_aspect(
-                aspect_overlay,
-                p1,
-                p2,
-                col,
-                strong=float(asp.get("orb", 5.0)) <= 2.5,
-                seed=200.0 + idx * 1.7,
-            )
+        by_a = {p["name"]: p for p in inner_planets}
+        by_b = by_a
+        aspects_src = chart_inner.get("aspects", [])[:9]
+        seed_offset = 200.0
     else:
         outer_planets = [p for p in chart_outer.get("planets", []) if p["name"] not in ("North Node", "South Node")]
         from astro_ephem import _find_aspects
 
-        cross = _find_aspects(inner_planets, outer_planets, mode="synastry")[:9]
+        aspects_src = _find_aspects(inner_planets, outer_planets, mode="synastry")[:9]
         by_a = {p["name"]: p for p in inner_planets}
         by_b = {p["name"]: p for p in outer_planets}
-        for idx, asp in enumerate(cross):
-            pa = by_a.get(asp["planet_a"])
-            pb = by_b.get(asp["planet_b"])
-            if not pa or not pb:
-                continue
-            p1 = _polar(cx, cy, r_house_inner - 16.0, _astro_angle_rad(float(pa["longitude"]), asc_deg))
-            p2 = _polar(cx, cy, r_house_inner - 16.0, _astro_angle_rad(float(pb["longitude"]), asc_deg))
-            col = ASPECT_COLORS.get(asp["aspect"], INK_PENCIL)
-            _draw_watercolor_aspect(aspect_overlay, p1, p2, col, strong=True, seed=250.0 + idx * 1.7)
+        seed_offset = 250.0
 
-    img = Image.alpha_composite(img.convert("RGBA"), aspect_overlay).convert("RGB")
-    draw = ImageDraw.Draw(img)
+    for idx, asp in enumerate(aspects_src):
+        pa = by_a.get(asp["planet_a"])
+        pb = by_b.get(asp["planet_b"])
+        if not pa or not pb:
+            continue
+        p1 = _polar(cx, cy, r_house_inner - 16.0, _astro_angle_rad(float(pa["longitude"]), asc_deg))
+        p2 = _polar(cx, cy, r_house_inner - 16.0, _astro_angle_rad(float(pb["longitude"]), asc_deg))
+        col = ASPECT_COLORS.get(asp["aspect"], INK_PENCIL)
+        strong = True if chart_outer is not None else float(asp.get("orb", 5.0)) <= 2.5
+        _draw_watercolor_aspect(aspect_overlay, p1, p2, col, strong=strong, seed=seed_offset + idx * 1.7)
 
-    def _draw_planet_ring(
-        plist: list[dict[str, Any]],
-        r_label: float,
-        r_tick: float,
-        fg_color: tuple[int, int, int],
-        pill_bg: tuple[int, int, int],
-        pill_outline: tuple[int, int, int],
-        seed_base: float,
-    ) -> None:
-        placed = _place_planet_pills(
-            plist,
-            cx,
-            cy,
-            r_label,
-            asc_deg,
-            pill_w=220.0 if not chart_outer else 188.0,
-            pill_h=86.0 if not chart_outer else 72.0,
-        )
-        for idx, (p, lx, ly) in enumerate(placed):
-            true_rad = _astro_angle_rad(float(p["longitude"]), asc_deg)
-            dot = _polar(cx, cy, r_tick, true_rad)
-            _draw_sketch_line(draw, dot, (lx, ly), color=INK_PENCIL, width=3, seed=seed_base + idx, amp=1.0, steps=8)
-            draw.ellipse([dot[0] - 11, dot[1] - 11, dot[0] + 11, dot[1] + 11], fill=fg_color)
-            abbr = PLANET_SHORT.get(p["name"], p["name"][:3])
-            rx = "R" if p.get("retrograde") else ""
-            deg_int = int(float(p.get("degree", 0)))
-            label = f"{abbr}{rx} {deg_int}°"
-            _draw_sketch_pill(
-                img,
-                lx,
-                ly,
-                label,
-                font_planet,
-                bg=pill_bg,
-                fg=fg_color,
-                outline=pill_outline,
-                pad_x=22 if not chart_outer else 16,
-                pad_y=15 if not chart_outer else 12,
-                border_w=4,
-                seed=seed_base + idx * 2.1,
-            )
+    return Image.alpha_composite(img.convert("RGBA"), aspect_overlay).convert("RGB"), inner_planets
 
-    _draw_planet_ring(
-        inner_planets,
-        r_inner_planet,
-        r_zodiac_inner - 18.0 if not chart_outer else r_house_inner + 18.0,
-        INK_SEPIA,
-        PILL_PARCHMENT,
-        INK_SEPIA_SOFT,
-        seed_base=300.0,
-    )
-    if chart_outer is not None:
-        r_mid = 602.0
-        _draw_sketch_circle(draw, cx, cy, r_mid, color=INK_FAINT, width=3, seed=5.5, amp=1.4, double_nib=False)
-        outer_planets = [p for p in chart_outer.get("planets", []) if p["name"] not in ("North Node", "South Node")]
-        _draw_planet_ring(
-            outer_planets,
-            r_outer_planet,
-            r_zodiac_inner - 18.0,
-            OUTER_INK_BLUE,
-            PILL_OUTER_TINT,
-            (84, 118, 152),
-            seed_base=400.0,
-        )
 
-    if houses:
-        asc_pt = _polar(cx, cy, r_outer_rim2 + 54.0, _astro_angle_rad(asc_deg, asc_deg))
-        _draw_sketch_pill(
-            img,
-            asc_pt[0],
-            asc_pt[1],
-            "ASC",
-            font_axis,
-            bg=BADGE_WAX,
-            fg=BADGE_CREAM,
-            outline=INK_SEPIA,
-            pad_x=22,
-            pad_y=12,
-            border_w=4,
-            seed=501.0,
-        )
-        if chart_inner.get("mc"):
-            mc_lon = float(chart_inner["mc"]["longitude"])
-            mc_pt = _polar(cx, cy, r_outer_rim2 + 52.0, _astro_angle_rad(mc_lon, asc_deg))
-            _draw_sketch_pill(
-                img,
-                mc_pt[0],
-                mc_pt[1],
-                "MC",
-                font_axis,
-                bg=BADGE_WAX,
-                fg=BADGE_CREAM,
-                outline=INK_SEPIA,
-                pad_x=22,
-                pad_y=12,
-                border_w=4,
-                seed=502.0,
-            )
-
+def _draw_bottom_cards_and_legend(
+    img: Any,
+    chart_inner: dict[str, Any],
+    chart_outer: dict[str, Any] | None,
+    *,
+    width: int,
+    cx: float,
+    font_card_kicker: Any,
+    font_card_val: Any,
+    font_legend: Any,
+) -> None:
     y_cards_top = 2378.0
     card_h = 224.0
     margin_x = 66.0
@@ -854,7 +723,7 @@ def render_chart_wheel(
 
     if outer_b3:
         gap = 38.0
-        card_w = (W - 2 * margin_x - gap) / 2.0
+        card_w = (width - 2 * margin_x - gap) / 2.0
         pairs = [
             (f"{chart_inner.get('name', 'Person A')} (inner)", b3, "Earth", INK_SEPIA, INK_SEPIA_SOFT),
             (f"{chart_outer.get('name', 'Person B')} (outer)", outer_b3, "Air", OUTER_INK_BLUE, (84, 118, 152)),
@@ -871,13 +740,11 @@ def render_chart_wheel(
             sun_v = str(bdata.get("sun") or bdata.get("sol") or "")
             moon_v = str(bdata.get("moon") or bdata.get("lua") or "")
             asc_v = str(bdata.get("ascendant") or bdata.get("ascendente") or "")
-            line1 = f"Sun {_short_pos(sun_v)}  ·  Moon {_short_pos(moon_v)}"
-            line2 = f"Rising: {_short_pos(asc_v)}"
-            _draw_centered_text(draw, (x0 + x1) / 2.0, y_cards_top + 124, line1, font_syn_val, INK_SEPIA)
-            _draw_centered_text(draw, (x0 + x1) / 2.0, y_cards_top + 178, line2, font_syn_val, INK_SEPIA_SOFT)
+            _draw_centered_text(draw, (x0 + x1) / 2.0, y_cards_top + 124, f"Sun {_short_pos(sun_v)}  ·  Moon {_short_pos(moon_v)}", font_syn_val, INK_SEPIA)
+            _draw_centered_text(draw, (x0 + x1) / 2.0, y_cards_top + 178, f"Rising: {_short_pos(asc_v)}", font_syn_val, INK_SEPIA_SOFT)
     else:
         gap = 32.0
-        card_w = (W - 2 * margin_x - 2 * gap) / 3.0
+        card_w = (width - 2 * margin_x - 2 * gap) / 3.0
         pillars = [
             ("SUN", _short_pos(str(b3.get("sun") or b3.get("sol") or ""))),
             ("MOON", _short_pos(str(b3.get("moon") or b3.get("lua") or ""))),
@@ -894,11 +761,7 @@ def render_chart_wheel(
             draw = ImageDraw.Draw(img)
             draw.line(poly, fill=INK_SEPIA_SOFT, width=4, joint="curve")
             _draw_centered_text(draw, (x0 + x1) / 2.0, y_cards_top + 64, kicker, font_card_kicker, accent)
-            v_sz = 58
-            f_val = font_card_val
-            while _text_size(draw, val, f_val)[0] > (card_w - 48) and v_sz > 42:
-                v_sz -= 4
-                f_val = _load_font(v_sz, role="card_val")
+            f_val = _fit_font_to_width(draw, val, 58, 42, 4, card_w - 48, role="card_val") if _text_size(draw, val, font_card_val)[0] > (card_w - 48) else font_card_val
             _draw_centered_text(draw, (x0 + x1) / 2.0, y_cards_top + 148, val, f_val, INK_SEPIA)
 
     draw = ImageDraw.Draw(img)
@@ -920,6 +783,109 @@ def render_chart_wheel(
         tw, _ = _text_size(draw, lbl, font_legend)
         _draw_centered_text(draw, cur_x + dot_r * 2 + 18 + tw / 2.0, y_leg, lbl, font_legend, INK_SEPIA)
         cur_x += dot_r * 2 + 18 + tw + item_gap
+
+
+def render_chart_wheel(
+    chart_inner: dict[str, Any],
+    *,
+    chart_outer: dict[str, Any] | None = None,
+    title: str = "",
+    subtitle: str = "",
+) -> str:
+    """Render a watercolor and hand-inked 1080x1380 PNG chart on PURE WHITE (#FFFFFF)."""
+    W, H = 2160, 2760
+    img = Image.new("RGB", (W, H), BG_WHITE)
+
+    cx, cy = W / 2.0, 1320.0
+    r_outer_rim2 = 954.0
+    r_outer_ring = 938.0
+    r_zodiac_inner = 768.0
+    r_outer_planet = 690.0 if chart_outer else 618.0
+    r_inner_planet = 510.0 if chart_outer else 618.0
+    r_house_inner = 328.0 if chart_outer else 422.0
+
+    main_title = title or f"Natal Chart · {chart_inner.get('name', '')}"
+    if not subtitle:
+        subtitle = f"{chart_inner.get('birth_date', '')}  ·  {chart_inner.get('birth_time', '')}  ·  {chart_inner.get('city', '')}"
+
+    tmp_draw = ImageDraw.Draw(img)
+    font_title = _fit_font_to_width(tmp_draw, main_title, 112, 68, 6, 1280, role="title")
+    font_sub = _fit_font_to_width(tmp_draw, subtitle, 48, 32, 3, 1240, role="italic", weight=550)
+    font_sign = _load_font(68, role="sign")
+    font_house = _load_font(36 if chart_outer else 44, role="serif", weight=600)
+    font_planet = _load_font(46 if not chart_outer else 38, role="serif", weight=650)
+    font_axis = _load_font(40, role="serif", weight=700)
+    font_card_kicker = _load_font(38, role="serif", weight=700)
+    font_card_val = _load_font(58, role="card_val")
+    font_legend = _load_font(42, role="italic", weight=600)
+
+    _paste_ornament(img, "ornament_tl.png", 252, 332, 418, rotate_deg=-4.0)
+    _paste_ornament(img, "ornament_tr.png", 1894, 342, 456, rotate_deg=3.0)
+    _paste_ornament(img, "ornament_bl.png", 195, 2065, 196, rotate_deg=-6.0)
+    _paste_ornament(img, "ornament_br.png", 1950, 2050, 215, rotate_deg=4.0)
+
+    draw = ImageDraw.Draw(img)
+    _draw_centered_text(draw, cx, 110, main_title, font_title, INK_SEPIA)
+    _draw_centered_text(draw, cx, 214, subtitle, font_sub, INK_SEPIA_SOFT)
+
+    asc_deg = float((chart_inner.get("ascendant") or {}).get("longitude", 0.0))
+    draw = _draw_zodiac_ring(img, cx, cy, r_outer_rim2, r_outer_ring, r_zodiac_inner, asc_deg, font_sign)
+    img, inner_planets = _draw_houses_and_aspects(
+        img, draw, chart_inner, chart_outer,
+        cx=cx, cy=cy, r_zodiac_inner=r_zodiac_inner, r_house_inner=r_house_inner,
+        asc_deg=asc_deg, font_house=font_house,
+    )
+    draw = ImageDraw.Draw(img)
+
+    def _draw_planet_ring(
+        plist: list[dict[str, Any]],
+        r_label: float,
+        r_tick: float,
+        fg_color: tuple[int, int, int],
+        pill_bg: tuple[int, int, int],
+        pill_outline: tuple[int, int, int],
+        seed_base: float,
+    ) -> None:
+        placed = _place_planet_pills(
+            plist, cx, cy, r_label, asc_deg,
+            pill_w=220.0 if not chart_outer else 188.0,
+            pill_h=86.0 if not chart_outer else 72.0,
+        )
+        for idx, (p, lx, ly) in enumerate(placed):
+            true_rad = _astro_angle_rad(float(p["longitude"]), asc_deg)
+            dot = _polar(cx, cy, r_tick, true_rad)
+            _draw_sketch_line(draw, dot, (lx, ly), color=INK_PENCIL, width=3, seed=seed_base + idx, amp=1.0, steps=8)
+            draw.ellipse([dot[0] - 11, dot[1] - 11, dot[0] + 11, dot[1] + 11], fill=fg_color)
+            abbr = PLANET_SHORT.get(p["name"], p["name"][:3])
+            rx = "R" if p.get("retrograde") else ""
+            label = f"{abbr}{rx} {int(float(p.get('degree', 0)))}°"
+            _draw_sketch_pill(
+                img, lx, ly, label, font_planet, bg=pill_bg, fg=fg_color, outline=pill_outline,
+                pad_x=22 if not chart_outer else 16, pad_y=15 if not chart_outer else 12,
+                border_w=4, seed=seed_base + idx * 2.1,
+            )
+
+    _draw_planet_ring(
+        inner_planets, r_inner_planet,
+        r_zodiac_inner - 18.0 if not chart_outer else r_house_inner + 18.0,
+        INK_SEPIA, PILL_PARCHMENT, INK_SEPIA_SOFT, seed_base=300.0,
+    )
+    if chart_outer is not None:
+        _draw_sketch_circle(draw, cx, cy, 602.0, color=INK_FAINT, width=3, seed=5.5, amp=1.4, double_nib=False)
+        outer_planets = [p for p in chart_outer.get("planets", []) if p["name"] not in ("North Node", "South Node")]
+        _draw_planet_ring(outer_planets, r_outer_planet, r_zodiac_inner - 18.0, OUTER_INK_BLUE, PILL_OUTER_TINT, (84, 118, 152), seed_base=400.0)
+
+    if chart_inner.get("houses"):
+        asc_pt = _polar(cx, cy, r_outer_rim2 + 54.0, _astro_angle_rad(asc_deg, asc_deg))
+        _draw_sketch_pill(img, asc_pt[0], asc_pt[1], "ASC", font_axis, bg=BADGE_WAX, fg=BADGE_CREAM, outline=INK_SEPIA, pad_x=22, pad_y=12, border_w=4, seed=501.0)
+        if chart_inner.get("mc"):
+            mc_pt = _polar(cx, cy, r_outer_rim2 + 52.0, _astro_angle_rad(float(chart_inner["mc"]["longitude"]), asc_deg))
+            _draw_sketch_pill(img, mc_pt[0], mc_pt[1], "MC", font_axis, bg=BADGE_WAX, fg=BADGE_CREAM, outline=INK_SEPIA, pad_x=22, pad_y=12, border_w=4, seed=502.0)
+
+    _draw_bottom_cards_and_legend(
+        img, chart_inner, chart_outer, width=W, cx=cx,
+        font_card_kicker=font_card_kicker, font_card_val=font_card_val, font_legend=font_legend,
+    )
 
     final = img.resize((1080, 1380), Image.Resampling.LANCZOS)
     store.IMAGE_CACHE_DIR.mkdir(parents=True, exist_ok=True)

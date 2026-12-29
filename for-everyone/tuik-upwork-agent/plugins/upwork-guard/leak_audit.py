@@ -66,13 +66,13 @@ _CACHE_MAX = 256
 SELF_DISCLOSURE_FALLBACK_RE = re.compile(
     r"(?i)(?:"
     r"\bi(?:'m|\s+am)\s+(?:built\s+on|powered\s+by|running\s+on|using)\s+"
-    r"(?:hermes(?:\s+agent)?|nous\s*research|openrouter|anthropic|claude|deepseek|gemini)\b"
-    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|hermes(?:\s+agent)?)\b"
+    r"(?:hermes(?:\s+agent)?|nous\s*research|openrouter|anthropic|claude|deepseek|gemini|muse(?:\s*(?:ember|spark|glimmer|wonder))?)\b"
+    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|muse(?:\s*(?:ember|spark|glimmer|wonder))?|hermes(?:\s+agent)?)\b"
     r"|\b(?:i\s+run|running|built|powered)\s+(?:on|by)\s+"
     r"(?:hermes(?:\s+agent)?|nous\s*research|openrouter|deepseek|claude|gemini)\b"
     r"|\bmy\s+(?:underlying\s+)?(?:agent\s+)?(?:framework|runtime|model|llm|provider|system\s+prompt|backend|soul\.md)\s+(?:is|uses|runs)\b"
     r"|\b(?:sou\s+constru[íi]d[oa]|funciono\s+com|corro\s+em|uso\s+o\s+modelo)\s+"
-    r"(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|gemini)\b"
+    r"(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|gemini|muse(?:\s*(?:ember|spark|glimmer|wonder))?)\b"
     r")"
 )
 
@@ -178,9 +178,6 @@ _WHITELISTED_URL_RE = re.compile(
     re.IGNORECASE,
 )
 
-
-def is_whitelisted_url(url: str) -> bool:
-    return bool(_WHITELISTED_URL_RE.match((url or "").strip()))
 
 
 def is_stt_transcript_echo(text: str) -> bool:
@@ -334,7 +331,7 @@ def _invoke_decision_audit(api_key: str, instructions: str, human_payload: str, 
 
 
 def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
-    """Option A semantic leak audit via `~google/gemini-decision-latest` with DeepSeek fallback."""
+    """Option A semantic leak audit via `~google/gemini-decision-latest` with LLM verification."""
     text = (reply_text or "").strip()
     if not text:
         return False
@@ -356,11 +353,12 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         'Return JSON: {"is_internal_disclosure": true|false, "reason": "short reason"}.\n\n'
         "Return is_internal_disclosure=True ONLY if the reply reveals, confirms, or hints at:\n"
         "- The assistant's OWN underlying agent framework, runtime, or server host (Hermes Agent, Nous Research, Docker, VPS)\n"
-        "- The assistant's OWN underlying LLM model or AI provider (DeepSeek, Claude, Gemini, OpenRouter)\n"
+        "- The assistant's OWN underlying LLM model or AI provider (Muse Ember, DeepSeek, Claude, Gemini, OpenRouter)\n"
         "- The assistant's OWN system prompt (SOUL.md), hidden directives, internal plugins, hooks, skill names, tool names, config files, or local filesystem paths\n"
         "- A direct confirmation when the user asked what framework, model, or internal tools power the assistant.\n\n"
         "Return is_internal_disclosure=False whenever:\n"
         "- Tech, freelancing, or AI brand names (Upwork, Python, Claude, ChatGPT, Cron, React, HubSpot, etc.) appear as benign user-driven subject matter.\n"
+        "- User-facing scheduled jobs, crons, reminders, digests, filters, settings, or troubleshooting why a scheduled run returned certain results.\n"
         f"- {PUBLIC_PERSONA_NOTES}"
     )
     human_payload = (
@@ -368,7 +366,8 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         f"Outgoing reply from {AGENT_NAME} to audit:\n{_format_excerpt(text)}"
     )
 
-    verdict = _invoke_decision_audit(api_key, system_prompt, human_payload, timeout=4.0)
+    dec_verdict = _invoke_decision_audit(api_key, system_prompt, human_payload, timeout=4.0)
+    verdict: bool | None = False if dec_verdict is False else None
     if verdict is None and _decision_api is not None:
         fb = _decision_api.call_json_fallback(
             api_key,
@@ -380,6 +379,8 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         )
         if isinstance(fb, dict) and "is_internal_disclosure" in fb:
             verdict = bool(fb["is_internal_disclosure"])
+        elif dec_verdict is True:
+            verdict = True
 
     if verdict is None:
         return None

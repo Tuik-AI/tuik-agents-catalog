@@ -374,9 +374,7 @@ def is_valid_key_shape(raw_value: str) -> bool:
         return False
     if any(ch.isspace() or ord(ch) < 32 or ord(ch) == 127 for ch in raw_value):
         return False
-    if raw_value.lower().startswith(("http://", "https://")):
-        return False
-    return True
+    return not raw_value.lower().startswith(("http://", "https://"))
 
 
 def _looks_like_secret_token(tok: str) -> bool:

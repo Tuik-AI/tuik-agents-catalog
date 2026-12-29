@@ -239,8 +239,8 @@ def _safe_json_loads(raw: Any, default: Any) -> Any:
             parsed = json.loads(raw)
             if isinstance(parsed, type(default)):
                 return parsed
-        except Exception:
-            pass
+        except (json.JSONDecodeError, TypeError, ValueError):
+            return default
     return default
 
 

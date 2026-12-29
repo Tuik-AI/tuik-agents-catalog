@@ -606,16 +606,6 @@ def reset_turn_budget() -> None:
         _BUDGET_LAST_CALL_TS = 0.0
 
 
-def get_turn_budget_usage() -> dict[str, Any]:
-    limit = get_max_paid_calls_per_turn()
-    idle_s = get_turn_budget_idle_s()
-    now = time.monotonic()
-    with _BUDGET_LOCK:
-        used = _BUDGET_COUNT
-        if used > 0 and _BUDGET_LAST_CALL_TS > 0.0 and idle_s > 0.0 and (now - _BUDGET_LAST_CALL_TS) >= idle_s:
-            used = 0
-    return {"used": used, "limit": limit, "remaining": max(0, limit - used)}
-
 
 def consume_paid_call_budget() -> dict[str, Any] | None:
     global _BUDGET_COUNT, _BUDGET_LAST_CALL_TS

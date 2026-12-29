@@ -361,6 +361,81 @@ def _check_copied_example(raw: str, examples: list[dict[str, Any]], issues: list
             return
 
 
+def _check_title_and_dashes(
+    raw: str, clean_kind: str, title: str, issues: list[str], tips: list[str]
+) -> tuple[str, int, bool, int]:
+    title_to_check = raw if clean_kind == "title" else title.strip()
+    title_len = len(title_to_check)
+    title_ok = True
+    if title_to_check:
+        if title_len > UPWORK_TITLE_MAX_CHARS:
+            title_ok = False
+            issues.append(
+                f"Title is {title_len} characters, which gets cut off on Upwork. Trim it to {UPWORK_TITLE_MAX_CHARS} characters or fewer."
+            )
+        elif title_len < 15:
+            tips.append("Title is very short. Add the exact role or outcome clients search for.")
+        if "|" in title_to_check and title_to_check.count("|") >= 3:
+            tips.append("Too many pipe dividers in the title. Pick one clear specialty instead of listing everything.")
+    dash_count = raw.count("\u2014") + raw.count("\u2013") + raw.count("--")
+    if title_to_check and title_to_check != raw:
+        dash_count += title_to_check.count("\u2014") + title_to_check.count("\u2013") + title_to_check.count("--")
+    if dash_count > 0:
+        issues.append(
+            f"Found {dash_count} long dash mark(s). Replace them with a period, comma, or parentheses so it reads like a real person."
+        )
+    return title_to_check, title_len, title_ok, dash_count
+
+
+def _check_vocabulary(
+    combined_low: str,
+    paragraphs: list[str],
+    never_say: list[Any],
+    issues: list[str],
+) -> bool:
+    tokens = re.findall(r"[a-z]+(?:-[a-z]+)?", combined_low)
+    banned_words = sorted({w for w in tokens if w in BANNED_SINGLE_WORDS})
+    if banned_words:
+        issues.append(f"Robotic buzzwords found: {', '.join(banned_words[:6])}. Swap them for simple everyday words.")
+    banned_phrases = [p for p in BANNED_UPWORK_PHRASES if p in combined_low]
+    if banned_phrases:
+        issues.append(f"Generic template phrasing found: {', '.join(banned_phrases[:4])}. Open with something specific to the client.")
+    opener_hits = sorted({
+        re.sub(r"[^a-z]", "", p.split()[0].lower())
+        for p in paragraphs
+        if p.split() and re.sub(r"[^a-z]", "", p.split()[0].lower()) in BANNED_OPENERS
+    })
+    if opener_hits:
+        issues.append(f"Stiff paragraph openers found: {', '.join(opener_hits[:4])}. Start directly with the point.")
+    custom_hits = [w for w in never_say if str(w).strip() and str(w).strip().lower() in combined_low]
+    if custom_hits:
+        issues.append(f"Uses words from your personal avoid list: {', '.join(custom_hits[:5])}.")
+    return not (banned_words or banned_phrases or opener_hits or custom_hits)
+
+
+def _check_length_and_rhythm(raw: str, clean_kind: str, word_count: int, char_count: int, issues: list[str], tips: list[str]) -> None:
+    if clean_kind == "proposal":
+        if word_count > 260:
+            tips.append(f"Proposal is {word_count} words. Most clients skim on mobile, so 100 to 200 focused words usually gets more replies.")
+        elif word_count < 35:
+            tips.append("Proposal is very brief. Add one concrete proof point or a smart question about the project.")
+    elif clean_kind == "overview":
+        if char_count > 5000:
+            issues.append(f"Overview is {char_count} characters, above Upwork's 5,000-character limit.")
+        elif word_count < 60:
+            tips.append("Overview is quite short. Add who you help, 2 clear results, and how you work.")
+    elif clean_kind == "message" and word_count > 180:
+        tips.append(f"Message is {word_count} words. Shorter client replies are easier to answer quickly.")
+
+    sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(raw) if len(s.split()) >= 3]
+    if len(sentences) >= 6:
+        lengths = [len(s.split()) for s in sentences]
+        mean = sum(lengths) / len(lengths)
+        std = (sum((x - mean) ** 2 for x in lengths) / len(lengths)) ** 0.5
+        if std < 2.8:
+            tips.append("Most sentences are the exact same length. Mix a couple of short punchy lines with normal sentences.")
+
+
 def check_draft(
     text: str,
     *,
@@ -393,68 +468,22 @@ def check_draft(
     word_count = len(raw.split())
     char_count = len(raw)
 
-    # 1. Title check (<= 70 chars)
-    title_to_check = raw if clean_kind == "title" else title.strip()
-    title_len = len(title_to_check)
-    title_ok = True
-    if title_to_check:
-        if title_len > UPWORK_TITLE_MAX_CHARS:
-            title_ok = False
-            issues.append(
-                f"Title is {title_len} characters, which gets cut off on Upwork. Trim it to {UPWORK_TITLE_MAX_CHARS} characters or fewer."
-            )
-        elif title_len < 15:
-            tips.append("Title is very short. Add the exact role or outcome clients search for.")
-        if "|" in title_to_check and title_to_check.count("|") >= 3:
-            tips.append("Too many pipe dividers in the title. Pick one clear specialty instead of listing everything.")
-
-    # 2. Em dashes, en dashes, double hyphens
-    dash_count = raw.count("\u2014") + raw.count("\u2013") + raw.count("--")
-    if title_to_check and title_to_check != raw:
-        dash_count += title_to_check.count("\u2014") + title_to_check.count("\u2013") + title_to_check.count("--")
-    if dash_count > 0:
-        issues.append(
-            f"Found {dash_count} long dash mark(s). Replace them with a period, comma, or parentheses so it reads like a real person."
-        )
-
-    # 3. Banned AI words, robotic Upwork openers, and user's own never-say list
-    combined_low = f"{title_to_check.lower()} {low}".strip()
-    tokens = re.findall(r"[a-z]+(?:-[a-z]+)?", combined_low)
-    banned_words = sorted({w for w in tokens if w in BANNED_SINGLE_WORDS})
-    if banned_words:
-        issues.append(f"Robotic buzzwords found: {', '.join(banned_words[:6])}. Swap them for simple everyday words.")
-
-    banned_phrases = [p for p in BANNED_UPWORK_PHRASES if p in combined_low]
-    if banned_phrases:
-        issues.append(f"Generic template phrasing found: {', '.join(banned_phrases[:4])}. Open with something specific to the client.")
-
-    opener_hits = sorted({
-        re.sub(r"[^a-z]", "", p.split()[0].lower())
-        for p in paragraphs
-        if p.split() and re.sub(r"[^a-z]", "", p.split()[0].lower()) in BANNED_OPENERS
-    })
-    if opener_hits:
-        issues.append(f"Stiff paragraph openers found: {', '.join(opener_hits[:4])}. Start directly with the point.")
+    title_to_check, title_len, title_ok, dash_count = _check_title_and_dashes(raw, clean_kind, title, issues, tips)
 
     voice_row = get_voice_row(db_path=db_path)
     never_say = list((voice_row.get("profile") or {}).get("never_say") or [])
-    custom_hits = [w for w in never_say if str(w).strip() and str(w).strip().lower() in combined_low]
-    if custom_hits:
-        issues.append(f"Uses words from your personal avoid list: {', '.join(custom_hits[:5])}.")
+    combined_low = f"{title_to_check.lower()} {low}".strip()
+    wording_ok = _check_vocabulary(combined_low, paragraphs, never_say, issues)
 
-    # 4. Placeholders and formatting
     ph = _PLACEHOLDER_RE.search(raw)
     if ph:
         issues.append(f"Unfilled placeholder left in draft: {ph.group(0)}. Fill in the real detail before sending.")
-
     if clean_kind in {"proposal", "overview", "title"} and _MARKDOWN_RE.search(raw):
         issues.append("Markdown symbols (like **bold** or # headings) do not format on Upwork. Use plain text.")
-
     emoji_bullets = [ln for ln in (ln.strip() for ln in raw.splitlines()) if ln and _EMOJI_RE.match(ln)]
     if len(emoji_bullets) >= 3:
         issues.append("Too many emoji bullet lines. Keep the layout clean and simple.")
 
-    # 5. First 200 characters opening hook check (Upwork search & proposal preview fold)
     first_200 = " ".join(raw.split())[:UPWORK_HOOK_MAX_CHARS]
     hook_ok = True
     if clean_kind in {"proposal", "overview"} and raw:
@@ -469,46 +498,19 @@ def check_draft(
                 f"Your opening paragraph is {len(first_line)} characters. Tighten the first 2 lines so the strongest point fits inside the 200-character preview."
             )
 
-    # 6. Length guidance by draft type
-    if clean_kind == "proposal":
-        if word_count > 260:
-            tips.append(f"Proposal is {word_count} words. Most clients skim on mobile, so 100 to 200 focused words usually gets more replies.")
-        elif word_count < 35:
-            tips.append("Proposal is very brief. Add one concrete proof point or a smart question about the project.")
-    elif clean_kind == "overview":
-        if char_count > 5000:
-            issues.append(f"Overview is {char_count} characters, above Upwork's 5,000-character limit.")
-        elif word_count < 60:
-            tips.append("Overview is quite short. Add who you help, 2 clear results, and how you work.")
-    elif clean_kind == "message" and word_count > 180:
-        tips.append(f"Message is {word_count} words. Shorter client replies are easier to answer quickly.")
+    _check_length_and_rhythm(raw, clean_kind, word_count, char_count, issues, tips)
 
-    # 7. Sentence rhythm check (too uniform can feel stiff)
-    sentences = [s.strip() for s in _SENTENCE_SPLIT_RE.split(raw) if len(s.split()) >= 3]
-    if len(sentences) >= 6:
-        lengths = [len(s.split()) for s in sentences]
-        mean = sum(lengths) / len(lengths)
-        std = (sum((x - mean) ** 2 for x in lengths) / len(lengths)) ** 0.5
-        if std < 2.8:
-            tips.append("Most sentences are the exact same length. Mix a couple of short punchy lines with normal sentences.")
-
-    # 8. Originality against saved real samples
     if not allow_example_reuse and clean_kind in {"proposal", "message", "email"}:
         _check_copied_example(raw, list(voice_row.get("examples") or []), issues)
 
     score = max(0, 100 - len(issues) * 20 - len(tips) * 6)
-    if issues:
-        status = "FAIL"
-        verdict = "Needs a rewrite"
-    elif tips:
-        status = "WARN"
-        verdict = "Needs a quick polish"
-    else:
-        status = "OK"
-        verdict = "Ready to send"
-
+    status, verdict = (
+        ("FAIL", "Needs a rewrite")
+        if issues
+        else (("WARN", "Needs a quick polish") if tips else ("OK", "Ready to send"))
+    )
     scorecard = [
-        {"area": "Natural human wording", "passed": not (banned_words or banned_phrases or opener_hits or custom_hits)},
+        {"area": "Natural human wording", "passed": wording_ok},
         {"area": "Clean punctuation", "passed": dash_count == 0 and not _MARKDOWN_RE.search(raw)},
         {"area": "Strong opening preview (first 200 chars)", "passed": hook_ok},
         {"area": "Title length (70 chars max)", "passed": title_ok},

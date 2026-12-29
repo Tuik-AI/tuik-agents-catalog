@@ -19,7 +19,7 @@ from rc_http_utils import get_env_var, safe_urlopen, sanitize_untrusted_text
 logger = logging.getLogger("recruiter_tools.match_engine")
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_SCORER_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+DEFAULT_SCORER_MODEL = "meta/muse-ember-1.1"
 
 _LI_SUBDOMAIN_TO_COUNTRY: dict[str, str] = {
     "pt": "Portugal", "es": "Spain", "fr": "France", "uk": "United Kingdom", "gb": "United Kingdom",

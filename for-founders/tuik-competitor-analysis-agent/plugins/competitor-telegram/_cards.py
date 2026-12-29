@@ -11,7 +11,6 @@ from . import _i18n
 
 from comp_http_utils import (
     atomic_write_json,
-    count_active_user_crons,
     is_non_actionable_text,
     load_cron_jobs,
     scrub_payload,
@@ -340,9 +339,6 @@ def build_approval_button_rows(
         )
     return cap_button_rows(rows, MAX_INLINE_BUTTONS)
 
-
-def sortable_reminder_count() -> int | None:
-    return count_active_user_crons(cron_jobs_file())
 
 
 def _rows_to_markup(rows: list[list[dict[str, str]]]) -> Any:

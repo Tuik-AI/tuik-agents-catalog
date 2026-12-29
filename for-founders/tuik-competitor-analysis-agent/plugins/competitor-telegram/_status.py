@@ -9,7 +9,7 @@ from typing import Any
 
 from . import _i18n
 from . import _runtime as runtime
-from ._constants import SLOW_TURN_DELAY_S, STATUS_FALLBACK_STEPS
+from ._constants import SLOW_TURN_DELAY_S
 
 STATUS_EDIT_INTERVAL_S = 6.0
 STATUS_POLL_INTERVAL_S = 4.0
@@ -88,18 +88,6 @@ def get_active_busy_status(chat_id: str, *, gateway: Any = None, source: Any = N
     started = runtime.STATUS_STARTED_AT.get(chat_id, now)
     return True, phase, max(0.0, now - started)
 
-
-async def send_non_disruptive_notice(target: Any, text: str) -> bool:
-    """Send a short progress/queue message directly via bot.send_message without cancelling active ⏳ status."""
-    chat_id = chat_id_of(target)
-    bot = telegram_bot_for(target)
-    if not chat_id or bot is None or not hasattr(bot, "send_message") or not text:
-        return False
-    try:
-        await bot.send_message(chat_id=_chat_target(chat_id), text=text)
-        return True
-    except Exception:
-        return False
 
 
 def chat_id_of(target: Any) -> str:

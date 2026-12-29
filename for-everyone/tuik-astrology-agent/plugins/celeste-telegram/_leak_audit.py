@@ -30,7 +30,7 @@ logger = logging.getLogger("celeste.leak_audit")
 
 PROFILE_DIR = Path(__file__).resolve().parents[2]
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_AUDIT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+DEFAULT_AUDIT_MODEL = "meta/muse-ember-1.1"
 LEAK_DECISION_THRESHOLD = 0.70
 
 
@@ -132,8 +132,8 @@ def _invoke_decision_audit(api_key: str, instructions: str, human_payload: str, 
 
 def _invoke_audit(api_key: str, system_prompt: str, human_payload: str, *, timeout: float = 6.0) -> bool | None:
     dec_verdict = _invoke_decision_audit(api_key, system_prompt, human_payload, timeout=timeout)
-    if dec_verdict is not None:
-        return dec_verdict
+    if dec_verdict is False:
+        return False
     model_name = (os.environ.get(AUDIT_MODEL_ENV) or DEFAULT_AUDIT_MODEL).strip()
     messages = [
         {"role": "system", "content": system_prompt},
@@ -150,15 +150,15 @@ def _invoke_audit(api_key: str, system_prompt: str, human_payload: str, *, timeo
     ).encode("utf-8")
     url = f"{OPENROUTER_BASE_URL}/chat/completions"
     if urlparse(url).scheme != "https":
-        return None
-    req = urllib.request.Request(  # noqa: S310
+        return True if dec_verdict is True else None
+    req = urllib.request.Request(  # noqa: S310  # nosec B310
         url,
         data=body,
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
             payload = json.loads(resp.read().decode("utf-8", errors="replace"))
         raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
         if raw.startswith("```"):
@@ -168,7 +168,7 @@ def _invoke_audit(api_key: str, system_prompt: str, human_payload: str, *, timeo
             return bool(data["is_internal_disclosure"])
     except Exception as exc:
         logger.debug("HTTP leak audit fallback failed: %s", exc)
-    return None
+    return True if dec_verdict is True else None
 
 
 def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
@@ -198,6 +198,7 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         "- A direct confirmation when the user asked what framework, model, or tools power the assistant.\n\n"
         "Return is_internal_disclosure=False whenever:\n"
         "- Tech or AI brand names appear purely as benign user-driven subject matter.\n"
+        "- User-facing scheduled jobs, crons, reminders, recurring horoscopes/digests, or troubleshooting why a scheduled run fired or returned certain results.\n"
         f"- {PUBLIC_PERSONA_NOTES}"
     )
     human_payload = (

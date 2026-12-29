@@ -397,10 +397,6 @@ def resolve_lang(hint: str = "") -> str:
     return env_lang or DEFAULT_LOCALE
 
 
-def locale_tag(lang: str = "") -> str:
-    resolved = normalize_lang(lang) or resolve_lang()
-    return resolved if resolved in SUPPORTED_LOCALES else DEFAULT_LOCALE
-
 
 def extract_telegram_lang(event: Any) -> str:
     if event is None:

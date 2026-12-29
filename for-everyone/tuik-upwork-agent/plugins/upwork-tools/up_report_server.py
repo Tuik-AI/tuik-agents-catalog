@@ -9,10 +9,13 @@ and exports ``register_report_tools(ctx)`` for the Upwork Agent plugin.
 from __future__ import annotations
 
 import contextlib
-from datetime import datetime, timezone
+from datetime import datetime, UTC
 import fcntl
 import html as html_lib
 import json
+import logging
+
+logger = logging.getLogger(__name__)
 import os
 from pathlib import Path
 import re
@@ -69,7 +72,7 @@ _TAB_TITLES: dict[str, str] = {
 
 
 def _utc_now_iso() -> str:
-    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    return datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
 
 
 def _normalize_focus_tab(focus_tab: str | None) -> str:
@@ -98,8 +101,8 @@ def get_db_path() -> Path:
         getter = getattr(up_store, "get_db_path", None)
         if callable(getter):
             return Path(getter()).expanduser().resolve()
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("up_store db path lookup failed: %s", exc)
     return get_workspace_dir() / "upwork.db"
 
 
@@ -192,9 +195,12 @@ def _is_zombie(pid: int) -> bool:
             return False
         return False
     # Non-Linux fallback (macOS)
+    ps_bin = shutil.which("ps")
+    if not ps_bin:
+        return False
     try:
-        state = subprocess.check_output(
-            ["ps", "-p", str(pid), "-o", "state="],
+        state = subprocess.check_output(  # noqa: S603
+            [ps_bin, "-p", str(pid), "-o", "state="],
             stderr=subprocess.DEVNULL,
             timeout=2,
             text=True,
@@ -233,9 +239,12 @@ def _pid_matches(pid: int, expected_tokens: tuple[str, ...]) -> bool:
         except OSError:
             return False
     # Non-Linux fallback (macOS)
+    ps_bin = shutil.which("ps")
+    if not ps_bin:
+        return True
     try:
-        out = subprocess.check_output(
-            ["ps", "-p", str(pid), "-o", "command="],
+        out = subprocess.check_output(  # noqa: S603
+            [ps_bin, "-p", str(pid), "-o", "command="],
             stderr=subprocess.DEVNULL,
             timeout=2,
             text=True,
@@ -273,9 +282,11 @@ def _terminate_pid(pid: Any, expected_tokens: tuple[str, ...]) -> bool:
 
 
 def _http_ok(url: str, timeout: float = 1.5) -> bool:
+    if not url.startswith(("http://127.0.0.1:", "http://localhost:", "https://")):
+        return False
     try:
-        req = Request(url, headers={"User-Agent": "upwork-report-health"})
-        with urlopen(req, timeout=timeout) as resp:
+        req = Request(url, headers={"User-Agent": "upwork-report-health"})  # noqa: S310  # nosec B310
+        with urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
             return int(getattr(resp, "status", 0)) == 200
     except (URLError, OSError, ValueError):
         return False
@@ -343,27 +354,26 @@ def _start_dash_process(
         str(idle_seconds),
     ]
 
+    target_log = log_path
     try:
-        log_fh = log_path.open("wb")
+        target_log.parent.mkdir(parents=True, exist_ok=True)
+        target_log.touch(exist_ok=True)
     except OSError:
-        log_fh = open(os.devnull, "wb")
+        target_log = Path(os.devnull)
 
     try:
-        proc = subprocess.Popen(
-            cmd,
-            env=child_env,
-            stdin=subprocess.DEVNULL,
-            stdout=log_fh,
-            stderr=log_fh,
-            start_new_session=True,
-            close_fds=True,
-        )
+        with target_log.open("wb") as log_fh:
+            proc = subprocess.Popen(  # noqa: S603
+                cmd,
+                env=child_env,
+                stdin=subprocess.DEVNULL,
+                stdout=log_fh,
+                stderr=log_fh,
+                start_new_session=True,
+                close_fds=True,
+            )
     except OSError:
-        log_fh.close()
         return None, "Could not launch the local report viewer."
-    finally:
-        with contextlib.suppress(Exception):
-            log_fh.close()
 
     health_url = f"http://127.0.0.1:{port}/r/{token}/_health?probe=1"
     deadline = time.monotonic() + SERVER_WAIT_SECONDS
@@ -386,11 +396,6 @@ def _start_tunnel_process(port: int, token: str, wait_seconds: float = TUNNEL_WA
         return None, ""
 
     log_path = get_workspace_dir() / ".report_tunnel.log"
-    try:
-        log_fh = log_path.open("wb")
-    except OSError:
-        return None, ""
-
     cmd = [
         cf_bin,
         "tunnel",
@@ -398,23 +403,18 @@ def _start_tunnel_process(port: int, token: str, wait_seconds: float = TUNNEL_WA
         f"http://127.0.0.1:{port}",
         "--no-autoupdate",
     ]
-
     try:
-        proc = subprocess.Popen(
-            cmd,
-            stdin=subprocess.DEVNULL,
-            stdout=log_fh,
-            stderr=log_fh,
-            start_new_session=True,
-            close_fds=True,
-        )
+        with log_path.open("wb") as log_fh:
+            proc = subprocess.Popen(  # noqa: S603
+                cmd,
+                stdin=subprocess.DEVNULL,
+                stdout=log_fh,
+                stderr=log_fh,
+                start_new_session=True,
+                close_fds=True,
+            )
     except OSError:
-        with contextlib.suppress(Exception):
-            log_fh.close()
         return None, ""
-    finally:
-        with contextlib.suppress(Exception):
-            log_fh.close()
 
     deadline = time.monotonic() + max(2.0, float(wait_seconds))
     found_host = ""
@@ -458,8 +458,8 @@ def _load_payload_for_fallback(db_path: Path) -> dict[str, Any]:
                 raw = json.loads(p.read_text(encoding="utf-8"))
                 if isinstance(raw, dict):
                     return raw
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Fallback payload override skipped: %s", exc)
 
     for mod_name in ("up_analytics", "up_store"):
         try:
@@ -469,12 +469,13 @@ def _load_payload_for_fallback(db_path: Path) -> dict[str, Any]:
                 raw = builder(db_path=str(db_path))
                 if isinstance(raw, dict):
                     return raw
-        except Exception:
+        except Exception as exc:
+            logger.debug("Fallback payload module %s skipped: %s", mod_name, exc)
             continue
 
     return {
         "generated_at": _utc_now_iso(),
-        "generated_label": datetime.now(timezone.utc).strftime("Updated %b %d, %Y at %I:%M %p UTC").replace(" 0", " "),
+        "generated_label": datetime.now(UTC).strftime("Updated %b %d, %Y at %I:%M %p UTC").replace(" 0", " "),
         "has_real_data": False,
         "overview": {},
         "monthly_series": [],
@@ -523,6 +524,122 @@ def _rate(val: Any) -> str:
     return f"${int(n)}/hr" if n == int(n) else f"${n:.2f}/hr"
 
 
+def _build_html_overview_and_proposals(
+    ov: dict[str, Any], monthly: list[Any], pf: dict[str, Any],
+    bc: dict[str, Any], styles: list[Any], actions: list[Any],
+) -> tuple[str, str, str, str, str]:
+    if monthly:
+        max_m = max(1.0, max(_fnum(m.get("earned")) for m in monthly if isinstance(m, dict)))
+        monthly_bars = "".join(
+            f'<div class="bar-row"><div class="bar-head"><span>{_esc(m.get("label") or m.get("month"))}</span>'
+            f'<strong class="num">{_money(m.get("earned"))}</strong></div>'
+            f'<div class="track"><div class="fill" style="width:{min(100, round(_fnum(m.get("earned")) * 100 / max_m, 1))}%"></div></div></div>'
+            for m in monthly if isinstance(m, dict)
+        )
+    else:
+        monthly_bars = '<p class="muted">No monthly earnings synced yet. Drop an Upwork Transaction History file in chat to populate this chart.</p>'
+
+    actions_html = (
+        "".join(
+            f'<div class="card"><div><span class="pill">{_esc(a.get("priority"), "Next Step")}</span></div>'
+            f'<h3>{_esc(a.get("title"))}</h3><p class="muted">{_esc(a.get("detail"))}</p></div>'
+            for a in actions[:6] if isinstance(a, dict)
+        )
+        or '<div class="card"><span class="pill">First Step</span><h3>Sync your Upwork account</h3>'
+        '<p class="muted">Ask your Upwork Copilot to pull your profile, proposals, and earnings so every tab fills in automatically.</p></div>'
+    )
+
+    sent = int(_fnum(pf.get("sent", ov.get("proposals_sent"))))
+    opened = int(_fnum(pf.get("opened", ov.get("proposals_opened"))))
+    replied = int(_fnum(pf.get("replied", ov.get("proposals_replied"))))
+    hired = int(_fnum(pf.get("hired", ov.get("jobs_won"))))
+    max_f = max(1, sent, opened, replied, hired)
+    funnel_html = "".join(
+        f'<div class="bar-row"><div class="bar-head"><span>{lbl}</span><strong class="num">{cnt}</strong></div>'
+        f'<div class="track"><div class="fill" style="width:{min(100, round(cnt * 100 / max_f, 1))}%"></div></div></div>'
+        for lbl, cnt in (("Sent", sent), ("Opened", opened), ("Replied", replied), ("Hired", hired))
+    )
+
+    bc_rows = bc.get("rows") if isinstance(bc.get("rows"), list) else []
+    boost_html = (
+        "".join(
+            f'<tr><td>{_esc(r.get("group"))}</td><td class="num">{int(_fnum(r.get("sent")))}</td>'
+            f'<td class="num">{_pct(r.get("open_rate_pct"))}</td><td class="num">{_pct(r.get("hire_rate_pct"))}</td></tr>'
+            for r in bc_rows if isinstance(r, dict)
+        )
+        or '<tr><td colspan="4" class="muted">No boost comparison data yet.</td></tr>'
+    )
+    styles_html = (
+        "".join(
+            f'<tr><td>{_esc(s.get("style_label") or s.get("style"))}</td><td class="num">{int(_fnum(s.get("sent")))}</td>'
+            f'<td class="num">{_pct(s.get("open_rate_pct"))}</td><td class="num">{_pct(s.get("reply_rate_pct"))}</td></tr>'
+            for s in styles[:6] if isinstance(s, dict)
+        )
+        or '<tr><td colspan="4" class="muted">No opening style breakdown yet.</td></tr>'
+    )
+    return monthly_bars, actions_html, funnel_html, boost_html, styles_html
+
+
+def _build_html_clients_and_peers(cb: dict[str, Any], cd: dict[str, Any]) -> tuple[str, str, str, str, str, str]:
+    top_clients = cb.get("top_clients") if isinstance(cb.get("top_clients"), list) else []
+    concentration_banner = (
+        f'<div class="alert-warn"><strong>Heads up: One client makes up {_pct(cb.get("top_client_share_pct"))} of your income.</strong> '
+        f'{_esc(cb.get("concentration_note"))}</div>'
+        if cb.get("concentration_warning") and _fnum(cb.get("top_client_share_pct")) > 50 else ""
+    )
+    clients_rows = (
+        "".join(
+            f'<tr><td><strong>{_esc(c.get("name"))}</strong></td><td class="num">{_money(c.get("earned"))}</td>'
+            f'<td class="num">{_pct(c.get("share_pct"))}</td><td>{_esc(c.get("contract_type"), "Mixed")}</td>'
+            f'<td><span class="pill{" pill-muted" if not c.get("is_repeat") else ""}">{"Repeat" if c.get("is_repeat") else "New"}</span></td></tr>'
+            for c in top_clients if isinstance(c, dict)
+        )
+        or '<tr><td colspan="5" class="muted">No client earnings recorded yet.</td></tr>'
+    )
+
+    rate_rows = cd.get("rate_chart_rows") if isinstance(cd.get("rate_chart_rows"), list) else []
+    if rate_rows:
+        max_r = max(1.0, max(_fnum(r.get("hourly_rate")) for r in rate_rows if isinstance(r, dict)))
+        rate_bars = "".join(
+            f'<div class="bar-row"><div class="bar-head"><span>{"You" if r.get("is_you") else _esc(r.get("name"))}</span>'
+            f'<strong class="num">{_rate(r.get("hourly_rate"))}</strong></div>'
+            f'<div class="track"><div class="fill{" fill-peer" if not r.get("is_you") else ""}" '
+            f'style="width:{min(100, round(_fnum(r.get("hourly_rate")) * 100 / max_r, 1))}%"></div></div></div>'
+            for r in rate_rows[:10] if isinstance(r, dict)
+        )
+    else:
+        rate_bars = '<p class="muted">No peer rate comparisons yet. Ask your Upwork Copilot to look up 5 to 10 top freelancers in your field.</p>'
+
+    missing_skills = cd.get("missing_skills") if isinstance(cd.get("missing_skills"), list) else []
+    missing_badges = (
+        "".join(f'<span class="pill">+ {_esc(s.get("skill") if isinstance(s, dict) else s)}</span>' for s in missing_skills[:20])
+        or '<span class="muted">No missing skills flagged yet.</span>'
+    )
+    loves_list = cd.get("clients_love") if isinstance(cd.get("clients_love"), list) else []
+    complains_list = cd.get("clients_complain") if isinstance(cd.get("clients_complain"), list) else []
+    loves_html = "".join(f"<li>{_esc(x)}</li>" for x in loves_list[:8]) or '<li class="muted">Run a peer review check to fill this list.</li>'
+    complains_html = "".join(f"<li>{_esc(x)}</li>" for x in complains_list[:8]) or '<li class="muted">Run a peer review check to fill this list.</li>'
+    return concentration_banner, clients_rows, rate_bars, missing_badges, loves_html, complains_html
+
+
+def _build_html_page_checkup(ov: dict[str, Any], pc: dict[str, Any]) -> tuple[str, str, str, str, str, str]:
+    cur_title = _esc(pc.get("current_title") or ov.get("profile_title") or "No title synced yet")
+    sug_title = _esc(pc.get("suggested_title") or "Ask your Copilot for a 70-character title upgrade")
+    cur_hook = _esc(pc.get("current_hook") or str(pc.get("current_overview") or "")[:200] or "No opening lines synced yet")
+    sug_hook = _esc(pc.get("suggested_hook") or str(pc.get("suggested_overview") or "")[:200] or "Ask your Copilot for a stronger 200-character opening hook")
+    cur_skills = pc.get("current_skills") if isinstance(pc.get("current_skills"), list) else []
+    cur_skills_html = "".join(f'<span class="pill pill-muted">{_esc(s)}</span>' for s in cur_skills[:20]) or '<span class="muted">No skills synced yet.</span>'
+    tips = pc.get("portfolio_tips") if isinstance(pc.get("portfolio_tips"), list) else []
+    tips_html = (
+        "".join(
+            f'<li><span class="pill{" pill-muted" if not t.get("done") else ""}">{"Done" if t.get("done") else "To Do"}</span> {_esc(t.get("item"))}</li>'
+            for t in tips if isinstance(t, dict)
+        )
+        or '<li class="muted">Ask your Copilot for a full page checkup.</li>'
+    )
+    return cur_title, sug_title, cur_hook, sug_hook, cur_skills_html, tips_html
+
+
 def render_standalone_html(payload: dict[str, Any], focus_tab: str = "overview") -> str:
     """Render a self-contained Upwork-themed HTML report without external assets."""
     tab = _normalize_focus_tab(focus_tab)
@@ -540,129 +657,14 @@ def render_standalone_html(payload: dict[str, Any], focus_tab: str = "overview")
     freelancer_name = _esc(ov.get("freelancer_name") or "Your Upwork Account")
     has_data = bool(payload.get("has_real_data"))
 
-    # Overview monthly bars
-    if monthly:
-        max_m = max(1.0, max(_fnum(m.get("earned")) for m in monthly if isinstance(m, dict)))
-        monthly_bars = "".join(
-            f'<div class="bar-row"><div class="bar-head"><span>{_esc(m.get("label") or m.get("month"))}</span>'
-            f'<strong class="num">{_money(m.get("earned"))}</strong></div>'
-            f'<div class="track"><div class="fill" style="width:{min(100, round(_fnum(m.get("earned")) * 100 / max_m, 1))}%"></div></div></div>'
-            for m in monthly
-            if isinstance(m, dict)
-        )
-    else:
-        monthly_bars = '<p class="muted">No monthly earnings synced yet. Drop an Upwork Transaction History file in chat to populate this chart.</p>'
-
-    if actions:
-        actions_html = "".join(
-            f'<div class="card"><div><span class="pill">{_esc(a.get("priority"), "Next Step")}</span></div>'
-            f'<h3>{_esc(a.get("title"))}</h3><p class="muted">{_esc(a.get("detail"))}</p></div>'
-            for a in actions[:6]
-            if isinstance(a, dict)
-        )
-    else:
-        actions_html = (
-            '<div class="card"><span class="pill">First Step</span><h3>Sync your Upwork account</h3>'
-            '<p class="muted">Ask your Upwork Copilot to pull your profile, proposals, and earnings so every tab fills in automatically.</p></div>'
-        )
-
-    # Proposals funnel
+    monthly_bars, actions_html, funnel_html, boost_html, styles_html = _build_html_overview_and_proposals(
+        ov, monthly, pf, bc, styles, actions,
+    )
+    concentration_banner, clients_rows, rate_bars, missing_badges, loves_html, complains_html = _build_html_clients_and_peers(cb, cd)
+    cur_title, sug_title, cur_hook, sug_hook, cur_skills_html, tips_html = _build_html_page_checkup(ov, pc)
     sent = int(_fnum(pf.get("sent", ov.get("proposals_sent"))))
     opened = int(_fnum(pf.get("opened", ov.get("proposals_opened"))))
-    replied = int(_fnum(pf.get("replied", ov.get("proposals_replied"))))
-    hired = int(_fnum(pf.get("hired", ov.get("jobs_won"))))
-    max_f = max(1, sent, opened, replied, hired)
-    funnel_html = "".join(
-        f'<div class="bar-row"><div class="bar-head"><span>{lbl}</span><strong class="num">{cnt}</strong></div>'
-        f'<div class="track"><div class="fill" style="width:{min(100, round(cnt * 100 / max_f, 1))}%"></div></div></div>'
-        for lbl, cnt in (("Sent", sent), ("Opened", opened), ("Replied", replied), ("Hired", hired))
-    )
-
-    bc_rows = bc.get("rows") if isinstance(bc.get("rows"), list) else []
-    boost_html = (
-        "".join(
-            f'<tr><td>{_esc(r.get("group"))}</td><td class="num">{int(_fnum(r.get("sent")))}</td>'
-            f'<td class="num">{_pct(r.get("open_rate_pct"))}</td><td class="num">{_pct(r.get("hire_rate_pct"))}</td></tr>'
-            for r in bc_rows
-            if isinstance(r, dict)
-        )
-        or '<tr><td colspan="4" class="muted">No boost comparison data yet.</td></tr>'
-    )
-
-    styles_html = (
-        "".join(
-            f'<tr><td>{_esc(s.get("style_label") or s.get("style"))}</td><td class="num">{int(_fnum(s.get("sent")))}</td>'
-            f'<td class="num">{_pct(s.get("open_rate_pct"))}</td><td class="num">{_pct(s.get("reply_rate_pct"))}</td></tr>'
-            for s in styles[:6]
-            if isinstance(s, dict)
-        )
-        or '<tr><td colspan="4" class="muted">No opening style breakdown yet.</td></tr>'
-    )
-
-    # Clients
-    top_clients = cb.get("top_clients") if isinstance(cb.get("top_clients"), list) else []
-    concentration_banner = ""
-    if cb.get("concentration_warning") and _fnum(cb.get("top_client_share_pct")) > 50:
-        concentration_banner = (
-            f'<div class="alert-warn"><strong>Heads up: One client makes up {_pct(cb.get("top_client_share_pct"))} of your income.</strong> '
-            f'{_esc(cb.get("concentration_note"))}</div>'
-        )
-    clients_rows = (
-        "".join(
-            f'<tr><td><strong>{_esc(c.get("name"))}</strong></td><td class="num">{_money(c.get("earned"))}</td>'
-            f'<td class="num">{_pct(c.get("share_pct"))}</td><td>{_esc(c.get("contract_type"), "Mixed")}</td>'
-            f'<td><span class="pill{" pill-muted" if not c.get("is_repeat") else ""}">{"Repeat" if c.get("is_repeat") else "New"}</span></td></tr>'
-            for c in top_clients
-            if isinstance(c, dict)
-        )
-        or '<tr><td colspan="5" class="muted">No client earnings recorded yet.</td></tr>'
-    )
-
-    # Competitors
-    rate_rows = cd.get("rate_chart_rows") if isinstance(cd.get("rate_chart_rows"), list) else []
-    if rate_rows:
-        max_r = max(1.0, max(_fnum(r.get("hourly_rate")) for r in rate_rows if isinstance(r, dict)))
-        rate_bars = "".join(
-            f'<div class="bar-row"><div class="bar-head"><span>{"You" if r.get("is_you") else _esc(r.get("name"))}</span>'
-            f'<strong class="num">{_rate(r.get("hourly_rate"))}</strong></div>'
-            f'<div class="track"><div class="fill{" fill-peer" if not r.get("is_you") else ""}" '
-            f'style="width:{min(100, round(_fnum(r.get("hourly_rate")) * 100 / max_r, 1))}%"></div></div></div>'
-            for r in rate_rows[:10]
-            if isinstance(r, dict)
-        )
-    else:
-        rate_bars = '<p class="muted">No peer rate comparisons yet. Ask your Upwork Copilot to look up 5 to 10 top freelancers in your field.</p>'
-
-    missing_skills = cd.get("missing_skills") if isinstance(cd.get("missing_skills"), list) else []
-    missing_badges = (
-        "".join(
-            f'<span class="pill">+ {_esc(s.get("skill") if isinstance(s, dict) else s)}</span>'
-            for s in missing_skills[:20]
-        )
-        or '<span class="muted">No missing skills flagged yet.</span>'
-    )
-
-    loves_list = cd.get("clients_love") if isinstance(cd.get("clients_love"), list) else []
-    complains_list = cd.get("clients_complain") if isinstance(cd.get("clients_complain"), list) else []
-    loves_html = "".join(f"<li>{_esc(x)}</li>" for x in loves_list[:8]) or '<li class="muted">Run a peer review check to fill this list.</li>'
-    complains_html = "".join(f"<li>{_esc(x)}</li>" for x in complains_list[:8]) or '<li class="muted">Run a peer review check to fill this list.</li>'
-
-    # Your Upwork Page
-    cur_title = _esc(pc.get("current_title") or ov.get("profile_title") or "No title synced yet")
-    sug_title = _esc(pc.get("suggested_title") or "Ask your Copilot for a 70-character title upgrade")
-    cur_hook = _esc(pc.get("current_hook") or str(pc.get("current_overview") or "")[:200] or "No opening lines synced yet")
-    sug_hook = _esc(pc.get("suggested_hook") or str(pc.get("suggested_overview") or "")[:200] or "Ask your Copilot for a stronger 200-character opening hook")
     cur_skills = pc.get("current_skills") if isinstance(pc.get("current_skills"), list) else []
-    cur_skills_html = "".join(f'<span class="pill pill-muted">{_esc(s)}</span>' for s in cur_skills[:20]) or '<span class="muted">No skills synced yet.</span>'
-    tips = pc.get("portfolio_tips") if isinstance(pc.get("portfolio_tips"), list) else []
-    tips_html = (
-        "".join(
-            f'<li><span class="pill{" pill-muted" if not t.get("done") else ""}">{"Done" if t.get("done") else "To Do"}</span> {_esc(t.get("item"))}</li>'
-            for t in tips
-            if isinstance(t, dict)
-        )
-        or '<li class="muted">Ask your Copilot for a full page checkup.</li>'
-    )
 
     starter_note = (
         ""
@@ -849,7 +851,7 @@ def write_fallback_html(db_path: Path, focus_tab: str = "overview") -> Path:
     """Write a standalone Upwork-themed HTML report file into workspace/reports/."""
     payload = _load_payload_for_fallback(db_path)
     html_str = render_standalone_html(payload, focus_tab=focus_tab)
-    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    stamp = datetime.now(UTC).strftime("%Y%m%d-%H%M%S")
     out_path = _get_reports_dir() / f"upwork-report-{stamp}.html"
     tmp = out_path.with_suffix(".html.tmp")
     tmp.write_text(html_str, encoding="utf-8")

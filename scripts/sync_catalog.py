@@ -185,6 +185,7 @@ EXCLUDED_FILE_SUFFIXES = frozenset({
 EXCLUDED_FILE_PATTERNS = (
     re.compile(r"^qa_.*\.(?:py|json|sh)$"),
     re.compile(r".*-claim\.py$"),
+    re.compile(r".*-bootstrap\.sh$"),
     re.compile(r"^test_.*\.py$"),
     re.compile(r".*_test\.py$"),
 )
@@ -858,8 +859,8 @@ def audit_repository(catalog: dict[str, Any], *, require_all_agents: bool = True
             cfg = agent_dir / "config.example.yaml"
             if cfg.is_file():
                 cfg_text = cfg.read_text(encoding="utf-8", errors="ignore")
-                if "deepseek/deepseek-v4.1-flash-1214" not in cfg_text:
-                    errors.append(f"MODEL mismatch in {agent['path']}/config.example.yaml (missing deepseek/deepseek-v4.1-flash-1214)")
+                if "meta/muse-ember-1.1" not in cfg_text:
+                    errors.append(f"MODEL mismatch in {agent['path']}/config.example.yaml (missing meta/muse-ember-1.1)")
                 if "anthropic/claude-haiku-5.5" not in cfg_text:
                     errors.append(f"FALLBACK mismatch in {agent['path']}/config.example.yaml (missing anthropic/claude-haiku-5.5)")
 

@@ -93,17 +93,6 @@ def get_active_busy_status(chat_id: str, *, gateway: Any = None, source: Any = N
     return True, phase, max(0.0, now - started)
 
 
-async def send_non_disruptive_notice(target: Any, text: str) -> bool:
-    chat_id = chat_id_of(target)
-    bot = telegram_bot_for(target)
-    if not chat_id or bot is None or not hasattr(bot, "send_message") or not text:
-        return False
-    try:
-        await bot.send_message(chat_id=_chat_target(chat_id), text=text)
-        return True
-    except Exception:
-        return False
-
 
 def chat_id_of(target: Any) -> str:
     if isinstance(target, (str, int)):

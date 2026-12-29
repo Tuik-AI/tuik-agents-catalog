@@ -81,7 +81,7 @@ def _http_get(url: str, timeout: float = DEFAULT_TIMEOUT_S, max_bytes: int = 180
             "Accept-Language": "en-US,en;q=0.9,pt;q=0.7",
         },
     )
-    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310
+    with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
         return resp.read(max_bytes).decode("utf-8", errors="replace")
 
 
@@ -91,7 +91,7 @@ def _parse_rss(xml_text: str, source_name: str, source_key: str, limit: int = 5)
         logger.debug("Skipping XML feed %s containing DOCTYPE/ENTITY declaration", source_key)
         return items
     try:
-        root = ET.fromstring(xml_text.encode(errors="ignore"))  # noqa: S314
+        root = ET.fromstring(xml_text.encode(errors="ignore"))  # noqa: S314  # nosec B314
     except Exception:
         return items
 

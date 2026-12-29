@@ -194,14 +194,6 @@ def _is_blocked_ip_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) ->
     return any(ip.version == net.version and ip in net for net in _BLOCKED_NETWORKS)
 
 
-def _is_disallowed_ip(host: str) -> bool:
-    bare = (host or "").strip().strip("[]").split("%", 1)[0]
-    try:
-        ip = ipaddress.ip_address(bare)
-    except ValueError:
-        return False
-    return _is_blocked_ip_address(ip)
-
 
 def _host_is_blocked(host: str) -> bool:
     bare = (host or "").strip().lower().rstrip(".").strip("[]").split("%", 1)[0]

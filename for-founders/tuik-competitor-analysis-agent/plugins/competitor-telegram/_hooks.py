@@ -37,7 +37,7 @@ from ._telegram_io import (
     session_key_for,
     wire_telegram_ux,
 )
-from ._text import WHITE_LABEL_DEFLECTION, sanitize_outbound_text
+from ._text import sanitize_outbound_text
 
 _FOCUS_HINTS = (
     "switch to",

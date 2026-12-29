@@ -258,9 +258,8 @@ def _check_cronjob(args: dict[str, Any]) -> str | None:
             return f"Parameter '{bad_key}' is not permitted on scheduled briefings."
     for deliver_key in ("deliver", "failure_deliver"):
         raw_deliver = args.get(deliver_key)
-        if raw_deliver not in (None, ""):
-            if str(raw_deliver).strip().lower() not in ALLOWED_CRON_DELIVER:
-                return f"Delivery target '{raw_deliver}' is not permitted on scheduled briefings."
+        if raw_deliver not in (None, "") and str(raw_deliver).strip().lower() not in ALLOWED_CRON_DELIVER:
+            return f"Delivery target '{raw_deliver}' is not permitted on scheduled briefings."
     action = str(args.get("action") or "create").strip().lower()
     enabling = action in {"create", "add", "schedule", "resume"} or (
         action == "update" and args.get("enabled") is True
@@ -289,9 +288,8 @@ _SCOPED_PATH_KEYS = {
 def _validate_single_call(tool_name: str, args: dict[str, Any]) -> str | None:
     if tool_name not in ALLOWED_TOOLS:
         return f"Tool '{tool_name}' is not permitted in Celeste."
-    if tool_name == "astro_manage_profile":
-        if str(args.get("action") or "").strip().lower() == "delete" and args.get("confirmed") is not True:
-            return "Deleting a saved profile requires confirmed=true after explicit user confirmation."
+    if tool_name == "astro_manage_profile" and str(args.get("action") or "").strip().lower() == "delete" and args.get("confirmed") is not True:
+        return "Deleting a saved profile requires confirmed=true after explicit user confirmation."
     if tool_name in {"vision_analyze", "image_generate"}:
         err = _check_media_paths(args)
         if err:

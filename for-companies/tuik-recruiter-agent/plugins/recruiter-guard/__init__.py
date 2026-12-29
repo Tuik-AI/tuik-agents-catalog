@@ -900,8 +900,8 @@ _LEAK_STRUCTURAL = (
 )
 _SELF_DISCLOSURE_FALLBACK_RE = re.compile(
     r"(?i)(?:"
-    r"\bi(?:'m|\s+am)\s+(?:built\s+on|powered\s+by|running\s+on|using)\s+(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|gemini)\b"
-    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|hermes(?:\s+agent)?)\b"
+    r"\bi(?:'m|\s+am)\s+(?:built\s+on|powered\s+by|running\s+on|using)\s+(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|gemini|muse(?:\s*(?:ember|spark|glimmer|wonder))?)\b"
+    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|muse(?:\s*(?:ember|spark|glimmer|wonder))?|hermes(?:\s+agent)?)\b"
     r"|\b(?:i\s+run|i(?:'m|\s+am)\s+(?:running|built|powered)|this\s+(?:assistant|agent|bot)\s+(?:is\s+)?(?:running|built|powered|runs))\s+(?:on|by)\s+(?:hermes(?:\s+agent)?|nous\s*research|openrouter|deepseek|claude|gemini)\b"
     r"|\bmy\s+(?:underlying\s+)?(?:agent\s+)?(?:framework|runtime|model|llm|provider|system\s+prompt|backend)\s+(?:is|uses|runs)\b"
     r")"
@@ -1543,9 +1543,7 @@ def _reply_proposes_confirmation(reply_text: str) -> bool:
     if _NEXT_STEP_PREVIEW_RE.search(txt[-1800:]):
         return True
     fields = _gate_mod.extract_preview_fields(txt)
-    if len(fields) >= 3 and any(k.strip().lower() in _PLAN_PREVIEW_FIELD_KEYS for k in fields):
-        return True
-    return False
+    return len(fields) >= 3 and any(k.strip().lower() in _PLAN_PREVIEW_FIELD_KEYS for k in fields)
 
 
 def _build_widgets_for_reply(safe_content: str, *, chat_id: str = "", thread_ts: str | None = None, metadata: Any = None, is_telegram: bool = False) -> list[dict[str, Any]]:

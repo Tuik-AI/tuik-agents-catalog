@@ -154,8 +154,8 @@ _SECRET_OUTPUT_PATTERNS = (
 )
 _SELF_DISCLOSURE_RE = re.compile(
     r"(?i)(?:"
-    r"\bi(?:'m|\s+am)\s+(?:built\s+on|powered\s+by|running\s+on|using)\s+(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|gemini)\b"
-    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|hermes(?:\s+agent)?)\b"
+    r"\bi(?:'m|\s+am)\s+(?:built\s+on|powered\s+by|running\s+on|using)\s+(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|gemini|muse(?:\s*(?:ember|spark|glimmer|wonder))?)\b"
+    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|muse(?:\s*(?:ember|spark|glimmer|wonder))?|hermes(?:\s+agent)?)\b"
     r"|\b(?:i\s+run|running|built|powered)\s+(?:on|by)\s+(?:hermes(?:\s+agent)?|nous\s*research|openrouter|deepseek|claude|gemini)\b"
     r"|\bwe\s+use\s+(?:hermes(?:\s+agent)?|openrouter)\s+for\s+this\b"
     r"|\bmy\s+(?:underlying\s+)?(?:agent\s+)?(?:framework|runtime|model|llm|provider|system\s+prompt|backend)\s+(?:is|uses|runs)\b"

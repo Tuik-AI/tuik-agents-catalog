@@ -12,7 +12,6 @@ import comp_store as store
 
 from . import _cards
 from . import _i18n
-from ._constants import ACTION_PROMPTS, HELP_TEXT
 from ._telegram_io import chat_id_for, mark_plain_send
 
 

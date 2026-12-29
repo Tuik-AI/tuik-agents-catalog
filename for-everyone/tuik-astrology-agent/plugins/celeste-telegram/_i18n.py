@@ -392,8 +392,8 @@ def _read_env_lang() -> str:
                         if val:
                             return val
             return ""
-    except Exception:
-        pass
+    except OSError:
+        return get_env_var("TUIK_AGENT_LANG") or os.environ.get("TUIK_AGENT_LANG", "").strip()
     return get_env_var("TUIK_AGENT_LANG") or os.environ.get("TUIK_AGENT_LANG", "").strip()
 
 

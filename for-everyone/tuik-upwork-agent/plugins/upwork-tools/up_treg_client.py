@@ -491,6 +491,73 @@ def _enrich_profile_flash(
     return None
 
 
+def _email_step_blitz(li: str, deadline: float, credits_stop: threading.Event, db_path: str | Path | None) -> tuple[str, dict[str, Any] | None]:
+    if not li or credits_stop.is_set() or time.monotonic() >= deadline:
+        return "", None
+    br = call_treg(
+        "blitzapi.people.email.find", {"person_linkedin_url": li}, method="POST",
+        estimated_usd=0.001, timeout=_rem_timeout(deadline, 6), db_path=db_path,
+    )
+    if br.get("credits_exhausted"):
+        credits_stop.set()
+        return "", br
+    if br.get("ok") and isinstance(br.get("data"), dict):
+        return _extract_valid_email(br["data"]), None
+    return "", None
+
+
+def _email_step_quickenrich(
+    person: dict[str, Any], *, first: str, last: str, dom: str, li: str,
+    deadline: float, credits_stop: threading.Event, db_path: str | Path | None,
+) -> tuple[str, dict[str, Any] | None]:
+    if credits_stop.is_set() or time.monotonic() >= deadline:
+        return "", None
+    qparams: dict[str, str] = {}
+    if li and not _is_linkedin_member_id(li):
+        qparams["linkedin_url"] = li
+    if dom and first and last:
+        qparams.update({"company_url": dom, "first_name": first, "last_name": last})
+    if not qparams:
+        return "", None
+    qr = call_treg(
+        "quickenrich.people.email.find", qparams, method="GET",
+        estimated_usd=0.0048, timeout=_rem_timeout(deadline, 6), db_path=db_path,
+    )
+    if qr.get("credits_exhausted"):
+        credits_stop.set()
+        return "", qr
+    if qr.get("ok") and isinstance(qr.get("data"), dict):
+        rec = qr["data"].get("data") if isinstance(qr["data"].get("data"), dict) else qr["data"]
+        if isinstance(rec, dict):
+            qdom = normalize_domain(str(rec.get("email_domain") or rec.get("company_url") or ""))
+            if qdom and qdom not in _FREE_MAIL_DOMAINS and not person.get("company_domain"):
+                person["company_domain"] = qdom
+            return _extract_valid_email(rec), None
+    return "", None
+
+
+def _email_step_treg_flash(
+    *, full_name: str, first: str, last: str, dom: str,
+    deadline: float, credits_stop: threading.Event, db_path: str | Path | None,
+) -> tuple[str, dict[str, Any] | None]:
+    if not (dom and (full_name or (first and last))) or credits_stop.is_set() or time.monotonic() >= deadline:
+        return "", None
+    ep = {k: v for k, v in (("first_name", first), ("last_name", last), ("full_name", full_name), ("domain", dom)) if v}
+    er = call_treg(
+        "treg.people.email.find:flash", ep, method="POST",
+        extra_headers={"X-Treg-Route-Domain-Match": "strict", "X-Treg-Route-Max-Cost": "0.015"},
+        estimated_usd=0.006, timeout=_rem_timeout(deadline, 8), db_path=db_path,
+    )
+    if er.get("credits_exhausted"):
+        credits_stop.set()
+        return "", er
+    if er.get("ok") and isinstance(er.get("data"), dict):
+        out = er["data"].get("output") if isinstance(er["data"].get("output"), dict) else er["data"]
+        if isinstance(out, dict):
+            return _extract_valid_email(out), None
+    return "", None
+
+
 def _run_email_cascade(
     person: dict[str, Any],
     *,
@@ -507,23 +574,11 @@ def _run_email_cascade(
     existing = str(person.get("work_email") or person.get("email") or "").strip()
     found_email = existing if (existing and _EMAIL_RE.match(existing)) else ""
 
-    # Step 1: blitzapi.people.email.find (fast LinkedIn -> work email)
-    if not found_email and li and not credits_stop.is_set() and time.monotonic() < deadline:
-        br = call_treg(
-            "blitzapi.people.email.find",
-            {"person_linkedin_url": li},
-            method="POST",
-            estimated_usd=0.001,
-            timeout=_rem_timeout(deadline, 6),
-            db_path=db_path,
-        )
-        if br.get("credits_exhausted"):
-            credits_stop.set()
-            return br
-        if br.get("ok") and isinstance(br.get("data"), dict):
-            found_email = _extract_valid_email(br["data"])
+    if not found_email:
+        found_email, cerr = _email_step_blitz(li, deadline, credits_stop, db_path)
+        if cerr is not None:
+            return cerr
 
-    # Step 2: HarvestAPI / treg.people.enrich:flash (resolve member-ID URLs, vanity URL, domain, email)
     if not found_email and li and (not dom or _is_linkedin_member_id(li)):
         cerr = _enrich_profile_flash(person, li, deadline=deadline, credits_stop=credits_stop, db_path=db_path)
         if cerr is not None:
@@ -533,54 +588,21 @@ def _run_email_cascade(
         if cand and _EMAIL_RE.match(cand):
             found_email = cand
 
-    # Step 3: quickenrich.people.email.find
-    if not found_email and not credits_stop.is_set() and time.monotonic() < deadline:
-        qparams: dict[str, str] = {}
-        if li and not _is_linkedin_member_id(li):
-            qparams["linkedin_url"] = li
-        if dom and first and last:
-            qparams["company_url"] = dom
-            qparams["first_name"] = first
-            qparams["last_name"] = last
-        if qparams:
-            qr = call_treg(
-                "quickenrich.people.email.find",
-                qparams,
-                method="GET",
-                estimated_usd=0.0048,
-                timeout=_rem_timeout(deadline, 6),
-                db_path=db_path,
-            )
-            if qr.get("credits_exhausted"):
-                credits_stop.set()
-                return qr
-            if qr.get("ok") and isinstance(qr.get("data"), dict):
-                rec = qr["data"].get("data") if isinstance(qr["data"].get("data"), dict) else qr["data"]
-                if isinstance(rec, dict):
-                    found_email = _extract_valid_email(rec)
-                    qdom = normalize_domain(str(rec.get("email_domain") or rec.get("company_url") or ""))
-                    if qdom and qdom not in _FREE_MAIL_DOMAINS and not person.get("company_domain"):
-                        person["company_domain"] = qdom
-
-    # Step 4: treg.people.email.find:flash (strict domain match)
-    if not found_email and dom and (full_name or (first and last)) and not credits_stop.is_set() and time.monotonic() < deadline:
-        ep = {k: v for k, v in (("first_name", first), ("last_name", last), ("full_name", full_name), ("domain", dom)) if v}
-        er = call_treg(
-            "treg.people.email.find:flash",
-            ep,
-            method="POST",
-            extra_headers={"X-Treg-Route-Domain-Match": "strict", "X-Treg-Route-Max-Cost": "0.015"},
-            estimated_usd=0.006,
-            timeout=_rem_timeout(deadline, 8),
-            db_path=db_path,
+    if not found_email:
+        found_email, cerr = _email_step_quickenrich(
+            person, first=first, last=last, dom=dom, li=li,
+            deadline=deadline, credits_stop=credits_stop, db_path=db_path,
         )
-        if er.get("credits_exhausted"):
-            credits_stop.set()
-            return er
-        if er.get("ok") and isinstance(er.get("data"), dict):
-            out = er["data"].get("output") if isinstance(er["data"].get("output"), dict) else er["data"]
-            if isinstance(out, dict):
-                found_email = _extract_valid_email(out)
+        if cerr is not None:
+            return cerr
+
+    if not found_email:
+        found_email, cerr = _email_step_treg_flash(
+            full_name=full_name, first=first, last=last, dom=dom,
+            deadline=deadline, credits_stop=credits_stop, db_path=db_path,
+        )
+        if cerr is not None:
+            return cerr
 
     if not found_email:
         person["email_status"] = "not_found"
@@ -593,15 +615,12 @@ def _run_email_cascade(
         if em_dom and em_dom not in _FREE_MAIL_DOMAINS:
             person["company_domain"] = em_dom
 
-    # Step 5: Verify via filtrat -> orbisearch
-    if verify_email:
-        cur_st = str(person.get("email_status") or "").strip().lower()
-        if cur_st in {"", "unverified"}:
-            status, verr = _verify_email(found_email, deadline=deadline, credits_stop=credits_stop, db_path=db_path)
-            if verr is not None:
-                return verr
-            person["email_status"] = status
-    else:
+    if verify_email and str(person.get("email_status") or "").strip().lower() in {"", "unverified"}:
+        status, verr = _verify_email(found_email, deadline=deadline, credits_stop=credits_stop, db_path=db_path)
+        if verr is not None:
+            return verr
+        person["email_status"] = status
+    elif not verify_email:
         person.setdefault("email_status", "unverified")
     return None
 
@@ -794,83 +813,26 @@ def estimate_enrichment_cost(
     }
 
 
-def _enrich_one(
-    raw: dict[str, Any],
+def _check_person_cache(
+    person: dict[str, Any],
+    ckey: str,
     *,
     find_email: bool,
-    find_phone: bool,
     verify_email: bool,
-    find_linkedin: bool,
-    enrich_company_info: bool,
-    deadline: float,
-    credits_stop: threading.Event,
-    db_path: str | Path | None = None,
-) -> tuple[dict[str, Any], bool, dict[str, Any] | None]:
-    person = dict(raw)
-    full_name, first, last, company, dom, li = _parse_identity(person)
-    person["name"] = full_name
-    person["company"] = company
-    if dom:
-        person["company_domain"] = dom
-    if li:
-        person["linkedin_url"] = li
-
-    ckey = make_cache_key("person", linkedin_url=li, domain=dom, full_name=full_name, company_name=company)
+    find_phone: bool,
+    db_path: str | Path | None,
+) -> tuple[dict[str, Any], bool]:
     cached = cache_get(ckey, db_path=db_path)
-    if cached:
-        merged = {**person, **{k: v for k, v in cached.items() if v not in (None, "", [], {})}}
-        need_email = find_email and not (merged.get("work_email") or merged.get("email"))
-        need_verify = find_email and verify_email and bool(merged.get("work_email")) and str(merged.get("email_status") or "") in {"", "unverified"}
-        need_phone = find_phone and not merged.get("phone")
-        if not need_email and not need_verify and not need_phone:
-            return merged, True, None
-        person = merged
-        full_name, first, last, company, dom, li = _parse_identity(person)
+    if not cached:
+        return person, False
+    merged = {**person, **{k: v for k, v in cached.items() if v not in (None, "", [], {})}}
+    need_email = find_email and not (merged.get("work_email") or merged.get("email"))
+    need_verify = find_email and verify_email and bool(merged.get("work_email")) and str(merged.get("email_status") or "") in {"", "unverified"}
+    need_phone = find_phone and not merged.get("phone")
+    return merged, (not need_email and not need_verify and not need_phone)
 
-    # 1. LinkedIn discovery when missing
-    if find_linkedin and not li and full_name:
-        cerr = _discover_linkedin_for_person(
-            person, full_name=full_name, company=company, dom=dom,
-            deadline=deadline, credits_stop=credits_stop, db_path=db_path,
-        )
-        if cerr is not None:
-            return person, False, cerr
-        full_name, first, last, company, dom, li = _parse_identity(person)
 
-    # 2. Company enrichment (optional or to discover missing domain from company name)
-    if (enrich_company_info or (find_email and not dom and not li and company)) and (dom or company):
-        if not credits_stop.is_set() and time.monotonic() < deadline:
-            comp_res = enrich_company(domain=dom, company_name=company, db_path=db_path)
-            if comp_res.get("credits_exhausted"):
-                credits_stop.set()
-                return person, False, comp_res
-            if comp_res.get("ok") and isinstance(comp_res.get("company"), dict):
-                cobj = comp_res["company"]
-                if cobj.get("domain") and not person.get("company_domain"):
-                    person["company_domain"] = cobj["domain"]
-                if cobj.get("summary") and not person.get("company_summary"):
-                    person["company_summary"] = cobj["summary"]
-                full_name, first, last, company, dom, li = _parse_identity(person)
-
-    # 3. Fast email cascade + verification
-    if find_email:
-        cerr = _run_email_cascade(
-            person, full_name=full_name, first=first, last=last, dom=dom, li=li,
-            verify_email=verify_email, deadline=deadline, credits_stop=credits_stop, db_path=db_path,
-        )
-        if cerr is not None:
-            return person, False, cerr
-        full_name, first, last, company, dom, li = _parse_identity(person)
-
-    # 4. Phone lookup (:pro)
-    if find_phone:
-        cerr = _run_phone_lookup(
-            person, full_name=full_name, dom=dom, li=li,
-            deadline=deadline, credits_stop=credits_stop, db_path=db_path,
-        )
-        if cerr is not None:
-            return person, False, cerr
-
+def _persist_enriched_person(person: dict[str, Any], ckey: str, db_path: str | Path | None) -> None:
     ttl = TTL_PHONE_SEC if person.get("phone") else TTL_EMAIL_SEC
     cache_put(ckey, "person", person, ttl_sec=ttl, db_path=db_path)
     new_ckey = make_cache_key(
@@ -882,7 +844,6 @@ def _enrich_one(
     )
     if new_ckey and new_ckey != ckey:
         cache_put(new_ckey, "person", person, ttl_sec=ttl, db_path=db_path)
-
     saved = upsert_contact(
         {
             "contact_key": person.get("contact_key") or "",
@@ -900,6 +861,78 @@ def _enrich_one(
         db_path=db_path,
     )
     person["contact_key"] = saved["contact_key"]
+
+
+def _enrich_one(
+    raw: dict[str, Any],
+    *,
+    find_email: bool,
+    find_phone: bool,
+    verify_email: bool,
+    find_linkedin: bool,
+    enrich_company_info: bool,
+    deadline: float,
+    credits_stop: threading.Event,
+    db_path: str | Path | None = None,
+) -> tuple[dict[str, Any], bool, dict[str, Any] | None]:
+    person = dict(raw)
+    full_name, first, last, company, dom, li = _parse_identity(person)
+    person["name"], person["company"] = full_name, company
+    if dom:
+        person["company_domain"] = dom
+    if li:
+        person["linkedin_url"] = li
+
+    ckey = make_cache_key("person", linkedin_url=li, domain=dom, full_name=full_name, company_name=company)
+    person, is_complete = _check_person_cache(
+        person, ckey, find_email=find_email, verify_email=verify_email, find_phone=find_phone, db_path=db_path,
+    )
+    if is_complete:
+        return person, True, None
+    full_name, first, last, company, dom, li = _parse_identity(person)
+
+    if find_linkedin and not li and full_name:
+        cerr = _discover_linkedin_for_person(
+            person, full_name=full_name, company=company, dom=dom,
+            deadline=deadline, credits_stop=credits_stop, db_path=db_path,
+        )
+        if cerr is not None:
+            return person, False, cerr
+        full_name, first, last, company, dom, li = _parse_identity(person)
+
+    need_comp = enrich_company_info or (find_email and not dom and not li and bool(company))
+    if need_comp and (dom or company) and not credits_stop.is_set() and time.monotonic() < deadline:
+        comp_res = enrich_company(domain=dom, company_name=company, db_path=db_path)
+        if comp_res.get("credits_exhausted"):
+            credits_stop.set()
+            return person, False, comp_res
+        if comp_res.get("ok") and isinstance(comp_res.get("company"), dict):
+            cobj = comp_res["company"]
+            person.setdefault("company_domain", cobj.get("domain") or "")
+            if cobj.get("domain") and not person.get("company_domain"):
+                person["company_domain"] = cobj["domain"]
+            if cobj.get("summary") and not person.get("company_summary"):
+                person["company_summary"] = cobj["summary"]
+            full_name, first, last, company, dom, li = _parse_identity(person)
+
+    if find_email:
+        cerr = _run_email_cascade(
+            person, full_name=full_name, first=first, last=last, dom=dom, li=li,
+            verify_email=verify_email, deadline=deadline, credits_stop=credits_stop, db_path=db_path,
+        )
+        if cerr is not None:
+            return person, False, cerr
+        full_name, first, last, company, dom, li = _parse_identity(person)
+
+    if find_phone:
+        cerr = _run_phone_lookup(
+            person, full_name=full_name, dom=dom, li=li,
+            deadline=deadline, credits_stop=credits_stop, db_path=db_path,
+        )
+        if cerr is not None:
+            return person, False, cerr
+
+    _persist_enriched_person(person, ckey, db_path)
     return person, False, None
 
 

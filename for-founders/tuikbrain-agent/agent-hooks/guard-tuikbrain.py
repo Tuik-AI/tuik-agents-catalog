@@ -292,13 +292,6 @@ def _is_blocked_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bo
     return any(ip.version == net.version and ip in net for net in _BLOCKED_NETWORKS)
 
 
-def _is_blocked_ip(host: str) -> bool:
-    try:
-        ip = ipaddress.ip_address(host.strip("[]"))
-    except ValueError:
-        return False
-    return _is_blocked_address(ip)
-
 
 def _resolved_addresses(host: str) -> set[ipaddress.IPv4Address | ipaddress.IPv6Address] | None:
     clean = host.strip("[]")

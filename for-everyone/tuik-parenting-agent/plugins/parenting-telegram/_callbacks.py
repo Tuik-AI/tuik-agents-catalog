@@ -154,9 +154,8 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
         chat_type=chat_type,
     )
 
-    if data.startswith("rem_"):
-        if await _handle_reminder_callback(query, adapter, chat_id, data, lang):
-            return True
+    if data.startswith("rem_") and await _handle_reminder_callback(query, adapter, chat_id, data, lang):
+        return True
 
     prompt = ACTION_PROMPTS.get(data, "")
     await _answer_callback(query, i18n.t("cb_on_it", lang))

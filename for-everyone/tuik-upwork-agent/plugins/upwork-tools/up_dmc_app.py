@@ -8,7 +8,8 @@ and an automatic 2-hour idle shutdown watchdog when run as a local child server.
 from __future__ import annotations
 
 import argparse
-from datetime import datetime, timezone
+import contextlib
+from datetime import datetime, UTC
 import hmac
 import json
 import logging
@@ -20,6 +21,8 @@ import threading
 import time
 from typing import Any
 from urllib.parse import parse_qs
+
+logger = logging.getLogger(__name__)
 
 import dash
 from dash import Input, Output, State, dcc, html
@@ -327,8 +330,8 @@ def _configure_react_version() -> None:
     if callable(setter):
         try:
             setter("19.2.4")
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("React version override skipped: %s", exc)
 
 
 _configure_react_version()
@@ -409,9 +412,9 @@ def _friendly_timestamp(iso_str: str | None, label: str | None = None) -> str:
             raw = str(iso_str).strip().replace("Z", "+00:00")
             dt = datetime.fromisoformat(raw)
             return dt.strftime("Updated %b %d, %Y at %I:%M %p UTC").replace(" 0", " ")
-        except Exception:
-            pass
-    now = datetime.now(timezone.utc)
+        except (ValueError, TypeError) as exc:
+            logger.debug("Invalid timestamp %r: %s", iso_str, exc)
+    now = datetime.now(UTC)
     return now.strftime("Updated %b %d, %Y at %I:%M %p UTC").replace(" 0", " ")
 
 
@@ -426,7 +429,7 @@ def _initials(name: str) -> str:
 
 def default_empty_payload() -> dict[str, Any]:
     """Return a clean starter report payload when no Upwork data is saved yet."""
-    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     return {
         "generated_at": now_iso,
         "generated_label": _friendly_timestamp(now_iso),
@@ -604,26 +607,10 @@ def _normalize_skill_entries(items: Any) -> list[dict[str, Any]]:
     return result
 
 
-def normalize_report_payload(raw: dict[str, Any] | None) -> dict[str, Any]:
-    """Normalize any live, partial, or empty payload into a safe render schema."""
-    base = default_empty_payload()
-    if not isinstance(raw, dict):
-        return base
-
-    out = json.loads(json.dumps(base))
-    out["generated_at"] = _clean_text(raw.get("generated_at"), base["generated_at"])
-    out["generated_label"] = _friendly_timestamp(out["generated_at"], raw.get("generated_label"))
-    out["has_real_data"] = bool(raw.get("has_real_data", False))
-    if isinstance(raw.get("data_sources"), list):
-        out["data_sources"] = [_clean_text(s) for s in raw["data_sources"] if _clean_text(s)]
-
-    # 1. Overview
+def _norm_overview(raw: dict[str, Any], out: dict[str, Any]) -> None:
     ov_in = raw.get("overview") if isinstance(raw.get("overview"), dict) else {}
     ov = out["overview"]
-    ov["freelancer_name"] = _clean_text(
-        ov_in.get("freelancer_name") or raw.get("freelancer_name"),
-        "Your Upwork Account",
-    )
+    ov["freelancer_name"] = _clean_text(ov_in.get("freelancer_name") or raw.get("freelancer_name"), "Your Upwork Account")
     ov["profile_title"] = _clean_text(ov_in.get("profile_title"), "")
     ov["total_earned"] = _safe_float(ov_in.get("total_earned", ov_in.get("total_earnings")), 0.0)
     ov["total_gross"] = _safe_float(ov_in.get("total_gross"), ov["total_earned"])
@@ -634,26 +621,17 @@ def normalize_report_payload(raw: dict[str, Any] | None) -> dict[str, Any]:
         round(ov["total_earned"] / ov["total_hours"], 2) if ov["total_hours"] > 0 else 0.0,
     )
     ov["listed_hourly_rate"] = _safe_float(ov_in.get("listed_hourly_rate"), 0.0)
-    ov["proposals_sent"] = _safe_int(ov_in.get("proposals_sent"), 0)
-    ov["proposals_opened"] = _safe_int(ov_in.get("proposals_opened"), 0)
-    ov["proposals_replied"] = _safe_int(ov_in.get("proposals_replied"), 0)
-    ov["jobs_won"] = _safe_int(ov_in.get("jobs_won"), 0)
+    for k in ("proposals_sent", "proposals_opened", "proposals_replied", "jobs_won", "active_contracts", "closed_contracts", "connects_spent"):
+        ov[k] = _safe_int(ov_in.get(k), 0)
     ov["proposals_opened_pct"] = _safe_float(
         ov_in.get("proposals_opened_pct"),
-        round((ov["proposals_opened"] / ov["proposals_sent"]) * 100.0, 1)
-        if ov["proposals_sent"] > 0
-        else 0.0,
+        round((ov["proposals_opened"] / ov["proposals_sent"]) * 100.0, 1) if ov["proposals_sent"] > 0 else 0.0,
     )
     ov["win_rate_pct"] = _safe_float(
         ov_in.get("win_rate_pct"),
-        round((ov["jobs_won"] / ov["proposals_sent"]) * 100.0, 1)
-        if ov["proposals_sent"] > 0
-        else 0.0,
+        round((ov["jobs_won"] / ov["proposals_sent"]) * 100.0, 1) if ov["proposals_sent"] > 0 else 0.0,
     )
-    ov["active_contracts"] = _safe_int(ov_in.get("active_contracts"), 0)
-    ov["closed_contracts"] = _safe_int(ov_in.get("closed_contracts"), 0)
     ov["job_success_score"] = _safe_float(ov_in.get("job_success_score"), 0.0)
-    ov["connects_spent"] = _safe_int(ov_in.get("connects_spent"), 0)
     ov["connects_cost_usd"] = _safe_float(ov_in.get("connects_cost_usd"), round(ov["connects_spent"] * 0.15, 2))
     ov["money_earned_per_connect"] = _safe_float(
         ov_in.get("money_earned_per_connect"),
@@ -664,60 +642,47 @@ def normalize_report_payload(raw: dict[str, Any] | None) -> dict[str, Any]:
         "All tracked activity" if out["has_real_data"] else "No earnings synced yet",
     )
 
-    # 2. Monthly series
+
+def _norm_monthly_series(raw: dict[str, Any]) -> list[dict[str, Any]]:
     ms_in = raw.get("monthly_series") if isinstance(raw.get("monthly_series"), list) else []
-    monthly_rows: list[dict[str, Any]] = []
+    rows: list[dict[str, Any]] = []
     for item in ms_in:
         if not isinstance(item, dict):
             continue
         label = _clean_text(item.get("label") or item.get("month"))
         if not label:
             continue
-        monthly_rows.append(
-            {
-                "month": _clean_text(item.get("month"), label),
-                "label": label,
-                "earned": round(_safe_float(item.get("earned"), 0.0), 2),
-                "gross": round(_safe_float(item.get("gross"), item.get("earned", 0.0)), 2),
-                "fees": round(_safe_float(item.get("fees"), 0.0), 2),
-                "hours": round(_safe_float(item.get("hours"), 0.0), 1),
-                "hourly_pay": round(_safe_float(item.get("hourly_pay"), 0.0), 2),
-                "connects_spent": _safe_int(item.get("connects_spent"), 0),
-                "proposals_sent": _safe_int(item.get("proposals_sent"), 0),
-                "jobs_won": _safe_int(item.get("jobs_won"), 0),
-            }
-        )
-    out["monthly_series"] = monthly_rows
+        rows.append({
+            "month": _clean_text(item.get("month"), label),
+            "label": label,
+            "earned": round(_safe_float(item.get("earned"), 0.0), 2),
+            "gross": round(_safe_float(item.get("gross"), item.get("earned", 0.0)), 2),
+            "fees": round(_safe_float(item.get("fees"), 0.0), 2),
+            "hours": round(_safe_float(item.get("hours"), 0.0), 1),
+            "hourly_pay": round(_safe_float(item.get("hourly_pay"), 0.0), 2),
+            "connects_spent": _safe_int(item.get("connects_spent"), 0),
+            "proposals_sent": _safe_int(item.get("proposals_sent"), 0),
+            "jobs_won": _safe_int(item.get("jobs_won"), 0),
+        })
+    return rows
 
-    # 3. Proposals funnel
+
+def _norm_proposals_funnel(raw: dict[str, Any], out: dict[str, Any]) -> None:
+    ov = out["overview"]
     pf_in = raw.get("proposals_funnel") if isinstance(raw.get("proposals_funnel"), dict) else {}
     pf = out["proposals_funnel"]
     pf["sent"] = _safe_int(pf_in.get("sent"), ov["proposals_sent"])
     pf["opened"] = _safe_int(pf_in.get("opened"), ov["proposals_opened"])
     pf["replied"] = _safe_int(pf_in.get("replied"), ov["proposals_replied"])
     pf["hired"] = _safe_int(pf_in.get("hired"), ov["jobs_won"])
-    pf["open_rate_pct"] = _safe_float(
-        pf_in.get("open_rate_pct"),
-        round((pf["opened"] / pf["sent"]) * 100.0, 1) if pf["sent"] > 0 else 0.0,
-    )
-    pf["reply_rate_pct"] = _safe_float(
-        pf_in.get("reply_rate_pct"),
-        round((pf["replied"] / pf["opened"]) * 100.0, 1) if pf["opened"] > 0 else 0.0,
-    )
-    pf["hire_rate_pct"] = _safe_float(
-        pf_in.get("hire_rate_pct"),
-        round((pf["hired"] / pf["sent"]) * 100.0, 1) if pf["sent"] > 0 else 0.0,
-    )
+    pf["open_rate_pct"] = _safe_float(pf_in.get("open_rate_pct"), round((pf["opened"] / pf["sent"]) * 100.0, 1) if pf["sent"] > 0 else 0.0)
+    pf["reply_rate_pct"] = _safe_float(pf_in.get("reply_rate_pct"), round((pf["replied"] / pf["opened"]) * 100.0, 1) if pf["opened"] > 0 else 0.0)
+    pf["hire_rate_pct"] = _safe_float(pf_in.get("hire_rate_pct"), round((pf["hired"] / pf["sent"]) * 100.0, 1) if pf["sent"] > 0 else 0.0)
     stages_in = pf_in.get("stages")
     if isinstance(stages_in, list) and stages_in:
         pf["stages"] = [
-            {
-                "stage": _clean_text(s.get("stage"), "Step"),
-                "count": _safe_int(s.get("count"), 0),
-                "pct": _safe_float(s.get("pct"), 0.0),
-            }
-            for s in stages_in
-            if isinstance(s, dict)
+            {"stage": _clean_text(s.get("stage"), "Step"), "count": _safe_int(s.get("count"), 0), "pct": _safe_float(s.get("pct"), 0.0)}
+            for s in stages_in if isinstance(s, dict)
         ]
     elif pf["sent"] > 0:
         sent = max(1, pf["sent"])
@@ -746,29 +711,15 @@ def normalize_report_payload(raw: dict[str, Any] | None) -> dict[str, Any]:
         pf["drop_advice"] = _clean_text(pf_in.get("drop_advice") or pf_in.get("leak_advice"))
     elif pf["sent"] > 0:
         if pf["open_rate_pct"] < 30.0:
-            pf["drop_advice"] = (
-                "Lead with a specific observation about the client's project in your first 200 characters "
-                "and apply early to fresh job posts."
-            )
+            pf["drop_advice"] = "Lead with a specific observation about the client's project in your first 200 characters and apply early to fresh job posts."
         elif pf["reply_rate_pct"] < 35.0:
-            pf["drop_advice"] = (
-                "Show one quick, relevant past result and end with a simple low-pressure question "
-                "that is easy for the client to answer."
-            )
+            pf["drop_advice"] = "Show one quick, relevant past result and end with a simple low-pressure question that is easy for the client to answer."
         else:
-            pf["drop_advice"] = (
-                "Keep using your winning message structure and focus on clients with strong hiring history."
-            )
+            pf["drop_advice"] = "Keep using your winning message structure and focus on clients with strong hiring history."
 
     pf["connects_spent"] = _safe_int(pf_in.get("connects_spent"), ov["connects_spent"])
-    pf["connects_cost_usd"] = _safe_float(
-        pf_in.get("connects_cost_usd"),
-        ov["connects_cost_usd"] if ov["connects_cost_usd"] else round(pf["connects_spent"] * 0.15, 2),
-    )
-    pf["earned_from_hires"] = _safe_float(
-        pf_in.get("earned_from_hires", pf_in.get("money_earned")),
-        ov["total_earned"],
-    )
+    pf["connects_cost_usd"] = _safe_float(pf_in.get("connects_cost_usd"), ov["connects_cost_usd"] if ov["connects_cost_usd"] else round(pf["connects_spent"] * 0.15, 2))
+    pf["earned_from_hires"] = _safe_float(pf_in.get("earned_from_hires", pf_in.get("money_earned")), ov["total_earned"])
     if pf_in.get("connects_summary"):
         pf["connects_summary"] = _clean_text(pf_in.get("connects_summary"))
     elif pf["connects_spent"] > 0 and pf["earned_from_hires"] > 0:
@@ -778,50 +729,34 @@ def normalize_report_payload(raw: dict[str, Any] | None) -> dict[str, Any]:
             f"({_fmt_money(pf['earned_from_hires'])} earned from {pf['connects_spent']} Connects)."
         )
 
-    # 4. Boost comparison
+
+def _norm_boost_and_styles(raw: dict[str, Any], base: dict[str, Any], out: dict[str, Any]) -> None:
     bc_in = raw.get("boost_comparison")
-    bc_rows_raw: list[Any] = []
     bc_verdict = base["boost_comparison"]["verdict"]
     if isinstance(bc_in, dict):
         bc_rows_raw = bc_in.get("rows") if isinstance(bc_in.get("rows"), list) else []
         if bc_in.get("verdict"):
             bc_verdict = _clean_text(bc_in.get("verdict"))
-    elif isinstance(bc_in, list):
-        bc_rows_raw = bc_in
+    else:
+        bc_rows_raw = bc_in if isinstance(bc_in, list) else []
     bc_rows: list[dict[str, Any]] = []
     for row in bc_rows_raw:
         if not isinstance(row, dict):
             continue
-        grp = _clean_text(row.get("group"), "Proposals")
-        sent = _safe_int(row.get("sent"), 0)
-        opened = _safe_int(row.get("opened"), 0)
-        replied = _safe_int(row.get("replied"), 0)
-        hired = _safe_int(row.get("hired"), 0)
-        bc_rows.append(
-            {
-                "group": grp,
-                "sent": sent,
-                "opened": opened,
-                "replied": replied,
-                "hired": hired,
-                "open_rate_pct": _safe_float(
-                    row.get("open_rate_pct"),
-                    round(opened * 100.0 / sent, 1) if sent > 0 else 0.0,
-                ),
-                "reply_rate_pct": _safe_float(
-                    row.get("reply_rate_pct"),
-                    round(replied * 100.0 / sent, 1) if sent > 0 else 0.0,
-                ),
-                "hire_rate_pct": _safe_float(
-                    row.get("hire_rate_pct"),
-                    round(hired * 100.0 / sent, 1) if sent > 0 else 0.0,
-                ),
-                "connects_used": _safe_int(row.get("connects_used", row.get("connects_spent")), 0),
-            }
+        sent, opened, replied, hired = (
+            _safe_int(row.get("sent"), 0), _safe_int(row.get("opened"), 0),
+            _safe_int(row.get("replied"), 0), _safe_int(row.get("hired"), 0),
         )
+        bc_rows.append({
+            "group": _clean_text(row.get("group"), "Proposals"),
+            "sent": sent, "opened": opened, "replied": replied, "hired": hired,
+            "open_rate_pct": _safe_float(row.get("open_rate_pct"), round(opened * 100.0 / sent, 1) if sent > 0 else 0.0),
+            "reply_rate_pct": _safe_float(row.get("reply_rate_pct"), round(replied * 100.0 / sent, 1) if sent > 0 else 0.0),
+            "hire_rate_pct": _safe_float(row.get("hire_rate_pct"), round(hired * 100.0 / sent, 1) if sent > 0 else 0.0),
+            "connects_used": _safe_int(row.get("connects_used", row.get("connects_spent")), 0),
+        })
     out["boost_comparison"] = {"rows": bc_rows, "verdict": bc_verdict}
 
-    # 5. Opening styles
     os_in = raw.get("opening_styles") if isinstance(raw.get("opening_styles"), list) else []
     styles_rows: list[dict[str, Any]] = []
     for item in os_in:
@@ -830,127 +765,86 @@ def normalize_report_payload(raw: dict[str, Any] | None) -> dict[str, Any]:
         label = _clean_text(item.get("style_label") or item.get("style") or item.get("style_key"))
         if not label:
             continue
-        sent = _safe_int(item.get("sent"), 0)
-        opened = _safe_int(item.get("opened"), 0)
-        replied = _safe_int(item.get("replied"), 0)
-        hired = _safe_int(item.get("hired"), 0)
-        styles_rows.append(
-            {
-                "style_key": _clean_text(item.get("style_key"), label.lower().replace(" ", "_")),
-                "style_label": label,
-                "sent": sent,
-                "opened": opened,
-                "replied": replied,
-                "hired": hired,
-                "open_rate_pct": _safe_float(
-                    item.get("open_rate_pct"),
-                    round(opened * 100.0 / sent, 1) if sent > 0 else 0.0,
-                ),
-                "reply_rate_pct": _safe_float(
-                    item.get("reply_rate_pct"),
-                    round(replied * 100.0 / sent, 1) if sent > 0 else 0.0,
-                ),
-                "hire_rate_pct": _safe_float(
-                    item.get("hire_rate_pct"),
-                    round(hired * 100.0 / sent, 1) if sent > 0 else 0.0,
-                ),
-            }
+        sent, opened, replied, hired = (
+            _safe_int(item.get("sent"), 0), _safe_int(item.get("opened"), 0),
+            _safe_int(item.get("replied"), 0), _safe_int(item.get("hired"), 0),
         )
+        styles_rows.append({
+            "style_key": _clean_text(item.get("style_key"), label.lower().replace(" ", "_")),
+            "style_label": label, "sent": sent, "opened": opened, "replied": replied, "hired": hired,
+            "open_rate_pct": _safe_float(item.get("open_rate_pct"), round(opened * 100.0 / sent, 1) if sent > 0 else 0.0),
+            "reply_rate_pct": _safe_float(item.get("reply_rate_pct"), round(replied * 100.0 / sent, 1) if sent > 0 else 0.0),
+            "hire_rate_pct": _safe_float(item.get("hire_rate_pct"), round(hired * 100.0 / sent, 1) if sent > 0 else 0.0),
+        })
     styles_rows.sort(key=lambda r: (r["reply_rate_pct"], r["open_rate_pct"], r["sent"]), reverse=True)
     out["opening_styles"] = styles_rows
 
-    # 6. Clients breakdown
+
+def _norm_clients_breakdown(raw: dict[str, Any], out: dict[str, Any]) -> None:
     cb_in = raw.get("clients_breakdown") if isinstance(raw.get("clients_breakdown"), dict) else {}
     cb = out["clients_breakdown"]
     top_clients_raw = cb_in.get("top_clients") if isinstance(cb_in.get("top_clients"), list) else []
-    top_clients: list[dict[str, Any]] = []
     total_client_earned = sum(_safe_float(c.get("earned"), 0.0) for c in top_clients_raw if isinstance(c, dict))
+    top_clients: list[dict[str, Any]] = []
     for idx, c in enumerate(top_clients_raw):
         if not isinstance(c, dict):
             continue
         earned = _safe_float(c.get("earned"), 0.0)
-        share = _safe_float(
-            c.get("share_pct"),
-            round(earned * 100.0 / total_client_earned, 1) if total_client_earned > 0 else 0.0,
-        )
-        top_clients.append(
-            {
-                "name": _clean_text(c.get("name"), f"Client {idx + 1}"),
-                "earned": round(earned, 2),
-                "share_pct": round(share, 1),
-                "hours": round(_safe_float(c.get("hours"), 0.0), 1),
-                "hourly_pay": round(_safe_float(c.get("hourly_pay"), 0.0), 2),
-                "contract_type": _clean_text(c.get("contract_type"), "Mixed"),
-                "is_repeat": bool(c.get("is_repeat", c.get("repeat", False))),
-                "transactions": _safe_int(c.get("transactions", c.get("contracts")), 1),
-                "color": _clean_text(c.get("color")) or DONUT_PALETTE[idx % len(DONUT_PALETTE)],
-            }
-        )
+        share = _safe_float(c.get("share_pct"), round(earned * 100.0 / total_client_earned, 1) if total_client_earned > 0 else 0.0)
+        top_clients.append({
+            "name": _clean_text(c.get("name"), f"Client {idx + 1}"),
+            "earned": round(earned, 2), "share_pct": round(share, 1),
+            "hours": round(_safe_float(c.get("hours"), 0.0), 1),
+            "hourly_pay": round(_safe_float(c.get("hourly_pay"), 0.0), 2),
+            "contract_type": _clean_text(c.get("contract_type"), "Mixed"),
+            "is_repeat": bool(c.get("is_repeat", c.get("repeat", False))),
+            "transactions": _safe_int(c.get("transactions", c.get("contracts")), 1),
+            "color": _clean_text(c.get("color")) or DONUT_PALETTE[idx % len(DONUT_PALETTE)],
+        })
     cb["top_clients"] = top_clients
     cb["total_clients"] = _safe_int(cb_in.get("total_clients"), len(top_clients))
 
     rvn_in = cb_in.get("repeat_vs_new") if isinstance(cb_in.get("repeat_vs_new"), dict) else {}
-    repeat_clients = _safe_int(rvn_in.get("repeat_clients"), sum(1 for c in top_clients if c["is_repeat"]))
-    new_clients = _safe_int(rvn_in.get("new_clients"), sum(1 for c in top_clients if not c["is_repeat"]))
     repeat_income = _safe_float(rvn_in.get("repeat_income"), sum(c["earned"] for c in top_clients if c["is_repeat"]))
     new_income = _safe_float(rvn_in.get("new_income"), sum(c["earned"] for c in top_clients if not c["is_repeat"]))
     total_rvn_income = repeat_income + new_income
-    repeat_share = _safe_float(
-        rvn_in.get("repeat_share_pct", cb_in.get("repeat_pct")),
-        round(repeat_income * 100.0 / total_rvn_income, 1) if total_rvn_income > 0 else 0.0,
-    )
     cb["repeat_vs_new"] = {
-        "repeat_clients": repeat_clients,
-        "new_clients": new_clients,
+        "repeat_clients": _safe_int(rvn_in.get("repeat_clients"), sum(1 for c in top_clients if c["is_repeat"])),
+        "new_clients": _safe_int(rvn_in.get("new_clients"), sum(1 for c in top_clients if not c["is_repeat"])),
         "repeat_income": round(repeat_income, 2),
         "new_income": round(new_income, 2),
-        "repeat_share_pct": round(repeat_share, 1),
+        "repeat_share_pct": round(
+            _safe_float(rvn_in.get("repeat_share_pct", cb_in.get("repeat_pct")), round(repeat_income * 100.0 / total_rvn_income, 1) if total_rvn_income > 0 else 0.0),
+            1,
+        ),
     }
 
     cm_in = cb_in.get("contract_mix") if isinstance(cb_in.get("contract_mix"), list) else []
-    contract_mix: list[dict[str, Any]] = []
-    for item in cm_in:
-        if not isinstance(item, dict):
-            continue
-        contract_mix.append(
-            {
-                "type": _clean_text(item.get("type"), "Contract"),
-                "earned": round(_safe_float(item.get("earned"), 0.0), 2),
-                "share_pct": round(_safe_float(item.get("share_pct"), 0.0), 1),
-                "count": _safe_int(item.get("count"), 0),
-            }
-        )
+    contract_mix = [
+        {"type": _clean_text(item.get("type"), "Contract"), "earned": round(_safe_float(item.get("earned"), 0.0), 2), "share_pct": round(_safe_float(item.get("share_pct"), 0.0), 1), "count": _safe_int(item.get("count"), 0)}
+        for item in cm_in if isinstance(item, dict)
+    ]
     if not contract_mix and (cb_in.get("hourly_earned") or cb_in.get("fixed_earned")):
-        h_e = _safe_float(cb_in.get("hourly_earned"), 0.0)
-        f_e = _safe_float(cb_in.get("fixed_earned"), 0.0)
+        h_e, f_e = _safe_float(cb_in.get("hourly_earned"), 0.0), _safe_float(cb_in.get("fixed_earned"), 0.0)
         tot = max(1.0, h_e + f_e)
         contract_mix = [
             {"type": "Hourly", "earned": h_e, "share_pct": round(h_e * 100.0 / tot, 1), "count": 0},
             {"type": "Fixed-Price", "earned": f_e, "share_pct": round(f_e * 100.0 / tot, 1), "count": 0},
         ]
     cb["contract_mix"] = contract_mix
-
-    top_share = _safe_float(
-        cb_in.get("top_client_share_pct"),
-        top_clients[0]["share_pct"] if top_clients else 0.0,
-    )
+    top_share = _safe_float(cb_in.get("top_client_share_pct"), top_clients[0]["share_pct"] if top_clients else 0.0)
     cb["top_client_share_pct"] = round(top_share, 1)
     cb["concentration_warning"] = bool(cb_in.get("concentration_warning", top_share > 50.0))
-    top_name = _clean_text(
-        cb_in.get("top_client_name"),
-        top_clients[0]["name"] if top_clients else "your biggest client",
-    )
+    top_name = _clean_text(cb_in.get("top_client_name"), top_clients[0]["name"] if top_clients else "your biggest client")
     cb["concentration_note"] = _clean_text(
         cb_in.get("concentration_note"),
-        (
-            f"{top_name} makes up {_fmt_pct(top_share)} of your tracked income. "
-            "Adding 1 or 2 more steady clients helps protect your monthly earnings if one project pauses."
-            if cb["concentration_warning"]
-            else ""
-        ),
+        f"{top_name} makes up {_fmt_pct(top_share)} of your tracked income. Adding 1 or 2 more steady clients helps protect your monthly earnings if one project pauses."
+        if cb["concentration_warning"] else "",
     )
 
-    # 7. Competitors data
+
+def _norm_competitors_data(raw: dict[str, Any], base: dict[str, Any], out: dict[str, Any]) -> None:
+    ov = out["overview"]
     cd_in = raw.get("competitors_data") if isinstance(raw.get("competitors_data"), dict) else {}
     cd = out["competitors_data"]
     cd["niche"] = _clean_text(cd_in.get("niche") or raw.get("niche"), "")
@@ -958,64 +852,43 @@ def normalize_report_payload(raw: dict[str, Any] | None) -> dict[str, Any]:
     cd["rate_low"] = _safe_float(cd_in.get("rate_low", cd_in.get("niche_low_rate")), 0.0)
     cd["rate_typical"] = _safe_float(cd_in.get("rate_typical", cd_in.get("niche_typical_rate")), 0.0)
     cd["rate_top"] = _safe_float(cd_in.get("rate_top", cd_in.get("niche_top_rate")), 0.0)
-    cd["rate_position_note"] = _clean_text(
-        cd_in.get("rate_position_note"),
-        base["competitors_data"]["rate_position_note"],
-    )
+    cd["rate_position_note"] = _clean_text(cd_in.get("rate_position_note"), base["competitors_data"]["rate_position_note"])
 
     peers_raw = cd_in.get("peers") if isinstance(cd_in.get("peers"), list) else []
     rows_raw = cd_in.get("rate_chart_rows") if isinstance(cd_in.get("rate_chart_rows"), list) else []
-    chart_source = rows_raw if rows_raw else peers_raw
     chart_rows: list[dict[str, Any]] = []
     has_you = False
-    for idx, p in enumerate(chart_source):
+    for idx, p in enumerate(rows_raw or peers_raw):
         if not isinstance(p, dict):
             continue
         is_you = bool(p.get("is_you", False)) or _clean_text(p.get("name")).lower() == "you"
-        if is_you:
-            has_you = True
+        has_you = has_you or is_you
         rate = _safe_float(p.get("hourly_rate"), 0.0)
         if rate <= 0 and not is_you:
             continue
-        chart_rows.append(
-            {
-                "name": "You" if is_you else _clean_text(p.get("name"), f"Peer {idx + 1}"),
-                "hourly_rate": round(rate, 2),
-                "total_earnings": _safe_float(p.get("total_earnings"), 0.0),
-                "jss": _safe_float(p.get("jss"), 0.0),
-                "is_you": is_you,
-                "title": _clean_text(p.get("title"), ""),
-            }
-        )
+        chart_rows.append({
+            "name": "You" if is_you else _clean_text(p.get("name"), f"Peer {idx + 1}"),
+            "hourly_rate": round(rate, 2),
+            "total_earnings": _safe_float(p.get("total_earnings"), 0.0),
+            "jss": _safe_float(p.get("jss"), 0.0),
+            "is_you": is_you,
+            "title": _clean_text(p.get("title"), ""),
+        })
     if not has_you and cd["your_rate"] > 0 and chart_rows:
-        chart_rows.append(
-            {
-                "name": "You",
-                "hourly_rate": round(cd["your_rate"], 2),
-                "total_earnings": ov["total_earned"],
-                "jss": ov["job_success_score"],
-                "is_you": True,
-                "title": ov["profile_title"],
-            }
-        )
+        chart_rows.append({"name": "You", "hourly_rate": round(cd["your_rate"], 2), "total_earnings": ov["total_earned"], "jss": ov["job_success_score"], "is_you": True, "title": ov["profile_title"]})
     chart_rows.sort(key=lambda r: r["hourly_rate"], reverse=True)
     cd["rate_chart_rows"] = chart_rows
     cd["peers"] = [p for p in peers_raw if isinstance(p, dict)]
-    cd["peer_count"] = _safe_int(
-        cd_in.get("peer_count"),
-        sum(1 for r in chart_rows if not r["is_you"]),
-    )
+    cd["peer_count"] = _safe_int(cd_in.get("peer_count"), sum(1 for r in chart_rows if not r["is_you"]))
     cd["must_have_skills"] = _normalize_skill_entries(cd_in.get("must_have_skills"))
     cd["missing_skills"] = _normalize_skill_entries(cd_in.get("missing_skills"))
-    cd["drop_candidates"] = [
-        _clean_text(s) for s in (cd_in.get("drop_candidates") or []) if _clean_text(s)
-    ]
-    loves_raw = cd_in.get("clients_love") or cd_in.get("client_loves") or []
-    complains_raw = cd_in.get("clients_complain") or cd_in.get("client_complaints") or []
-    cd["clients_love"] = [_clean_text(x) for x in loves_raw if _clean_text(x)]
-    cd["clients_complain"] = [_clean_text(x) for x in complains_raw if _clean_text(x)]
+    cd["drop_candidates"] = [_clean_text(s) for s in (cd_in.get("drop_candidates") or []) if _clean_text(s)]
+    cd["clients_love"] = [_clean_text(x) for x in (cd_in.get("clients_love") or cd_in.get("client_loves") or []) if _clean_text(x)]
+    cd["clients_complain"] = [_clean_text(x) for x in (cd_in.get("clients_complain") or cd_in.get("client_complaints") or []) if _clean_text(x)]
 
-    # 8. Page checkup
+
+def _norm_page_checkup_and_actions(raw: dict[str, Any], out: dict[str, Any]) -> None:
+    ov = out["overview"]
     pc_in = raw.get("page_checkup") if isinstance(raw.get("page_checkup"), dict) else {}
     pc = out["page_checkup"]
     pc["current_title"] = _clean_text(pc_in.get("current_title"), ov["profile_title"])
@@ -1026,68 +899,54 @@ def normalize_report_payload(raw: dict[str, Any] | None) -> dict[str, Any]:
     pc["current_overview"] = _clean_text(pc_in.get("current_overview"), "")
     pc["suggested_overview"] = _clean_text(pc_in.get("suggested_overview"), "")
     pc["hook_max_len"] = _safe_int(pc_in.get("hook_max_len"), 200)
-    pc["current_hook"] = _clean_text(
-        pc_in.get("current_hook"),
-        pc["current_overview"][: pc["hook_max_len"]],
-    )
-    pc["suggested_hook"] = _clean_text(
-        pc_in.get("suggested_hook"),
-        pc["suggested_overview"][: pc["hook_max_len"]],
-    )
-    pc["current_skills"] = [
-        _clean_text(s) for s in (pc_in.get("current_skills") or []) if _clean_text(s)
-    ]
+    pc["current_hook"] = _clean_text(pc_in.get("current_hook"), pc["current_overview"][: pc["hook_max_len"]])
+    pc["suggested_hook"] = _clean_text(pc_in.get("suggested_hook"), pc["suggested_overview"][: pc["hook_max_len"]])
+    pc["current_skills"] = [_clean_text(s) for s in (pc_in.get("current_skills") or []) if _clean_text(s)]
     missing_pc = pc_in.get("missing_skills") or pc_in.get("suggested_add_skills") or []
-    pc["missing_skills"] = [
-        _clean_text(s["skill"] if isinstance(s, dict) else s)
-        for s in missing_pc
-        if _clean_text(s["skill"] if isinstance(s, dict) else s)
-    ]
+    pc["missing_skills"] = [_clean_text(s["skill"] if isinstance(s, dict) else s) for s in missing_pc if _clean_text(s["skill"] if isinstance(s, dict) else s)]
     pc["skills_max"] = _safe_int(pc_in.get("skills_max", pc_in.get("max_skills")), 20)
     pc["skills_count"] = _safe_int(pc_in.get("skills_count"), len(pc["current_skills"]))
-    pc["skills_fill_pct"] = _safe_float(
-        pc_in.get("skills_fill_pct"),
-        min(100.0, round(pc["skills_count"] * 100.0 / max(1, pc["skills_max"]), 1)),
-    )
+    pc["skills_fill_pct"] = _safe_float(pc_in.get("skills_fill_pct"), min(100.0, round(pc["skills_count"] * 100.0 / max(1, pc["skills_max"]), 1)))
     tips_in = pc_in.get("portfolio_tips") or pc_in.get("checklist")
     if isinstance(tips_in, list) and tips_in:
         cleaned_tips: list[dict[str, Any]] = []
         for t in tips_in:
-            if isinstance(t, dict):
-                item_txt = _clean_text(t.get("item") or t.get("title"))
-                if item_txt:
-                    cleaned_tips.append(
-                        {
-                            "item": item_txt,
-                            "done": bool(t.get("done", False)),
-                            "category": _clean_text(t.get("category") or t.get("tip"), "Profile Tip"),
-                        }
-                    )
+            if isinstance(t, dict) and _clean_text(t.get("item") or t.get("title")):
+                cleaned_tips.append({"item": _clean_text(t.get("item") or t.get("title")), "done": bool(t.get("done", False)), "category": _clean_text(t.get("category") or t.get("tip"), "Profile Tip")})
             elif isinstance(t, str) and t.strip():
                 cleaned_tips.append({"item": _clean_text(t), "done": False, "category": "Profile Tip"})
         if cleaned_tips:
             pc["portfolio_tips"] = cleaned_tips
 
-    # 9. Action items
     ai_in = raw.get("action_items") if isinstance(raw.get("action_items"), list) else []
-    cleaned_actions: list[dict[str, Any]] = []
-    for item in ai_in:
-        if not isinstance(item, dict):
-            continue
-        title = _clean_text(item.get("title"))
-        if not title:
-            continue
-        cleaned_actions.append(
-            {
-                "priority": _clean_text(item.get("priority"), "Next Step"),
-                "title": title,
-                "detail": _clean_text(item.get("detail") or item.get("impact"), ""),
-                "tab": normalize_tab_name(item.get("tab")),
-            }
-        )
+    cleaned_actions = [
+        {"priority": _clean_text(item.get("priority"), "Next Step"), "title": _clean_text(item.get("title")), "detail": _clean_text(item.get("detail") or item.get("impact"), ""), "tab": normalize_tab_name(item.get("tab"))}
+        for item in ai_in if isinstance(item, dict) and _clean_text(item.get("title"))
+    ]
     if cleaned_actions:
         out["action_items"] = cleaned_actions
 
+
+def normalize_report_payload(raw: dict[str, Any] | None) -> dict[str, Any]:
+    """Normalize any live, partial, or empty payload into a safe render schema."""
+    base = default_empty_payload()
+    if not isinstance(raw, dict):
+        return base
+
+    out = json.loads(json.dumps(base))
+    out["generated_at"] = _clean_text(raw.get("generated_at"), base["generated_at"])
+    out["generated_label"] = _friendly_timestamp(out["generated_at"], raw.get("generated_label"))
+    out["has_real_data"] = bool(raw.get("has_real_data", False))
+    if isinstance(raw.get("data_sources"), list):
+        out["data_sources"] = [_clean_text(s) for s in raw["data_sources"] if _clean_text(s)]
+
+    _norm_overview(raw, out)
+    out["monthly_series"] = _norm_monthly_series(raw)
+    _norm_proposals_funnel(raw, out)
+    _norm_boost_and_styles(raw, base, out)
+    _norm_clients_breakdown(raw, out)
+    _norm_competitors_data(raw, base, out)
+    _norm_page_checkup_and_actions(raw, out)
     return out
 
 
@@ -1100,8 +959,8 @@ def load_report_payload(db_path: str | None = None) -> dict[str, Any]:
             try:
                 raw = json.loads(override_path.read_text(encoding="utf-8"))
                 return normalize_report_payload(raw)
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("Payload override load failed: %s", exc)
 
     target_db = db_path or os.environ.get("UPWORK_REPORT_DB_PATH", "").strip() or None
     for module_name in ("up_analytics", "up_store"):
@@ -1111,7 +970,8 @@ def load_report_payload(db_path: str | None = None) -> dict[str, Any]:
             if callable(builder):
                 raw = builder(db_path=target_db)
                 return normalize_report_payload(raw)
-        except Exception:
+        except Exception as exc:
+            logger.debug("Report payload module %s skipped: %s", module_name, exc)
             continue
 
     return default_empty_payload()
@@ -3146,17 +3006,15 @@ def _touch_state_timestamp(state_path: Path) -> None:
         data = json.loads(state_path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             return
-        now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+        now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
         data["last_access_at"] = now_iso
         tmp = state_path.with_suffix(".json.tmp")
         tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        try:
+        with contextlib.suppress(OSError):
             os.chmod(tmp, 0o600)
-        except OSError:
-            pass
         os.replace(tmp, state_path)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("State touch failed: %s", exc)
 
 
 def _cleanup_on_idle(state_file: str | None) -> None:
@@ -3170,13 +3028,11 @@ def _cleanup_on_idle(state_file: str | None) -> None:
             if isinstance(data, dict) and data.get("pid") == os.getpid():
                 tunnel_pid = data.get("tunnel_pid")
                 if isinstance(tunnel_pid, int) and tunnel_pid > 1:
-                    try:
+                    with contextlib.suppress(OSError):
                         os.kill(tunnel_pid, signal.SIGTERM)
-                    except OSError:
-                        pass
                 state_path.unlink(missing_ok=True)
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Idle cleanup failed: %s", exc)
 
 
 def _start_idle_watchdog(

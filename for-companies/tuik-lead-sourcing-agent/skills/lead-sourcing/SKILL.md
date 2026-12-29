@@ -29,7 +29,7 @@ description: Use when finding B2B decision-makers, target companies, active X/Li
      - Company discovery (`ls_company_search`): ~$0.02–$0.05 per country.
    - Once approved, run the entire requested pipeline end-to-end (e.g. discovery -> people search -> email enrichment) without pausing between steps or splitting into artificial micro-blocks. If an out-of-band user message arrives mid-run asking for progress or to stop, pause further paid batches and reply directly.
    - Never mention internal approval-gate mechanics in chat, and never invent gate requirements.
-   - **Exception (Scheduled/cron runs):** Scheduled reminder/cron runs are pre-authorized and must execute directly without asking for confirmation. When creating or updating recurring search crons, instruct them to read the live Active ICP (`ls_icp_manage` `get_all`) and run `ls_social_search` with `use_icp_clusters: true`, `time_window: "7d"`, `dedupe_seen: true`, `mark_seen: true`, and `score_leads: true`.
+   - **Exception (Scheduled/cron runs):** Scheduled reminder/cron runs are pre-authorized and must execute directly without asking for confirmation. When creating or updating recurring search crons, always preserve the user's exact requested `time_window` (e.g. `"24h"` when they asked for the last 24 hours; default to `"7d"` only if they didn't specify a window), `platform`, and target clusters, and instruct them to read the live Active ICP (`ls_icp_manage` `get_all`) and run `ls_social_search` with `dedupe_seen: true`, `mark_seen: true`, and `score_leads: true`.
 
 ## Step 2: Sourcing Plays (Once Approved)
 - **Social-Intent Sweep (`ls_social_search`):**

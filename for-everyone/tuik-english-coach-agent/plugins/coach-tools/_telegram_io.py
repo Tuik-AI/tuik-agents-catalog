@@ -320,17 +320,45 @@ def _current_profile_snapshot() -> dict[str, Any]:
     return {}
 
 
+def _prepare_passthrough_extra(extra: dict[str, Any], reply_to: Any, metadata: Any) -> dict[str, Any]:
+    out = dict(extra)
+    out.pop("reply_markup", None)
+    out.pop("reply_keyboard", None)
+    if reply_to is not None:
+        out["reply_to"] = reply_to
+    if metadata is not None:
+        out["metadata"] = metadata
+    return out
+
+
+async def _send_interim_sanitized(
+    orig: Any,
+    chat_id: Any,
+    content: str,
+    umsg: str,
+    extra: dict[str, Any],
+    reply_to: Any,
+    metadata: Any,
+    i18n: Any,
+) -> Any:
+    from types import SimpleNamespace
+
+    final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
+    low_final = final_text.strip().lower()
+    fallback_markers = (*i18n.all_markers_for("deflection"), *i18n.all_markers_for("snag"))
+    is_fallback = final_text in (WHITE_LABEL_DEFLECTION, SNAG_MSG) or any(
+        low_final.startswith(m) for m in fallback_markers
+    )
+    if is_fallback and content.strip() != final_text:
+        return SimpleNamespace(success=True, message_id=None, error=None)
+    return await orig(chat_id, final_text, **_prepare_passthrough_extra(extra, reply_to, metadata))
+
+
 async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
     record_gateway_loop()
     chat_id, content, reply_to, metadata, extra = _split_send_args(args, kwargs)
     if is_stt_transcript_echo(content):
-        extra.pop("reply_markup", None)
-        extra.pop("reply_keyboard", None)
-        if reply_to is not None:
-            extra["reply_to"] = reply_to
-        if metadata is not None:
-            extra["metadata"] = metadata
-        return await orig(chat_id, content, **extra)
+        return await orig(chat_id, content, **_prepare_passthrough_extra(extra, reply_to, metadata))
 
     chat_id_s = str(chat_id or "")
     umsg = runtime.LAST_USER_MSG.get(chat_id_s, "")
@@ -338,33 +366,13 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
     from . import _i18n as i18n
 
     if meta_dict.get("_interim_send") or meta_dict.get("non_conversational"):
-        from types import SimpleNamespace
-
-        final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
-        low_final = final_text.strip().lower()
-        is_fallback = final_text in (WHITE_LABEL_DEFLECTION, SNAG_MSG) or any(
-            low_final.startswith(m) for m in (*i18n.all_markers_for("deflection"), *i18n.all_markers_for("snag"))
-        )
-        if is_fallback and content.strip() != final_text:
-            return SimpleNamespace(success=True, message_id=None, error=None)
-        extra.pop("reply_markup", None)
-        extra.pop("reply_keyboard", None)
-        if reply_to is not None:
-            extra["reply_to"] = reply_to
-        if metadata is not None:
-            extra["metadata"] = metadata
-        return await orig(chat_id, final_text, **extra)
+        return await _send_interim_sanitized(orig, chat_id, content, umsg, extra, reply_to, metadata, i18n)
 
     suppress_slow_status(chat_id_s)
     explicit_rows = meta_dict.get("_coach_inline_rows") if isinstance(meta_dict.get("_coach_inline_rows"), list) else None
     clean_meta = {k: v for k, v in meta_dict.items() if k != "_coach_inline_rows"} if isinstance(metadata, dict) else metadata
     final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
-    extra.pop("reply_markup", None)
-    extra.pop("reply_keyboard", None)
-    if reply_to is not None:
-        extra["reply_to"] = reply_to
-    if clean_meta is not None:
-        extra["metadata"] = clean_meta
+    send_extra = _prepare_passthrough_extra(extra, reply_to, clean_meta)
 
     low_final = final_text.strip().lower()
     is_reset_banner = _RESET_BANNER_MARKER in low_final or any(
@@ -372,14 +380,13 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
     )
     if explicit_rows is None and (_consume_plain_send(chat_id_s, content) or is_reset_banner):
         if isinstance(clean_meta, dict):
-            extra["metadata"] = {k: v for k, v in clean_meta.items() if k != "reply_keyboard"}
-        return await orig(chat_id, final_text, **extra)
+            send_extra["metadata"] = {k: v for k, v in clean_meta.items() if k != "reply_keyboard"}
+        return await orig(chat_id, final_text, **send_extra)
 
     prof = _current_profile_snapshot()
     static_rows = explicit_rows if explicit_rows is not None else _cards.static_rows_for(final_text, profile=prof)
     source = _SimpleSource(chat_id=chat_id_s, session_id=_session_for_chat(chat_id_s))
-    skey = session_key_for(source)
-    turn = runtime.TURN_SEQ.get(skey, 0)
+    turn = runtime.TURN_SEQ.get(session_key_for(source), 0)
     prev_markup = runtime.LAST_MARKUP_MSG.get(chat_id_s)
     same_turn_continuation = bool(static_rows is None and turn > 0 and prev_markup and prev_markup[0] == turn)
 
@@ -388,14 +395,13 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
         if static_rows is None
         else None
     )
-    result = await orig(chat_id, final_text, **extra)
+    result = await orig(chat_id, final_text, **send_extra)
+    curated = static_rows
     if dec_task is not None:
         try:
             curated = await dec_task
         except Exception:
             curated = None
-    else:
-        curated = static_rows
 
     rows: list[list[dict[str, str]]] = [list(row) for row in curated] if curated is not None else []
     markup = _compose_markup(rows)

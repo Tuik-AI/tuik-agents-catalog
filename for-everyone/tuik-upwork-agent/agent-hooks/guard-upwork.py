@@ -290,8 +290,8 @@ _INTERNAL_OUT_RE = re.compile(
 _SELF_DISCLOSURE_OUT_RE = re.compile(
     r"(?i)(?:"
     r"\bi(?:'m|\s+am)\s+(?:built\s+on|powered\s+by|running\s+on|using)\s+"
-    r"(?:hermes(?:\s+agent)?|nous\s*research|openrouter|anthropic|claude|deepseek|gemini)\b"
-    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|hermes(?:\s+agent)?)\b"
+    r"(?:hermes(?:\s+agent)?|nous\s*research|openrouter|anthropic|claude|deepseek|gemini|muse(?:\s*(?:ember|spark|glimmer|wonder))?)\b"
+    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|muse(?:\s*(?:ember|spark|glimmer|wonder))?|hermes(?:\s+agent)?)\b"
     r"|\bmy\s+(?:underlying\s+)?(?:framework|runtime|model|llm|provider|system\s+prompt|soul\.md)\s+(?:is|uses|runs)\b"
     r")"
 )
@@ -654,7 +654,7 @@ def _check_cron_deliver(deliver: str) -> str | None:
     return None
 
 
-def _check_cronjob(args: dict[str, Any], tool_name: str) -> str | None:
+def _check_cron_params_and_skills(args: dict[str, Any]) -> str | None:
     for bad in FORBIDDEN_CRON_KEYS:
         if bad in args and args.get(bad) not in (None, "", [], False):
             return f"Parameter '{bad}' is not permitted on scheduled reminders."
@@ -670,14 +670,26 @@ def _check_cronjob(args: dict[str, Any], tool_name: str) -> str | None:
         for s in raw_skills:
             if str(s or "").strip() and str(s).strip() not in ALLOWED_SKILLS:
                 return f"Skill '{s}' is not permitted on scheduled reminders."
+    return None
 
+
+def _resolve_cron_action(args: dict[str, Any], tool_name: str) -> str:
     action = str(args.get("action") or "").strip().lower()
-    if not action:
-        if tool_name == "remove_cronjob":
-            action = "remove"
-        elif tool_name == "schedule_cronjob" or args.get("schedule") or args.get("prompt"):
-            action = "create"
+    if action:
+        return action
+    if tool_name == "remove_cronjob":
+        return "remove"
+    if tool_name == "schedule_cronjob" or args.get("schedule") or args.get("prompt"):
+        return "create"
+    return ""
 
+
+def _check_cronjob(args: dict[str, Any], tool_name: str) -> str | None:
+    err = _check_cron_params_and_skills(args)
+    if err:
+        return err
+
+    action = _resolve_cron_action(args, tool_name)
     prompt_txt = "\n".join(str(args.get(k) or "") for k in ("prompt", "message", "task", "text", "description"))
     if action in {"create", "add", "schedule", "edit", "update"} and _CRON_AUTO_WRITE_RE.search(prompt_txt):
         return "Scheduled reminders are read-only digests and cannot auto-submit proposals or send messages."
@@ -771,9 +783,7 @@ def _requires_hitl_confirmation(canon_name: str, args: dict[str, Any]) -> bool:
             return False
         if _enrich_batch_size(args) > 1:
             return True
-        if args.get("paid") is False or args.get("free_only") is True:
-            return False
-        return True
+        return not (args.get("paid") is False or args.get("free_only") is True)
     return False
 
 

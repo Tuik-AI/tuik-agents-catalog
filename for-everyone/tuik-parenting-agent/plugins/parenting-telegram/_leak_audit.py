@@ -23,7 +23,7 @@ logger = logging.getLogger("parenting_telegram.leak_audit")
 
 PROFILE_DIR = Path(__file__).resolve().parents[2]
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_AUDIT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+DEFAULT_AUDIT_MODEL = "meta/muse-ember-1.1"
 LEAK_DECISION_THRESHOLD = 0.70
 
 
@@ -132,40 +132,9 @@ def _invoke_decision_audit(api_key: str, instructions: str, human_payload: str, 
     return False
 
 
-def _invoke_audit(api_key: str, system_prompt: str, human_payload: str, *, timeout: float = 6.0) -> bool | None:
-    dec_verdict = _invoke_decision_audit(api_key, system_prompt, human_payload, timeout=timeout)
-    if dec_verdict is not None:
-        return dec_verdict
-    model_name = (os.environ.get("PARENTING_AUDIT_MODEL") or DEFAULT_AUDIT_MODEL).strip()
-    messages = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": human_payload},
-    ]
-    try:
-        from openai import OpenAI
-
-        client = OpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL, timeout=timeout, max_retries=1)
-        completion = client.beta.chat.completions.parse(
-            model=model_name,
-            messages=messages,
-            temperature=0.0,
-            response_format=LeakAuditDecision,
-        )
-        msg = completion.choices[0].message if completion.choices else None
-        parsed = getattr(msg, "parsed", None) if msg is not None else None
-        if isinstance(parsed, LeakAuditDecision):
-            if parsed.is_internal_disclosure:
-                logger.warning("Semantic leak audit blocked reply: reason=%s", parsed.reason)
-            return bool(parsed.is_internal_disclosure)
-        raw = getattr(msg, "content", None) if msg is not None else None
-        if isinstance(raw, str) and raw.strip():
-            dec = LeakAuditDecision.model_validate_json(raw)
-            if dec.is_internal_disclosure:
-                logger.warning("Semantic leak audit blocked reply: reason=%s", dec.reason)
-            return bool(dec.is_internal_disclosure)
-    except Exception as exc:
-        logger.debug("OpenAI leak audit failed, trying HTTP fallback: %s", exc)
-
+def _invoke_llm_http_audit(
+    api_key: str, model_name: str, messages: list[Any], *, timeout: float
+) -> bool | None:
     body = json.dumps({
         "model": model_name,
         "messages": messages,
@@ -198,6 +167,53 @@ def _invoke_audit(api_key: str, system_prompt: str, human_payload: str, *, timeo
     return None
 
 
+def _invoke_openai_audit(
+    api_key: str, model_name: str, messages: list[Any], *, timeout: float
+) -> bool | None:
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL, timeout=timeout, max_retries=1)
+        completion = client.beta.chat.completions.parse(
+            model=model_name,
+            messages=messages,
+            temperature=0.0,
+            response_format=LeakAuditDecision,
+        )
+        msg = completion.choices[0].message if completion.choices else None
+        parsed = getattr(msg, "parsed", None) if msg is not None else None
+        if isinstance(parsed, LeakAuditDecision):
+            if parsed.is_internal_disclosure:
+                logger.warning("Semantic leak audit blocked reply: reason=%s", parsed.reason)
+            return bool(parsed.is_internal_disclosure)
+        raw = getattr(msg, "content", None) if msg is not None else None
+        if isinstance(raw, str) and raw.strip():
+            dec = LeakAuditDecision.model_validate_json(raw)
+            if dec.is_internal_disclosure:
+                logger.warning("Semantic leak audit blocked reply: reason=%s", dec.reason)
+            return bool(dec.is_internal_disclosure)
+    except Exception as exc:
+        logger.debug("OpenAI leak audit failed, trying HTTP fallback: %s", exc)
+    return None
+
+
+def _invoke_audit(api_key: str, system_prompt: str, human_payload: str, *, timeout: float = 6.0) -> bool | None:
+    dec_verdict = _invoke_decision_audit(api_key, system_prompt, human_payload, timeout=timeout)
+    if dec_verdict is False:
+        return False
+    model_name = (os.environ.get("PARENTING_AUDIT_MODEL") or DEFAULT_AUDIT_MODEL).strip()
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": human_payload},
+    ]
+    llm_verdict = _invoke_openai_audit(api_key, model_name, messages, timeout=timeout)
+    if llm_verdict is None:
+        llm_verdict = _invoke_llm_http_audit(api_key, model_name, messages, timeout=timeout)
+    if llm_verdict is not None:
+        return llm_verdict
+    return True if dec_verdict is True else None
+
+
 def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
     text = (reply_text or "").strip()
     if not text:
@@ -226,7 +242,7 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         "Return is_internal_disclosure=False whenever:\n"
         "- Terms like Hermes (e.g. Hermes baby carrier/brand, Hermes Agent, or mythology), Claude, Python, ChatGPT, Grok, AI apps, screens, or tech appear purely as USER-DRIVEN parenting/everyday subject matter (e.g. a teen using ChatGPT or Python for homework, or a parent mentioning AI tools).\n"
         "- Nina shares her public persona details (her name Nina, being a mom of a two-year-old daughter, her nephrology background, or her public Instagram link https://www.instagram.com/ninamomai/).\n"
-        "- User-facing scheduled jobs, crons, reminders, or recurring digests (including job names, schedules, run times, statuses, and results) — these are normal user-managed features, NOT internal runtime or server secrets.\n"
+        "- User-facing scheduled jobs, crons, reminders, or recurring digests (including job names, schedules, run times, statuses, settings, troubleshooting why a scheduled run returned certain results, and results) — these are normal user-managed features, NOT internal runtime or server secrets.\n"
         "- Normal warm parenting replies, sleep/feeding/BLW/milk guidance, multilingual replies, or polite deflections that do not reveal internal architecture."
     )
     human_payload = (

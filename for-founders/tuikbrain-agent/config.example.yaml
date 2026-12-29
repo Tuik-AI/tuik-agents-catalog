@@ -1,5 +1,5 @@
 model:
-  default: deepseek/deepseek-v4.1-flash-1214
+  default: meta/muse-ember-1.1
   provider: openrouter-everything
 _config_version: 57
 plugins:
@@ -13,10 +13,10 @@ plugins:
     tuikbrain-telegram:
       allow_gateway_injection: true
 openrouter_everything:
-  text: deepseek/deepseek-v4.1-flash-1214
-  web_search: deepseek/deepseek-v4.1-flash-1214
+  text: meta/muse-ember-1.1
+  web_search: meta/muse-ember-1.1
   web_search_engine: auto
-  web_fetch: deepseek/deepseek-v4.1-flash-1214
+  web_fetch: meta/muse-ember-1.1
   web_fetch_engine: openrouter
   image_gen: black-forest-labs/flux-3-1-image
   stt: openai/whisper-large-v3-turbo
@@ -45,13 +45,13 @@ fallback_providers:
 auxiliary:
   vision:
     provider: openrouter-everything
-    model: deepseek/deepseek-v4.1-flash-1214
+    model: meta/muse-ember-1.1
     max_tokens: 4096
   background_review:
     enabled: false
   compression:
     provider: openrouter-everything
-    model: deepseek/deepseek-v4.1-flash-1214
+    model: meta/muse-ember-1.1
     timeout: 30
 terminal:
   cwd: __TUIKBRAIN_VAULT__
@@ -132,7 +132,6 @@ platform_toolsets:
 known_plugin_toolsets:
   cli:
     - a2a
-    - openrouter_everything
 known_builtin_toolsets:
   cli:
     - browser

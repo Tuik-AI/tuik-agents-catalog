@@ -1,5 +1,5 @@
 model:
-  default: deepseek/deepseek-v4.1-flash-1214
+  default: meta/muse-ember-1.1
   provider: openrouter-everything
 providers:
   openrouter:
@@ -8,8 +8,8 @@ fallback_providers:
 - provider: openrouter-everything
   model: anthropic/claude-haiku-5.5
 openrouter_everything:
-  text: deepseek/deepseek-v4.1-flash-1214
-  web_search: deepseek/deepseek-v4.1-flash-1214
+  text: meta/muse-ember-1.1
+  web_search: meta/muse-ember-1.1
   web_search_engine: auto
   stt: openai/whisper-large-v3-turbo
   decision: ~google/gemini-decision-latest
@@ -35,7 +35,7 @@ delegation:
       options:
       - name: fast
         provider: openrouter-everything
-        model: deepseek/deepseek-v4.1-flash-1214
+        model: meta/muse-ember-1.1
         reasoning_effort: high
         description: Fast worker for bulk CV summarization, multi-role comparison, and Hiring Manager Brief drafting.
 agent:
@@ -95,13 +95,13 @@ lsp:
 auxiliary:
   vision:
     provider: openrouter-everything
-    model: deepseek/deepseek-v4.1-flash-1214
+    model: meta/muse-ember-1.1
     max_tokens: 4096
   background_review:
     enabled: false
   compression:
     provider: openrouter-everything
-    model: deepseek/deepseek-v4.1-flash-1214
+    model: meta/muse-ember-1.1
     timeout: 30
 compression:
   enabled: true
@@ -229,7 +229,6 @@ platform_toolsets:
   - web
   - cronjob
   - delegation
-  - openrouter_everything
   - recruiter_tools
   slack:
   - skills
@@ -238,7 +237,6 @@ platform_toolsets:
   - web
   - cronjob
   - delegation
-  - openrouter_everything
   - recruiter_tools
   telegram:
   - skills
@@ -247,7 +245,6 @@ platform_toolsets:
   - web
   - cronjob
   - delegation
-  - openrouter_everything
   - recruiter_tools
 platforms:
   telegram:

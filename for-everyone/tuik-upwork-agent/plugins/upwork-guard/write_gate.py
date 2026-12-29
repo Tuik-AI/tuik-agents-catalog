@@ -236,9 +236,7 @@ def requires_confirmation(tool_name: str, args: dict[str, Any] | None = None) ->
             return False
         if _enrich_batch_size(a) > 1:
             return True
-        if a.get("paid") is False or a.get("free_only") is True:
-            return False
-        return True
+        return not (a.get("paid") is False or a.get("free_only") is True)
 
     return False
 

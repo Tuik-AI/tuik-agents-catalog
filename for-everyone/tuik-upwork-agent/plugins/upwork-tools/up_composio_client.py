@@ -807,6 +807,51 @@ def _sync_contacts_to_notion(rows: list[dict[str, str]], acc_id: str, *, title: 
     }
 
 
+def _dedupe_crm_contacts(raw_rows: list[Any], slug: str, dedupe: bool) -> tuple[list[dict[str, str]], int]:
+    unique_rows: list[dict[str, str]] = []
+    seen_keys: set[str] = set()
+    skipped_duplicates = 0
+    for r in raw_rows:
+        if not isinstance(r, dict):
+            continue
+        f = _contact_fields(r)
+        if not (f["name"] or f["email"]):
+            continue
+        already_map = r.get("crm_synced") if isinstance(r.get("crm_synced"), dict) else {}
+        if dedupe and slug in already_map:
+            skipped_duplicates += 1
+            continue
+        dk = _dedupe_key(f)
+        if dedupe and dk:
+            if dk in seen_keys:
+                skipped_duplicates += 1
+                continue
+            seen_keys.add(dk)
+        unique_rows.append(f)
+    return unique_rows, skipped_duplicates
+
+
+def _sync_batch_destination(
+    slug: str, unique_rows: list[dict[str, str]], acc_id: str, *,
+    title: str, spreadsheet_id: str, parent_page_id: str, db_path: str | Path | None,
+) -> dict[str, Any] | None:
+    if slug == "googlesheets":
+        res = _sync_contacts_to_sheets(unique_rows, acc_id, title=title, spreadsheet_id=spreadsheet_id)
+        ref_key = "spreadsheet_id"
+    elif slug == "googledocs":
+        res = _sync_contacts_to_docs(unique_rows, acc_id, title=title)
+        ref_key = "document_id"
+    elif slug == "notion":
+        res = _sync_contacts_to_notion(unique_rows, acc_id, title=title, parent_page_id=parent_page_id)
+        ref_key = "page_id"
+    else:
+        return None
+    if res.get("ok"):
+        for f in unique_rows:
+            mark_contact_crm_synced(f["contact_key"], slug, str(res.get(ref_key) or ""), db_path=db_path)
+    return res
+
+
 def crm_sync_contact(
     *,
     app: str,
@@ -828,8 +873,8 @@ def crm_sync_contact(
         return {"ok": False, "error": f"Choose a supported destination: {allowed}."}
 
     lim = max(1, min(100, int(limit or 25)))
-    raw_rows = list(contacts or [])[:lim]
-    if use_saved_contacts or not raw_rows:
+    raw_rows = list(contacts or [])[:lim] or list_contacts(limit=lim, db_path=db_path)
+    if use_saved_contacts:
         raw_rows = list_contacts(limit=lim, db_path=db_path)
     if not raw_rows:
         return {"ok": False, "error": "No contacts found to sync yet."}
@@ -838,28 +883,7 @@ def crm_sync_contact(
     if conn_err is not None:
         return conn_err
 
-    # Local dedupe + skip contacts already synced to this app when dedupe=True
-    unique_rows: list[dict[str, str]] = []
-    seen_keys: set[str] = set()
-    skipped_duplicates = 0
-    for r in raw_rows:
-        if not isinstance(r, dict):
-            continue
-        f = _contact_fields(r)
-        if not (f["name"] or f["email"]):
-            continue
-        already_map = r.get("crm_synced") if isinstance(r.get("crm_synced"), dict) else {}
-        if dedupe and slug in already_map:
-            skipped_duplicates += 1
-            continue
-        dk = _dedupe_key(f)
-        if dedupe and dk:
-            if dk in seen_keys:
-                skipped_duplicates += 1
-                continue
-            seen_keys.add(dk)
-        unique_rows.append(f)
-
+    unique_rows, skipped_duplicates = _dedupe_crm_contacts(raw_rows, slug, dedupe)
     if not unique_rows:
         return {
             "ok": True,
@@ -869,26 +893,12 @@ def crm_sync_contact(
             "message": f"All selected contacts were already synced to {ALLOWED_APPS[slug]['label']}.",
         }
 
-    if slug == "googlesheets":
-        res = _sync_contacts_to_sheets(unique_rows, acc_id, title=title, spreadsheet_id=spreadsheet_id)
-        if res.get("ok"):
-            for f in unique_rows:
-                mark_contact_crm_synced(f["contact_key"], slug, str(res.get("spreadsheet_id") or ""), db_path=db_path)
-        return res
-
-    if slug == "googledocs":
-        res = _sync_contacts_to_docs(unique_rows, acc_id, title=title)
-        if res.get("ok"):
-            for f in unique_rows:
-                mark_contact_crm_synced(f["contact_key"], slug, str(res.get("document_id") or ""), db_path=db_path)
-        return res
-
-    if slug == "notion":
-        res = _sync_contacts_to_notion(unique_rows, acc_id, title=title, parent_page_id=parent_page_id)
-        if res.get("ok"):
-            for f in unique_rows:
-                mark_contact_crm_synced(f["contact_key"], slug, str(res.get("page_id") or ""), db_path=db_path)
-        return res
+    batch_res = _sync_batch_destination(
+        slug, unique_rows, acc_id, title=title, spreadsheet_id=spreadsheet_id,
+        parent_page_id=parent_page_id, db_path=db_path,
+    )
+    if batch_res is not None:
+        return batch_res
 
     if slug == "airtable" and not base_id.strip():
         return {"ok": False, "error": "Please provide your Airtable base ID so I know which base to add contacts to."}
@@ -1016,6 +1026,115 @@ def _compute_free_slots(
     return slots
 
 
+def _cal_fetch_events(
+    prov: str, *, calendar_id: str, start_iso: str, end_iso: str, lim: int
+) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
+    if prov == "googlecalendar":
+        res = _execute_action(
+            "googlecalendar", ["GOOGLECALENDAR_EVENTS_LIST", "GOOGLECALENDAR_FIND_EVENT"],
+            {"calendarId": calendar_id or "primary", "timeMin": start_iso, "timeMax": end_iso, "maxResults": lim, "singleEvents": True},
+        )
+    elif prov == "outlook":
+        res = _execute_action(
+            "outlook", ["OUTLOOK_GET_CALENDAR_VIEW", "OUTLOOK_LIST_EVENTS"],
+            {"start_datetime": start_iso, "end_datetime": end_iso, "top": lim},
+        )
+    elif prov == "calendly":
+        res = _execute_action(
+            "calendly", ["CALENDLY_LIST_EVENTS", "CALENDLY_GET_SCHEDULED_EVENTS"],
+            {"min_start_time": start_iso, "max_start_time": end_iso, "count": lim},
+        )
+    else:
+        res = _execute_action(
+            "cal", ["CAL_GET_BOOKINGS", "CAL_LIST_BOOKINGS"],
+            {"afterStart": start_iso, "beforeEnd": end_iso, "take": lim},
+        )
+    if not res.get("ok"):
+        return [], res
+    return _normalize_calendar_events(prov, res.get("data")), None
+
+
+def _cal_create_event(
+    prov: str, *, title: str, start_time: str, start_dt: datetime, start_iso: str,
+    end_time: str, end_iso: str, duration_minutes: int, timezone: str,
+    description: str, location: str, attendees: list[str] | None,
+    calendar_id: str, lim: int,
+) -> dict[str, Any]:
+    clean_title = sanitize_untrusted_text(title, max_len=160)
+    if not clean_title or not start_time.strip():
+        return {"ok": False, "error": "Please provide a meeting title and start time."}
+    ev_end_iso = end_time.strip() or (start_dt + timedelta(minutes=int(duration_minutes or 30))).strftime("%Y-%m-%dT%H:%M:%SZ")
+    existing, _ = _cal_fetch_events(prov, calendar_id=calendar_id, start_iso=start_iso, end_iso=end_iso, lim=lim)
+    for ev in existing:
+        if ev["title"].lower() == clean_title.lower() and ev["start_time"][:16] == start_iso[:16]:
+            return {"ok": True, "duplicate_skipped": True, "provider": prov, "event": ev, "message": f"'{clean_title}' is already on your calendar at that time."}
+
+    clean_desc = sanitize_untrusted_text(description, max_len=2000, preserve_lines=True)
+    clean_loc = sanitize_untrusted_text(location, max_len=200)
+    att_list = [str(a).strip() for a in (attendees or []) if str(a).strip()]
+
+    if prov == "googlecalendar":
+        args: dict[str, Any] = {
+            "calendar_id": calendar_id or "primary", "summary": clean_title,
+            "start_datetime": start_time.strip(), "end_datetime": ev_end_iso, "timezone": timezone or "UTC",
+            **({"description": clean_desc} if clean_desc else {}),
+            **({"location": clean_loc} if clean_loc else {}),
+            **({"attendees": att_list} if att_list else {}),
+        }
+        return _execute_action("googlecalendar", ["GOOGLECALENDAR_CREATE_EVENT"], args)
+    if prov == "outlook":
+        args = {
+            "subject": clean_title, "start_datetime": start_time.strip(),
+            "end_datetime": ev_end_iso, "time_zone": timezone or "UTC",
+            **({"body": clean_desc} if clean_desc else {}),
+            **({"location": clean_loc} if clean_loc else {}),
+            **({"attendees_info": [{"email": a} for a in att_list]} if att_list else {}),
+        }
+        return _execute_action("outlook", ["OUTLOOK_CALENDAR_CREATE_EVENT"], args)
+    if prov == "cal":
+        args = {
+            "title": clean_title, "start": start_time.strip(), "end": ev_end_iso, "timeZone": timezone or "UTC",
+            **({"attendee": {"email": att_list[0], "name": att_list[0]}} if att_list else {}),
+            **({"notes": clean_desc} if clean_desc else {}),
+        }
+        return _execute_action("cal", ["CAL_CREATE_BOOKING"], args)
+    return {"ok": False, "error": "Calendly bookings are scheduled by clients via your booking link. Use Google Calendar, Outlook, or Cal.com to book directly."}
+
+
+def _cal_update_or_delete(
+    act: str, prov: str, *, event_id: str, title: str, start_time: str, end_time: str, calendar_id: str,
+) -> dict[str, Any]:
+    eid = event_id.strip()
+    if not eid:
+        return {"ok": False, "error": f"Please provide the event ID to {'update' if act == 'update_event' else 'remove'}."}
+    if act == "update_event":
+        if prov == "googlecalendar":
+            args: dict[str, Any] = {
+                "calendar_id": calendar_id or "primary", "event_id": eid,
+                **({"summary": sanitize_untrusted_text(title, max_len=160)} if title else {}),
+                **({"start_time": start_time.strip()} if start_time else {}),
+                **({"end_time": end_time.strip()} if end_time else {}),
+            }
+            return _execute_action("googlecalendar", ["GOOGLECALENDAR_PATCH_EVENT"], args)
+        if prov == "outlook":
+            args = {
+                "event_id": eid,
+                **({"subject": sanitize_untrusted_text(title, max_len=160)} if title else {}),
+                **({"start_datetime": start_time.strip()} if start_time else {}),
+                **({"end_datetime": end_time.strip()} if end_time else {}),
+            }
+            return _execute_action("outlook", ["OUTLOOK_UPDATE_CALENDAR_EVENT"], args)
+        return {"ok": False, "error": f"Updating events is supported on Google Calendar and Outlook, not {ALLOWED_APPS[prov]['label']}."}
+    delete_map: dict[str, tuple[list[str], dict[str, Any]]] = {
+        "googlecalendar": (["GOOGLECALENDAR_DELETE_EVENT"], {"calendar_id": calendar_id or "primary", "event_id": eid}),
+        "outlook": (["OUTLOOK_DELETE_CALENDAR_EVENT"], {"event_id": eid}),
+        "cal": (["CAL_CANCEL_BOOKING"], {"bookingUid": eid}),
+        "calendly": (["CALENDLY_CANCEL_EVENT"], {"uuid": eid}),
+    }
+    slugs, args = delete_map[prov]
+    return _execute_action(prov, slugs, args)
+
+
 def calendar_action(
     *,
     action: str = "list_events",
@@ -1037,175 +1156,32 @@ def calendar_action(
     prov = normalize_app_slug(provider)
     if prov in ("", "auto"):
         accts = _list_connected_accounts()
-        for cand in ("googlecalendar", "outlook", "calendly", "cal"):
-            if accts.get(cand, {}).get("active"):
-                prov = cand
-                break
-        else:
-            prov = "googlecalendar"
-
+        prov = next((c for c in ("googlecalendar", "outlook", "calendly", "cal") if accts.get(c, {}).get("active")), "googlecalendar")
     if prov not in _CALENDAR_APPS:
         return {"ok": False, "error": "Choose Google Calendar, Outlook, Calendly, or Cal.com."}
 
-    now_dt = datetime.now(UTC)
-    start_dt = _parse_iso_dt(start_time) or now_dt
+    start_dt = _parse_iso_dt(start_time) or datetime.now(UTC)
     end_dt = _parse_iso_dt(end_time) or (start_dt + timedelta(days=7))
-    start_iso = start_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
-    end_iso = end_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
+    start_iso, end_iso = start_dt.strftime("%Y-%m-%dT%H:%M:%SZ"), end_dt.strftime("%Y-%m-%dT%H:%M:%SZ")
     lim = max(1, min(50, int(limit or 20)))
 
-    def _fetch_events() -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-        if prov == "googlecalendar":
-            res = _execute_action(
-                "googlecalendar",
-                ["GOOGLECALENDAR_EVENTS_LIST", "GOOGLECALENDAR_FIND_EVENT"],
-                {"calendarId": calendar_id or "primary", "timeMin": start_iso, "timeMax": end_iso, "maxResults": lim, "singleEvents": True},
-            )
-        elif prov == "outlook":
-            res = _execute_action(
-                "outlook",
-                ["OUTLOOK_GET_CALENDAR_VIEW", "OUTLOOK_LIST_EVENTS"],
-                {"start_datetime": start_iso, "end_datetime": end_iso, "top": lim},
-            )
-        elif prov == "calendly":
-            res = _execute_action(
-                "calendly",
-                ["CALENDLY_LIST_EVENTS", "CALENDLY_GET_SCHEDULED_EVENTS"],
-                {"min_start_time": start_iso, "max_start_time": end_iso, "count": lim},
-            )
-        else:
-            res = _execute_action(
-                "cal",
-                ["CAL_GET_BOOKINGS", "CAL_LIST_BOOKINGS"],
-                {"afterStart": start_iso, "beforeEnd": end_iso, "take": lim},
-            )
-        if not res.get("ok"):
-            return [], res
-        return _normalize_calendar_events(prov, res.get("data")), None
-
     if act == "list_events":
-        events, err = _fetch_events()
-        if err is not None:
-            return err
-        return {"ok": True, "provider": prov, "count": len(events), "events": events}
-
+        events, err = _cal_fetch_events(prov, calendar_id=calendar_id, start_iso=start_iso, end_iso=end_iso, lim=lim)
+        return err if err is not None else {"ok": True, "provider": prov, "count": len(events), "events": events}
     if act == "find_slots":
-        events, err = _fetch_events()
+        events, err = _cal_fetch_events(prov, calendar_id=calendar_id, start_iso=start_iso, end_iso=end_iso, lim=lim)
         if err is not None:
             return err
         slots = _compute_free_slots(events, start_dt=start_dt, end_dt=end_dt, duration_minutes=duration_minutes)
-        return {
-            "ok": True,
-            "provider": prov,
-            "duration_minutes": int(duration_minutes or 30),
-            "open_slots": slots,
-            "busy_events_checked": len(events),
-        }
-
+        return {"ok": True, "provider": prov, "duration_minutes": int(duration_minutes or 30), "open_slots": slots, "busy_events_checked": len(events)}
     if act == "create_event":
-        clean_title = sanitize_untrusted_text(title, max_len=160)
-        if not clean_title or not start_time.strip():
-            return {"ok": False, "error": "Please provide a meeting title and start time."}
-        ev_end_iso = end_time.strip() or (start_dt + timedelta(minutes=int(duration_minutes or 30))).strftime("%Y-%m-%dT%H:%M:%SZ")
-
-        # Duplicate check around the same start window
-        existing, _ = _fetch_events()
-        for ev in existing:
-            if ev["title"].lower() == clean_title.lower() and ev["start_time"][:16] == start_iso[:16]:
-                return {
-                    "ok": True,
-                    "duplicate_skipped": True,
-                    "provider": prov,
-                    "event": ev,
-                    "message": f"'{clean_title}' is already on your calendar at that time.",
-                }
-
-        clean_desc = sanitize_untrusted_text(description, max_len=2000, preserve_lines=True)
-        clean_loc = sanitize_untrusted_text(location, max_len=200)
-        att_list = [str(a).strip() for a in (attendees or []) if str(a).strip()]
-
-        if prov == "googlecalendar":
-            args: dict[str, Any] = {
-                "calendar_id": calendar_id or "primary",
-                "summary": clean_title,
-                "start_datetime": start_time.strip(),
-                "end_datetime": ev_end_iso,
-                "timezone": timezone or "UTC",
-            }
-            if clean_desc:
-                args["description"] = clean_desc
-            if clean_loc:
-                args["location"] = clean_loc
-            if att_list:
-                args["attendees"] = att_list
-            return _execute_action("googlecalendar", ["GOOGLECALENDAR_CREATE_EVENT"], args)
-
-        if prov == "outlook":
-            args = {
-                "subject": clean_title,
-                "start_datetime": start_time.strip(),
-                "end_datetime": ev_end_iso,
-                "time_zone": timezone or "UTC",
-            }
-            if clean_desc:
-                args["body"] = clean_desc
-            if clean_loc:
-                args["location"] = clean_loc
-            if att_list:
-                args["attendees_info"] = [{"email": a} for a in att_list]
-            return _execute_action("outlook", ["OUTLOOK_CALENDAR_CREATE_EVENT"], args)
-
-        if prov == "cal":
-            args = {
-                "title": clean_title,
-                "start": start_time.strip(),
-                "end": ev_end_iso,
-                "timeZone": timezone or "UTC",
-                **({"attendee": {"email": att_list[0], "name": att_list[0]}} if att_list else {}),
-                **({"notes": clean_desc} if clean_desc else {}),
-            }
-            return _execute_action("cal", ["CAL_CREATE_BOOKING"], args)
-
-        return {
-            "ok": False,
-            "error": "Calendly bookings are scheduled by clients via your booking link. Use Google Calendar, Outlook, or Cal.com to book directly.",
-        }
-
-    if act == "update_event":
-        if not event_id.strip():
-            return {"ok": False, "error": "Please provide the event ID to update."}
-        if prov == "googlecalendar":
-            args = {"calendar_id": calendar_id or "primary", "event_id": event_id.strip()}
-            if title:
-                args["summary"] = sanitize_untrusted_text(title, max_len=160)
-            if start_time:
-                args["start_time"] = start_time.strip()
-            if end_time:
-                args["end_time"] = end_time.strip()
-            return _execute_action("googlecalendar", ["GOOGLECALENDAR_PATCH_EVENT"], args)
-        if prov == "outlook":
-            args = {"event_id": event_id.strip()}
-            if title:
-                args["subject"] = sanitize_untrusted_text(title, max_len=160)
-            if start_time:
-                args["start_datetime"] = start_time.strip()
-            if end_time:
-                args["end_datetime"] = end_time.strip()
-            return _execute_action("outlook", ["OUTLOOK_UPDATE_CALENDAR_EVENT"], args)
-        return {"ok": False, "error": f"Updating events is supported on Google Calendar and Outlook, not {ALLOWED_APPS[prov]['label']}."}
-
-    if act == "delete_event":
-        if not event_id.strip():
-            return {"ok": False, "error": "Please provide the event ID to remove."}
-        if prov == "googlecalendar":
-            return _execute_action("googlecalendar", ["GOOGLECALENDAR_DELETE_EVENT"], {"calendar_id": calendar_id or "primary", "event_id": event_id.strip()})
-        if prov == "outlook":
-            return _execute_action("outlook", ["OUTLOOK_DELETE_CALENDAR_EVENT"], {"event_id": event_id.strip()})
-        if prov == "cal":
-            return _execute_action("cal", ["CAL_CANCEL_BOOKING"], {"bookingUid": event_id.strip()})
-        if prov == "calendly":
-            return _execute_action("calendly", ["CALENDLY_CANCEL_EVENT"], {"uuid": event_id.strip()})
-
+        return _cal_create_event(
+            prov, title=title, start_time=start_time, start_dt=start_dt, start_iso=start_iso,
+            end_time=end_time, end_iso=end_iso, duration_minutes=duration_minutes, timezone=timezone,
+            description=description, location=location, attendees=attendees, calendar_id=calendar_id, lim=lim,
+        )
+    if act in {"update_event", "delete_event"}:
+        return _cal_update_or_delete(act, prov, event_id=event_id, title=title, start_time=start_time, end_time=end_time, calendar_id=calendar_id)
     return {"ok": False, "error": "Use list_events, find_slots, create_event, update_event, or delete_event."}
 
 

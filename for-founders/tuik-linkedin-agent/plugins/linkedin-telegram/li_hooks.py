@@ -7,7 +7,7 @@ import json
 from typing import Any
 
 from li_config import LINKEDIN_PROFILE
-from li_copy import HELP_TEXT, WELCOME_TEXT, get_help_text, get_welcome_text
+from li_copy import get_help_text, get_welcome_text
 import li_i18n
 from li_sessions import patch_silent_reset_info, session_key_for
 from li_status import (

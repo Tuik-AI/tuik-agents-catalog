@@ -23,7 +23,7 @@ logger = logging.getLogger("lead_sourcing_tools.intent_engine")
 PROFILE_HOME = Path(__file__).resolve().parents[2]
 ENV_FILE = PROFILE_HOME / ".env"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_SCORER_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+DEFAULT_SCORER_MODEL = "meta/muse-ember-1.1"
 
 # LinkedIn regional subdomains -> canonical country names
 _LI_SUBDOMAIN_TO_COUNTRY: dict[str, str] = {
@@ -505,7 +505,14 @@ def _resolve_openrouter_key() -> str:
     return ""
 
 
-def _call_scorer_llm(system_prompt: str, human_payload: str, *, timeout: float = 18.0) -> BatchLeadScores | None:
+def _call_structured_llm(
+    schema_cls: type[BaseModel],
+    system_prompt: str,
+    human_payload: str,
+    *,
+    timeout: float = 18.0,
+    max_tokens: int = 2200,
+) -> Any | None:
     api_key = _resolve_openrouter_key()
     if not api_key:
         return None
@@ -521,17 +528,17 @@ def _call_scorer_llm(system_prompt: str, human_payload: str, *, timeout: float =
                 {"role": "user", "content": human_payload},
             ],
             temperature=0.0,
-            response_format=BatchLeadScores,
+            response_format=schema_cls,
         )
         msg = completion.choices[0].message if completion.choices else None
         parsed = getattr(msg, "parsed", None) if msg is not None else None
-        if isinstance(parsed, BatchLeadScores):
+        if isinstance(parsed, schema_cls):
             return parsed
         raw = getattr(msg, "content", None) if msg is not None else None
         if isinstance(raw, str) and raw.strip():
-            return BatchLeadScores.model_validate_json(raw)
+            return schema_cls.model_validate_json(raw)
     except Exception as exc:
-        logger.debug("OpenAI structured scorer call failed: %s", exc)
+        logger.debug("OpenAI structured LLM call (%s) failed: %s", schema_cls.__name__, exc)
 
     # HTTP JSON fallback
     body = json.dumps({
@@ -542,11 +549,11 @@ def _call_scorer_llm(system_prompt: str, human_payload: str, *, timeout: float =
         ],
         "response_format": {"type": "json_object"},
         "temperature": 0.0,
-        "max_tokens": 2200,
+        "max_tokens": max_tokens,
     }).encode("utf-8")
     safe_url = f"{OPENROUTER_BASE_URL}/chat/completions"
     if not safe_url.startswith("https://"):
-        raise ValueError(f"Unsafe scorer URL: {safe_url!r}")
+        raise ValueError(f"Unsafe LLM URL: {safe_url!r}")
     req = urllib.request.Request(  # noqa: S310  # nosec B310
         safe_url,
         data=body,
@@ -559,10 +566,112 @@ def _call_scorer_llm(system_prompt: str, human_payload: str, *, timeout: float =
         raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
         if raw.startswith("```"):
             raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.DOTALL).strip()
-        return BatchLeadScores.model_validate(json.loads(raw))
+        return schema_cls.model_validate(json.loads(raw))
     except Exception as exc:
-        logger.debug("HTTP JSON scorer fallback failed: %s", exc)
+        logger.debug("HTTP JSON LLM fallback (%s) failed: %s", schema_cls.__name__, exc)
         return None
+
+
+def _call_scorer_llm(system_prompt: str, human_payload: str, *, timeout: float = 18.0) -> BatchLeadScores | None:
+    res = _call_structured_llm(BatchLeadScores, system_prompt, human_payload, timeout=timeout, max_tokens=2200)
+    return res if isinstance(res, BatchLeadScores) else None
+
+
+class SocialSearchScopePlan(BaseModel):
+    platform: Literal["both", "x", "linkedin"] = Field(
+        default="both",
+        description="Target social platform(s): 'x', 'linkedin', or 'both'.",
+    )
+    time_window: Literal["24h", "2d", "3d", "7d", "30d", "any"] = Field(
+        default="7d",
+        description="Recency window inferred strictly from the user's request.",
+    )
+    use_icp_clusters: bool = Field(
+        default=False,
+        description="True when the request maps directly onto one or more saved Active ICP intent clusters.",
+    )
+    cluster_names: list[str] = Field(
+        default_factory=list,
+        description="Exact saved Active ICP cluster names to run (only those relevant to the user's request).",
+    )
+    x_queries: list[str] = Field(
+        default_factory=list,
+        description="Up to 6 concise X (Twitter) search queries (2-4 keywords or short buyer phrases) when custom queries are needed.",
+    )
+    linkedin_queries: list[str] = Field(
+        default_factory=list,
+        description="Up to 6 concise plain-text LinkedIn search queries (no X operators) when custom queries are needed.",
+    )
+    verified_only: bool = Field(
+        default=False,
+        description="True only if the user asked for verified accounts.",
+    )
+    language: str = Field(
+        default="",
+        description="Optional ISO-639-1 language code (e.g. 'en', 'es', 'pt', 'fr') only when a single language was requested.",
+    )
+    intent_context: str = Field(
+        default="",
+        description="Concise 1-sentence buyer-intent goal for downstream lead scoring.",
+    )
+
+
+def build_social_search_scope_with_llm(
+    user_prompt: str,
+    *,
+    active_icp: dict[str, Any] | None = None,
+    explicit_platform: str = "",
+    explicit_time_window: str = "",
+) -> SocialSearchScopePlan | None:
+    """Ingest a natural-language user prompt + Active ICP clusters and build structured treg.to search JSON."""
+    clean_prompt = sanitize_untrusted_text(user_prompt, 2000)
+    if not clean_prompt:
+        return None
+
+    clusters = list((active_icp or {}).get("intent_clusters") or []) if isinstance(active_icp, dict) else []
+    cluster_summary = [
+        {
+            "name": str(c.get("name") or ""),
+            "description": str(c.get("description") or "")[:180],
+            "platforms": list(c.get("platforms") or ["x", "linkedin"]),
+        }
+        for c in clusters
+        if isinstance(c, dict) and c.get("name")
+    ]
+    icp_name = str((active_icp or {}).get("name") or "") if isinstance(active_icp, dict) else ""
+
+    system_prompt = (
+        "You are a B2B Social Search Planner that converts a user's natural-language request into exact JSON parameters "
+        "for X (Twitter) and LinkedIn post search.\n"
+        "Return JSON matching SocialSearchScopePlan with keys: platform, time_window, use_icp_clusters, cluster_names, "
+        "x_queries, linkedin_queries, verified_only, language, intent_context.\n\n"
+        "RULES:\n"
+        "- Honor explicit platform constraints strictly: 'X only' / 'Twitter' -> 'x'; 'LinkedIn only' -> 'linkedin'; both/unspecified -> 'both'.\n"
+        "- Honor explicit time windows strictly: 'last 24h' / 'today' -> '24h'; 'last 2 days' / '48h' -> '2d'; 'last 3 days' -> '3d'; 'last week' / '7d' -> '7d'; 'last month' / '30d' -> '30d'.\n"
+        "- If the user references specific saved ICP clusters or topics already covered by saved clusters, set use_icp_clusters=true and include ONLY the matching exact cluster_names (never dump unrelated clusters).\n"
+        "- If the user asks for custom topics not covered by saved clusters, set use_icp_clusters=false and produce 2 to 5 concise, platform-native queries in x_queries and/or linkedin_queries (2-4 high-signal keywords or short buyer phrases per query; never X operators like -is:reply in linkedin_queries).\n"
+        "- Leave x_queries empty when platform='linkedin', and leave linkedin_queries empty when platform='x'.\n"
+        "- Set language only when a single language was explicitly requested; leave empty for multi-language or unspecified.\n"
+        "- Keep intent_context to 1 crisp sentence describing the buyer intent to score against."
+    )
+    payload_parts = [f"USER REQUEST:\n{clean_prompt}"]
+    if explicit_platform:
+        payload_parts.append(f"EXPLICIT PLATFORM OVERRIDE: {explicit_platform}")
+    if explicit_time_window:
+        payload_parts.append(f"EXPLICIT TIME WINDOW OVERRIDE: {explicit_time_window}")
+    if icp_name:
+        payload_parts.append(f"ACTIVE ICP: {icp_name}")
+    if cluster_summary:
+        payload_parts.append(f"SAVED ICP CLUSTERS:\n{json.dumps(cluster_summary, ensure_ascii=False)}")
+
+    res = _call_structured_llm(
+        SocialSearchScopePlan,
+        system_prompt,
+        "\n\n".join(payload_parts),
+        timeout=12.0,
+        max_tokens=900,
+    )
+    return res if isinstance(res, SocialSearchScopePlan) else None
 
 
 _RUBRIC_LIST_FIELDS: tuple[tuple[str, str, str, int | None], ...] = (

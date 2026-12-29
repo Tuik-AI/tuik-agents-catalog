@@ -252,8 +252,8 @@ def extract_url_buttons(
             ):
                 continue
 
-        def _md_sub(match: re.Match[str]) -> str:
-            if not _register(match.group(2), match.group(1), orig_line):
+        def _md_sub(match: re.Match[str], _orig: str = orig_line) -> str:
+            if not _register(match.group(2), match.group(1), _orig):
                 return match.group(0)
             clean_lbl = re.sub(r"[*_`]+", "", match.group(1)).strip()
             if not clean_lbl or clean_lbl.lower() in {"here", "link", "open", "click here", "tap here"}:
@@ -273,15 +273,19 @@ def extract_url_buttons(
                 ):
                     continue
 
-            def _bare_sub(match: re.Match[str]) -> str:
+            def _bare_sub(match: re.Match[str], _orig: str = orig_line) -> str:
                 raw_u = match.group(1)
                 cleaned = _clean_url(raw_u)
                 trailing = raw_u[len(cleaned) :]
-                if _register(cleaned, "", orig_line):
+                if _register(cleaned, "", _orig):
                     return trailing
                 return match.group(0)
 
-            line = re.sub(r"\s*\(\s*(https?://[^\s<>)\]]+)\s*\)", lambda m: "" if _register(m.group(1), "", orig_line) else m.group(0), line)
+            line = re.sub(
+                r"\s*\(\s*(https?://[^\s<>)\]]+)\s*\)",
+                lambda m, _orig=orig_line: "" if _register(m.group(1), "", _orig) else m.group(0),
+                line,
+            )
             line = _BARE_URL_RE.sub(_bare_sub, line)
 
         cleaned_line = re.sub(r"[ \t]{2,}", " ", line).rstrip()

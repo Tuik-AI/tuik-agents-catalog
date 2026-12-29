@@ -327,7 +327,7 @@ def _classify_approval(user_text: str, preview_summary: str = "") -> str:
         "go ahead", "run", "run it", "proceed", "continue", "i want to continue", "go on",
         "sí", "si", "vale", "claro", "adelante", "confirmar", "ejecutar", "continuar",
         "oui", "d'accord", "confirmer", "lancer", "vas-y", "allez-y", "continuer",
-        "sim", "avança", "avançar", "continuar", "pode ser", "tudo certo",
+        "sim", "avança", "avançar", "pode ser", "tudo certo",
     }:
         return "approve"
     if low in {

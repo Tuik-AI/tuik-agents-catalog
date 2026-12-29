@@ -2,7 +2,7 @@
 
 Instead of hardcoding brittle stage flags or regexes that misfire on async turns,
 hook pitches, image concept approvals, or open questions, this module uses OpenRouter's
-Decisions API (with a fast structured JSON fallback on ``deepseek/deepseek-v4.1-flash-1214``)
+Decisions API (with a fast structured JSON fallback on ``meta/muse-ember-1.1``)
 to inspect the actual outgoing Telegram message + user request + tools used in this reply
 and return ONLY the contextually appropriate inline buttons from the verified callback
 catalog (hard-capped at 4 buttons total), or an empty list when no buttons fit.
@@ -22,6 +22,8 @@ from typing import Any
 import urllib.error
 import urllib.request
 
+logger = logging.getLogger(__name__)
+
 from http_utils import (
     OPENROUTER_CHAT_URL,
     build_openrouter_chat_request,
@@ -37,7 +39,7 @@ from pydantic import BaseModel, Field
 
 _LOG = logging.getLogger("linkedin_tools.button_selector")
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_BUTTON_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+DEFAULT_BUTTON_MODEL = "meta/muse-ember-1.1"
 MAX_INLINE_BUTTONS = 4
 _BUTTON_CLIENTS: dict[tuple[str, float], Any] = {}
 
@@ -200,8 +202,8 @@ def _localized_catalog_label(key: str, *, mode: str = "", lang: str | None = Non
                 translated = str(i18n_mod.t(i18n_key, lang=lang) or "").strip()
                 if translated:
                     return translated
-            except Exception:
-                pass
+            except Exception as exc:
+                logger.debug("i18n label lookup failed for %s: %s", i18n_key, exc)
     return CALLBACK_CATALOG[key]
 
 

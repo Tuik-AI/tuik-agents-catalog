@@ -119,57 +119,106 @@ def _mine_reviews(peers: list[dict[str, Any]]) -> tuple[list[str], list[str], in
     return clients_love, clients_complain, total_reviews
 
 
+def _extract_amount(obj: Any, fallback: Any) -> Any:
+    if isinstance(obj, dict):
+        return obj.get("amount") or obj.get("value") or 0.0
+    return fallback if fallback is not None else obj
+
+
 def _normalize_peer_input(raw: dict[str, Any], niche: str) -> dict[str, Any]:
     """Accept raw Upwork find_freelancers / get_freelancer_work shapes or simplified dicts."""
     if not isinstance(raw, dict):
         return {}
-    personal = raw.get("personalData") if isinstance(raw.get("personalData"), dict) else {}
-    stats = raw.get("stats") if isinstance(raw.get("stats"), dict) else {}
-    rate_obj = raw.get("hourlyRate") or raw.get("rate") or personal.get("hourlyRate")
-    if isinstance(rate_obj, dict):
-        rate_val = rate_obj.get("amount") or rate_obj.get("value") or 0.0
-    else:
-        rate_val = raw.get("hourly_rate") if raw.get("hourly_rate") is not None else rate_obj
-
-    earn_obj = raw.get("totalEarnings") or raw.get("earnings") or stats.get("totalEarnings")
-    if isinstance(earn_obj, dict):
-        earn_val = earn_obj.get("amount") or earn_obj.get("value") or 0.0
-    else:
-        earn_val = raw.get("total_earnings") if raw.get("total_earnings") is not None else earn_obj
-
-    skills_raw = raw.get("skills") or personal.get("skills") or []
-    reviews_raw = (
-        raw.get("reviews")
-        or raw.get("workHistory")
-        or raw.get("feedback")
-        or raw.get("assignments")
-        or []
-    )
+    raw_personal = raw.get("personalData")
+    personal: dict[str, Any] = raw_personal if isinstance(raw_personal, dict) else {}
+    raw_stats = raw.get("stats")
+    stats: dict[str, Any] = raw_stats if isinstance(raw_stats, dict) else {}
+    rate_val = _extract_amount(raw.get("hourlyRate") or raw.get("rate") or personal.get("hourlyRate"), raw.get("hourly_rate"))
+    earn_val = _extract_amount(raw.get("totalEarnings") or raw.get("earnings") or stats.get("totalEarnings"), raw.get("total_earnings"))
+    reviews_raw = raw.get("reviews") or raw.get("workHistory") or raw.get("feedback") or raw.get("assignments") or []
     portfolio_raw = raw.get("portfolio") or raw.get("portfolioItems") or []
     badges_raw = raw.get("badges") or raw.get("topRatedStatus") or []
     if isinstance(badges_raw, str):
         badges_raw = [badges_raw] if badges_raw.strip() else []
-
+    fid = next((raw[k] for k in ("freelancer_id", "ciphertext", "id", "uid") if raw.get(k)), "")
+    jss = raw.get("jss") if raw.get("jss") is not None else (raw.get("jobSuccessScore") or stats.get("jobSuccessScore"))
     return {
-        "freelancer_id": (
-            raw.get("freelancer_id")
-            or raw.get("ciphertext")
-            or raw.get("id")
-            or raw.get("uid")
-            or ""
-        ),
+        "freelancer_id": fid,
         "niche": niche or raw.get("niche") or "General",
         "name": raw.get("name") or raw.get("shortName") or personal.get("name") or "Top Freelancer",
         "title": raw.get("title") or personal.get("title") or "",
         "overview": raw.get("overview") or raw.get("description") or personal.get("description") or "",
         "hourly_rate": rate_val or 0.0,
         "total_earnings": earn_val or 0.0,
-        "jss": raw.get("jss") if raw.get("jss") is not None else (raw.get("jobSuccessScore") or stats.get("jobSuccessScore")),
+        "jss": jss,
         "badges": badges_raw,
-        "skills": skills_raw,
+        "skills": raw.get("skills") or personal.get("skills") or [],
         "boosted": bool(raw.get("boosted") or raw.get("isBoosted") or raw.get("availabilityBadge")),
         "portfolio": portfolio_raw if isinstance(portfolio_raw, list) else [],
         "reviews": reviews_raw if isinstance(reviews_raw, list) else [],
+    }
+
+
+def _compute_rate_summary(stored_peers: list[dict[str, Any]], my_rate: float) -> dict[str, Any]:
+    rates = sorted(p["hourly_rate"] for p in stored_peers if p["hourly_rate"] > 0)
+    rate_low = _quantile_simple(rates, 0.25) if rates else 0.0
+    rate_typical = _quantile_simple(rates, 0.50) if rates else 0.0
+    rate_top = _quantile_simple(rates, 0.85) if rates else 0.0
+    if not rates:
+        rate_note = "Hourly rates were not listed on the saved peer profiles."
+    elif my_rate <= 0:
+        rate_note = f"Peers in this field typically charge around ${rate_typical:.0f}/hr (low end ${rate_low:.0f}/hr, top end ${rate_top:.0f}/hr)."
+    elif my_rate < rate_low:
+        rate_note = f"Your rate (${my_rate:.0f}/hr) is below the lower end of peers (${rate_low:.0f} to ${rate_top:.0f}/hr). You likely have room to raise your rate."
+    elif my_rate <= rate_top:
+        rate_note = f"Your rate (${my_rate:.0f}/hr) sits right in the normal peer range (${rate_low:.0f} to ${rate_top:.0f}/hr, typical ${rate_typical:.0f}/hr)."
+    else:
+        rate_note = f"Your rate (${my_rate:.0f}/hr) is above most peers (typical ${rate_typical:.0f}/hr, top end ${rate_top:.0f}/hr). Make sure your portfolio proof clearly backs up premium pricing."
+    return {"your_rate": my_rate, "low": rate_low, "typical": rate_typical, "top": rate_top, "position_note": rate_note}
+
+
+def _compute_skills_gap(stored_peers: list[dict[str, Any]], my_skills_clean: list[str]) -> dict[str, Any]:
+    my_skills_low = {s.lower(): s for s in my_skills_clean}
+    skill_counts: Counter[str] = Counter()
+    canonical_name: dict[str, str] = {}
+    for p in stored_peers:
+        seen: set[str] = set()
+        for sk in p.get("skills") or []:
+            k = sk.strip().lower()
+            if k and k not in seen:
+                seen.add(k)
+                skill_counts[k] += 1
+                canonical_name.setdefault(k, sk.strip())
+
+    min_must_have = 2 if len(stored_peers) >= 3 else 1
+    must_have_skills: list[dict[str, Any]] = []
+    missing_skills: list[dict[str, Any]] = []
+    for k, cnt in skill_counts.most_common(30):
+        you_have = k in my_skills_low
+        row = {"skill": canonical_name[k], "peer_count": cnt, "you_have": you_have}
+        if cnt >= min_must_have and len(must_have_skills) < MAX_UPWORK_SKILLS:
+            must_have_skills.append(row)
+        if not you_have and len(missing_skills) < MAX_UPWORK_SKILLS:
+            missing_skills.append(row)
+
+    drop_candidates = [orig for low_k, orig in my_skills_low.items() if low_k not in skill_counts][:MAX_UPWORK_SKILLS]
+    suggested_20: list[str] = []
+    for skill_name in (
+        [item["skill"] for item in must_have_skills if item["you_have"]]
+        + [item["skill"] for item in missing_skills]
+        + my_skills_clean
+    ):
+        if len(suggested_20) >= MAX_UPWORK_SKILLS:
+            break
+        if skill_name.lower() not in {x.lower() for x in suggested_20}:
+            suggested_20.append(skill_name)
+    return {
+        "your_skill_count": len(my_skills_clean),
+        "max_skills": MAX_UPWORK_SKILLS,
+        "must_have": must_have_skills[:15],
+        "missing": missing_skills[:15],
+        "drop_candidates": drop_candidates,
+        "suggested_20_skills": suggested_20[:MAX_UPWORK_SKILLS],
     }
 
 
@@ -195,12 +244,7 @@ def analyze_competitors(
                 upsert_competitor(norm, niche=clean_niche or norm.get("niche") or "General", db_path=db_path)
                 saved_count += 1
 
-    stored_peers = list_competitors(
-        niche=clean_niche,
-        only_fresh=only_fresh,
-        max_age_sec=COMPETITOR_CACHE_TTL_SEC,
-        db_path=db_path,
-    )
+    stored_peers = list_competitors(niche=clean_niche, only_fresh=only_fresh, max_age_sec=COMPETITOR_CACHE_TTL_SEC, db_path=db_path)
     if not stored_peers and clean_niche:
         stored_peers = list_competitors(niche="", only_fresh=only_fresh, db_path=db_path)
 
@@ -238,77 +282,7 @@ def analyze_competitors(
     my_rate = float(your_rate) if your_rate is not None and your_rate > 0 else float(profile_snap.get("hourly_rate") or 0.0)
     my_skills_raw = list(your_skills) if your_skills is not None else list(profile_snap.get("skills") or [])
     my_skills_clean = [sanitize_untrusted_text(s, max_len=60) for s in my_skills_raw if str(s).strip()]
-    my_skills_low = {s.lower(): s for s in my_skills_clean}
 
-    # 1. Rate ranges (plain-English low / typical / top)
-    rates = sorted(p["hourly_rate"] for p in stored_peers if p["hourly_rate"] > 0)
-    rate_low = _quantile_simple(rates, 0.25) if rates else 0.0
-    rate_typical = _quantile_simple(rates, 0.50) if rates else 0.0
-    rate_top = _quantile_simple(rates, 0.85) if rates else 0.0
-
-    if not rates:
-        rate_note = "Hourly rates were not listed on the saved peer profiles."
-    elif my_rate <= 0:
-        rate_note = f"Peers in this field typically charge around ${rate_typical:.0f}/hr (low end ${rate_low:.0f}/hr, top end ${rate_top:.0f}/hr)."
-    elif my_rate < rate_low:
-        rate_note = (
-            f"Your rate (${my_rate:.0f}/hr) is below the lower end of peers (${rate_low:.0f} to ${rate_top:.0f}/hr). "
-            "You likely have room to raise your rate."
-        )
-    elif my_rate <= rate_top:
-        rate_note = (
-            f"Your rate (${my_rate:.0f}/hr) sits right in the normal peer range (${rate_low:.0f} to ${rate_top:.0f}/hr, typical ${rate_typical:.0f}/hr)."
-        )
-    else:
-        rate_note = (
-            f"Your rate (${my_rate:.0f}/hr) is above most peers (typical ${rate_typical:.0f}/hr, top end ${rate_top:.0f}/hr). "
-            "Make sure your portfolio proof clearly backs up premium pricing."
-        )
-
-    # 2. 20-skill gap map
-    skill_counts: Counter[str] = Counter()
-    canonical_name: dict[str, str] = {}
-    for p in stored_peers:
-        seen_peer_skills: set[str] = set()
-        for sk in p.get("skills") or []:
-            k = sk.strip().lower()
-            if k and k not in seen_peer_skills:
-                seen_peer_skills.add(k)
-                skill_counts[k] += 1
-                canonical_name.setdefault(k, sk.strip())
-
-    min_must_have = 2 if len(stored_peers) >= 3 else 1
-    must_have_skills: list[dict[str, Any]] = []
-    missing_skills: list[dict[str, Any]] = []
-    for k, cnt in skill_counts.most_common(30):
-        label = canonical_name[k]
-        you_have = k in my_skills_low
-        row = {"skill": label, "peer_count": cnt, "you_have": you_have}
-        if cnt >= min_must_have and len(must_have_skills) < MAX_UPWORK_SKILLS:
-            must_have_skills.append(row)
-        if not you_have and len(missing_skills) < MAX_UPWORK_SKILLS:
-            missing_skills.append(row)
-
-    drop_candidates = [
-        orig for low_k, orig in my_skills_low.items() if low_k not in skill_counts
-    ][:MAX_UPWORK_SKILLS]
-
-    suggested_20: list[str] = []
-    for item in must_have_skills:
-        if item["you_have"] and item["skill"] not in suggested_20:
-            suggested_20.append(item["skill"])
-    for item in missing_skills:
-        if len(suggested_20) >= MAX_UPWORK_SKILLS:
-            break
-        if item["skill"] not in suggested_20:
-            suggested_20.append(item["skill"])
-    for sk in my_skills_clean:
-        if len(suggested_20) >= MAX_UPWORK_SKILLS:
-            break
-        if sk.lower() not in {x.lower() for x in suggested_20}:
-            suggested_20.append(sk)
-
-    # 3. Opening hook breakdown
     hook_style_counts: Counter[str] = Counter()
     hook_samples: list[dict[str, Any]] = []
     for p in stored_peers[:12]:
@@ -316,20 +290,9 @@ def analyze_competitors(
         style = _classify_hook_style(hook)
         hook_style_counts[style] += 1
         if hook:
-            hook_samples.append({
-                "name": p["name"],
-                "hourly_rate": p["hourly_rate"],
-                "style": style,
-                "opening_hook": hook,
-            })
+            hook_samples.append({"name": p["name"], "hourly_rate": p["hourly_rate"], "style": style, "opening_hook": hook})
 
-    hook_breakdown = [
-        {"style": st, "count": cnt} for st, cnt in hook_style_counts.most_common()
-    ]
-
-    # 4. Client review mining
     clients_love, clients_complain, review_count = _mine_reviews(stored_peers)
-
     resolved_niche = clean_niche or (stored_peers[0].get("niche") if stored_peers else "Your Field")
     return {
         "ok": True,
@@ -338,29 +301,13 @@ def analyze_competitors(
         "saved_count": saved_count,
         "peer_count": len(stored_peers),
         "reviews_analyzed": review_count,
-        "rates": {
-            "your_rate": my_rate,
-            "low": rate_low,
-            "typical": rate_typical,
-            "top": rate_top,
-            "position_note": rate_note,
-        },
-        "skills_gap": {
-            "your_skill_count": len(my_skills_clean),
-            "max_skills": MAX_UPWORK_SKILLS,
-            "must_have": must_have_skills[:15],
-            "missing": missing_skills[:15],
-            "drop_candidates": drop_candidates,
-            "suggested_20_skills": suggested_20[:MAX_UPWORK_SKILLS],
-        },
+        "rates": _compute_rate_summary(stored_peers, my_rate),
+        "skills_gap": _compute_skills_gap(stored_peers, my_skills_clean),
         "opening_hooks": {
-            "style_counts": hook_breakdown,
+            "style_counts": [{"style": st, "count": cnt} for st, cnt in hook_style_counts.most_common()],
             "samples": hook_samples[:6],
         },
-        "review_insights": {
-            "clients_love": clients_love,
-            "clients_complain": clients_complain,
-        },
+        "review_insights": {"clients_love": clients_love, "clients_complain": clients_complain},
         "peers": [
             {
                 "freelancer_id": p["freelancer_id"],

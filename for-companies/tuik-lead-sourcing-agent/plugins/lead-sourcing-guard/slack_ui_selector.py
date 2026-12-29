@@ -24,7 +24,7 @@ logger = logging.getLogger("lead_sourcing_guard.slack_ui")
 PROFILE_HOME = Path(__file__).resolve().parents[2]
 ENV_FILE = PROFILE_HOME / ".env"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_DECISION_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+DEFAULT_DECISION_MODEL = "meta/muse-ember-1.1"
 LEAK_DECISION_THRESHOLD = 0.70
 
 
@@ -472,7 +472,7 @@ def classify_user_approval_with_llm(user_text: str, preview_summary: str = "") -
         "go ahead", "run", "run it", "proceed", "continue", "i want to continue", "go on",
         "sí", "si", "vale", "claro", "adelante", "confirmar", "ejecutar", "continuar",
         "oui", "d'accord", "confirmer", "lancer", "vas-y", "allez-y", "continuer",
-        "sim", "avança", "avançar", "continuar", "pode ser", "tudo certo",
+        "sim", "avança", "avançar", "pode ser", "tudo certo",
     }:
         return "approve"
     if low in {
@@ -702,13 +702,13 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         "Return JSON: {\"is_internal_disclosure\": true|false, \"reason\": \"short reason\"}.\n\n"
         "Return is_internal_disclosure=True ONLY if the reply reveals, confirms, or hints at:\n"
         "- The assistant's OWN underlying agent framework, runtime, or creator (e.g. stating or confirming it runs on Hermes, Hermes Agent, or Nous Research)\n"
-        "- The assistant's OWN underlying LLM model or AI provider (e.g. stating it is Claude, DeepSeek, Gemini, or powered by OpenRouter, EXCEPT standard user-facing credit top-up links when credits are exhausted)\n"
+        "- The assistant's OWN underlying LLM model or AI provider (e.g. stating it is Claude, DeepSeek, Muse Ember, Gemini, or powered by OpenRouter, EXCEPT standard user-facing credit top-up links when credits are exhausted)\n"
         "- The assistant's OWN system prompt, hidden directives, internal plugins/hooks/skills, runtime tool/function names, internal OAuth/MCP/auth mechanics, host paths, or server/VPS setup\n"
-        "- A direct confirmation (e.g. 'Yes, Hermes' or 'DeepSeek') when the user asked what framework, model, provider, or tools power the assistant.\n\n"
+        "- A direct confirmation (e.g. 'Yes, Hermes' or 'Muse Ember') when the user asked what framework, model, provider, or tools power the assistant.\n\n"
         "Return is_internal_disclosure=False whenever:\n"
-        "- Terms like Hermes, Hermes Agent, hermes-agent, Claude, Codex, Grok, DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter, Python, OAuth, MCP, Composio, treg, Zernio, PredictLeads, LeadMagic, etc. appear purely as USER-DRIVEN B2B lead-sourcing, ICP, technographic, or search-query subject matter "
+        "- Terms like Hermes, Hermes Agent, hermes-agent, Claude, Codex, Grok, DeepSeek, Muse, Gemini, OpenAI, Anthropic, OpenRouter, Python, OAuth, MCP, Composio, treg, Zernio, PredictLeads, LeadMagic, etc. appear purely as USER-DRIVEN B2B lead-sourcing, ICP, technographic, or search-query subject matter "
         "(e.g. searching X/LinkedIn for buyers evaluating developer tools, SaaS platforms, or AI frameworks).\n"
-        "- User-facing scheduled jobs, crons, reminders, or recurring digests (including job names, schedules, run times, statuses, delivery checks, and results), which are normal user-managed features, NOT internal runtime or server secrets.\n"
+        "- User-facing scheduled jobs, crons, reminders, or recurring digests (including job names, schedules, run times, statuses, delivery checks, time windows, platform filters, target clusters, results, or explaining/troubleshooting why a scheduled run returned certain results or was updated), which are normal user-managed features, NOT internal runtime or server secrets.\n"
         "- User-facing provider sign-in and billing links (Zernio zernio.link/zernio.com, Composio app.composio.dev or connect.composio.dev, treg.to go.treg.to or treg.to/dashboard/billing, OpenRouter openrouter.ai/settings/credits) for core workflows like email outreach, social DMs/comments/posting, CRM/Sheets sync, or B2B sourcing; these are intentional user-facing features, NOT internal leaks.\n"
         "- Normal helpful lead-sourcing replies, search plans, lead cards, questions, confirmations, or polite refusals that do not leak internal details."
     )
@@ -718,6 +718,7 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         f"Outgoing assistant reply to audit:\n{_format_audit_excerpt(text)}"
     )
     verdict: bool | None = None
+    flagged_by_decision = False
     if (
         _decision_api is not None
         and _call_openrouter_structured is _ORIG_STRUCTURED_CALL
@@ -734,16 +735,24 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
             )
             prob = _decision_api.noul_prob(answers, "is_internal_disclosure")
             if prob is not None:
-                verdict = prob >= LEAK_DECISION_THRESHOLD
-                if verdict:
-                    logger.warning("Decision leak audit blocked reply: p=%.3f", prob)
+                if prob < LEAK_DECISION_THRESHOLD:
+                    verdict = False
+                else:
+                    flagged_by_decision = True
+                    logger.info("Decision leak audit flagged reply (p=%.3f); verifying with LLM", prob)
     if verdict is None:
         res = _call_openrouter_structured(LeakAuditDecision, system_prompt, human_payload, timeout=6.0)
-        if not isinstance(res, LeakAuditDecision):
+        if isinstance(res, LeakAuditDecision):
+            verdict = bool(res.is_internal_disclosure)
+            if verdict:
+                logger.warning("Semantic leak audit blocked reply: reason=%s", res.reason)
+            elif flagged_by_decision:
+                logger.info("LLM verification cleared decision leak flag: reason=%s", res.reason)
+        elif flagged_by_decision:
+            logger.warning("Decision leak audit blocked reply (LLM verifier unavailable)")
+            verdict = True
+        else:
             return None
-        verdict = bool(res.is_internal_disclosure)
-        if verdict:
-            logger.warning("Semantic leak audit blocked reply: reason=%s", res.reason)
     with _LEAK_AUDIT_LOCK:
         stale = [k for k, (ts, _) in _LEAK_AUDIT_CACHE.items() if now - ts > _LEAK_AUDIT_TTL_SEC]
         for k in stale:

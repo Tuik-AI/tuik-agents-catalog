@@ -183,9 +183,8 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
         await _send_instant_card(adapter, chat_id, text, rows)
         return True
 
-    if data.startswith("rem_"):
-        if await _handle_reminder_callback(query, adapter, chat_id, data, lang):
-            return True
+    if data.startswith("rem_") and await _handle_reminder_callback(query, adapter, chat_id, data, lang):
+        return True
 
     prompt = ACTION_PROMPTS.get(data, "")
     if not prompt:

@@ -57,8 +57,8 @@ from ._telegram_io import (
     wire_telegram_ux as wire_telegram_ux,
 )
 from ._text import (
-    HELP_TEXT,
-    STOP_TEXT,
+    HELP_TEXT as HELP_TEXT,
+    STOP_TEXT as STOP_TEXT,
     build_new_session_text,
     is_stt_transcript_echo as is_stt_transcript_echo,
     sanitize_outbound_text,

@@ -97,8 +97,8 @@ def resolve_location(city_query: str, country_hint: str = "") -> dict[str, Any]:
     try:
         if urllib.parse.urlparse(url).scheme != "https":
             raise ValueError(f"Unsupported URL scheme for geocoder: {url}")
-        req = urllib.request.Request(url, headers={"User-Agent": "CelesteAstro/1.0"})  # noqa: S310
-        with urllib.request.urlopen(req, timeout=6.0) as resp:  # noqa: S310
+        req = urllib.request.Request(url, headers={"User-Agent": "CelesteAstro/1.0"})  # noqa: S310  # nosec B310
+        with urllib.request.urlopen(req, timeout=6.0) as resp:  # noqa: S310  # nosec B310
             data = json.loads(resp.read().decode("utf-8", errors="replace"))
         results = data.get("results") or []
         chosen = None

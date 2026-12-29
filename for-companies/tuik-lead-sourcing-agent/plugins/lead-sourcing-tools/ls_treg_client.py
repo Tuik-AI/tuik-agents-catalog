@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 from ls_http_utils import get_env_var, http_json_request, normalize_domain, sanitize_untrusted_text
 from ls_intent_engine import (
     build_queries_from_icp_clusters,
+    build_social_search_scope_with_llm,
     compile_social_queries,
     deterministic_prefilter_leads,
     infer_country_from_linkedin_url,
@@ -578,7 +579,7 @@ def _resolve_industry_ids_with_llm(unknown_terms: list[str]) -> list[str]:
 
         client = OpenAI(api_key=api_key, base_url="https://openrouter.ai/api/v1", timeout=8.0, max_retries=0)
         comp = client.beta.chat.completions.parse(
-            model=get_env_var("LEAD_SOURCING_SCORER_MODEL", "deepseek/deepseek-v4.1-flash-1214"),
+            model=get_env_var("LEAD_SOURCING_SCORER_MODEL", "meta/muse-ember-1.1"),
             messages=[
                 {
                     "role": "system",
@@ -1211,6 +1212,33 @@ def _resolve_people_batch_spec(
     return None
 
 
+def _has_people_filters(
+    *,
+    clean_query: str,
+    norm_titles: list[str],
+    exclude_titles: list[str] | None,
+    dom: str,
+    company_name: str,
+    company_domains: list[str] | None,
+    industries: list[str] | None,
+    exclude_industries: list[str] | None,
+    norm_hc: list[str],
+    clean_locs: list[str],
+    countries: list[str] | None,
+    keywords: str,
+    full_name: str,
+    posted_on_linkedin: bool,
+    recently_changed_jobs: bool,
+) -> tuple[bool, bool]:
+    structured = any((
+        norm_titles, exclude_titles, dom, (company_name or "").strip(),
+        industries, exclude_industries, norm_hc, clean_locs,
+        (full_name or "").strip(), posted_on_linkedin, recently_changed_jobs,
+    ))
+    has_any = structured or any((clean_query, company_domains, countries, (keywords or "").strip()))
+    return has_any, structured
+
+
 def people_search(
     *,
     query: str = "",
@@ -1240,21 +1268,14 @@ def people_search(
     norm_titles = normalize_titles(titles)
     norm_hc = normalize_headcount_bands(headcount_bands)
     dom = normalize_domain(company_domain)
+    clean_locs = _clean_geo_locations(locations)
 
-    has_any_filter = bool(
-        clean_query
-        or norm_titles
-        or company_domains
-        or dom
-        or (company_name or "").strip()
-        or industries
-        or norm_hc
-        or _clean_geo_locations(locations)
-        or countries
-        or (keywords or "").strip()
-        or (full_name or "").strip()
-        or posted_on_linkedin
-        or recently_changed_jobs
+    has_any_filter, has_structured_filters = _has_people_filters(
+        clean_query=clean_query, norm_titles=norm_titles, exclude_titles=exclude_titles,
+        dom=dom, company_name=company_name, company_domains=company_domains,
+        industries=industries, exclude_industries=exclude_industries, norm_hc=norm_hc,
+        clean_locs=clean_locs, countries=countries, keywords=keywords, full_name=full_name,
+        posted_on_linkedin=posted_on_linkedin, recently_changed_jobs=recently_changed_jobs,
     )
     if not has_any_filter:
         return {
@@ -1289,20 +1310,6 @@ def people_search(
             thread_key=thread_key,
         )
 
-    clean_locs = _clean_geo_locations(locations)
-    has_structured_filters = bool(
-        norm_titles
-        or exclude_titles
-        or dom
-        or (company_name or "").strip()
-        or industries
-        or exclude_industries
-        or norm_hc
-        or clean_locs
-        or (full_name or "").strip()
-        or posted_on_linkedin
-        or recently_changed_jobs
-    )
     if clean_query and not has_structured_filters:
         single = _exa_people_lookup(clean_query, lim=lim, thread_key=thread_key)
     else:
@@ -2965,7 +2972,7 @@ def _compile_social_query_plan(
 
     used_clusters: list[str] = []
     compiled: dict[str, list[str]] = {"x": [], "linkedin": []}
-    if use_icp_clusters or (not raw_queries and isinstance(active_icp, dict) and active_icp.get("intent_clusters")):
+    if use_icp_clusters or bool(cluster_names):
         compiled, used_clusters = build_queries_from_icp_clusters(
             active_icp, cluster_names=cluster_names, platform=plat, max_per_platform=6,
         )
@@ -3249,14 +3256,97 @@ def _format_social_search_response(
     return out
 
 
+def _has_explicit_social_scope(
+    query: str,
+    queries: list[str] | None,
+    use_icp_clusters: bool,
+    cluster_names: list[str] | None,
+) -> bool:
+    if (query or "").strip() or use_icp_clusters:
+        return True
+    if queries and any(str(q).strip() for q in queries):
+        return True
+    return bool(cluster_names and any(str(c).strip() for c in cluster_names))
+
+
+def _resolve_llm_social_scope(
+    *,
+    user_prompt: str,
+    query: str,
+    queries: list[str] | None,
+    use_icp_clusters: bool,
+    cluster_names: list[str] | None,
+    platform: str,
+    time_window: str,
+    intent_context: str,
+    verified_only: bool,
+    language: str,
+    active_icp: dict[str, Any] | None,
+) -> tuple[str, list[str] | None, bool, list[str] | None, str, str, str, bool, str, list[str], list[str]]:
+    """Use LLM scope planning when user_prompt is supplied or scope is expressed only via natural language."""
+    has_explicit_scope = _has_explicit_social_scope(query, queries, use_icp_clusters, cluster_names)
+    nl_prompt = (user_prompt or "").strip() or ("" if has_explicit_scope else (intent_context or "").strip())
+    default_tuple = (
+        query, queries, use_icp_clusters, cluster_names,
+        platform or "both", time_window or "7d", intent_context,
+        verified_only, language, [], [],
+    )
+    if not nl_prompt:
+        return default_tuple
+
+    plan = build_social_search_scope_with_llm(
+        nl_prompt, active_icp=active_icp,
+        explicit_platform=platform, explicit_time_window=time_window,
+    )
+    if plan is None:
+        return default_tuple
+
+    eff_use_clusters = use_icp_clusters or (not has_explicit_scope and bool(plan.use_icp_clusters))
+    eff_clusters = cluster_names or (list(plan.cluster_names) if eff_use_clusters and plan.cluster_names else None)
+    llm_x = [q.strip() for q in plan.x_queries if q.strip()][:6] if (not has_explicit_scope and not eff_use_clusters) else []
+    llm_li = [q.strip() for q in plan.linkedin_queries if q.strip()][:6] if (not has_explicit_scope and not eff_use_clusters) else []
+    return (
+        query, queries, eff_use_clusters, eff_clusters,
+        platform or plan.platform or "both",
+        time_window or plan.time_window or "7d",
+        (intent_context or "").strip() or plan.intent_context or nl_prompt[:300],
+        verified_only or bool(plan.verified_only),
+        (language or "").strip() or (plan.language or "").strip(),
+        llm_x, llm_li,
+    )
+
+
+def _merge_llm_compiled_queries(
+    plat: str,
+    x_queries: list[str],
+    li_queries: list[str],
+    llm_x_queries: list[str],
+    llm_li_queries: list[str],
+) -> tuple[list[str], list[str]]:
+    if plat in {"both", "x"} and llm_x_queries:
+        seen_x = {q.lower() for q in x_queries}
+        for q in compile_social_queries(llm_x_queries, platform="x", max_per_platform=6)["x"]:
+            if q.lower() not in seen_x and len(x_queries) < 6:
+                x_queries.append(q)
+                seen_x.add(q.lower())
+    if plat in {"both", "linkedin"} and llm_li_queries:
+        seen_li = {q.lower() for q in li_queries}
+        for q in compile_social_queries(llm_li_queries, platform="linkedin", max_per_platform=6)["linkedin"]:
+            if q.lower() not in seen_li and len(li_queries) < 6:
+                li_queries.append(q)
+                seen_li.add(q.lower())
+    return x_queries, li_queries
+
+
 def social_search(
     *,
+    user_prompt: str = "",
     query: str = "",
     queries: list[str] | None = None,
     use_icp_clusters: bool = False,
     cluster_names: list[str] | None = None,
-    platform: str = "both",
-    time_window: str = "7d",
+    platform: str = "",
+    time_window: str = "",
     exclude_replies: bool = True,
     exclude_company_pages: bool = True,
     exclude_hiring: bool = True,
@@ -3275,21 +3365,39 @@ def social_search(
     thread_key: str = "default",
 ) -> dict[str, Any]:
     """Search recent posts & active authors on X (Twitter) and/or LinkedIn via treg.to,
-    with platform-native query compilation, multi-query batching, Stage-1 deterministic noise
-    filtering, optional seen_leads deduplication, and Stage-2 structured AI buyer-intent scoring.
+    with LLM natural-language scope planning, platform-native query compilation, multi-query batching,
+    Stage-1 deterministic noise filtering, optional seen_leads deduplication, and Stage-2 AI scoring.
     """
-    plat, tw = _normalize_social_params(platform, time_window)
     active_icp_data = list_icps() or {}
     active_icp = active_icp_data.get("active_icp") if isinstance(active_icp_data, dict) else None
     icp_slot = str((active_icp or {}).get("slot_id") or "")
     icp_geos = list((active_icp or {}).get("geos") or []) if isinstance(active_icp, dict) else []
 
+    (
+        query, queries, use_icp_clusters, cluster_names,
+        eff_platform, eff_tw, intent_context,
+        verified_only, language, llm_x_queries, llm_li_queries,
+    ) = _resolve_llm_social_scope(
+        user_prompt=user_prompt, query=query, queries=queries,
+        use_icp_clusters=use_icp_clusters, cluster_names=cluster_names,
+        platform=platform, time_window=time_window, intent_context=intent_context,
+        verified_only=verified_only, language=language, active_icp=active_icp,
+    )
+    plat, tw = _normalize_social_params(eff_platform, eff_tw)
+
     raw_queries, x_queries, li_queries, used_clusters = _compile_social_query_plan(
         query=query, queries=queries, use_icp_clusters=use_icp_clusters,
         cluster_names=cluster_names, active_icp=active_icp, plat=plat,
     )
+    x_queries, li_queries = _merge_llm_compiled_queries(plat, x_queries, li_queries, llm_x_queries, llm_li_queries)
     if not x_queries and not li_queries:
-        return {"ok": False, "error": "Please provide a search query, queries list, or configure intent clusters on your Active ICP."}
+        return {
+            "ok": False,
+            "error": (
+                "Missing search scope. Provide user_prompt, query/queries, or use_icp_clusters=true "
+                "(with platform and time_window) so the right posts are searched."
+            ),
+        }
 
     lim = max(1, min(150, int(limit or 30)))
     window_secs = {"24h": 86400, "2d": 2 * 86400, "3d": 3 * 86400, "7d": 7 * 86400, "30d": 30 * 86400}.get(tw, 0)
@@ -3325,7 +3433,8 @@ def social_search(
 
     final_leads, score_meta, saved_total = _score_and_persist_social_leads(
         working=working, stage1_leads=stage1_leads, active_icp=active_icp, icp_slot=icp_slot,
-        used_clusters=used_clusters, raw_queries=raw_queries, query=query,
+        used_clusters=used_clusters, raw_queries=raw_queries or llm_x_queries or llm_li_queries,
+        query=query or user_prompt[:120],
         score_leads=score_leads, intent_context=intent_context, min_score=min_score,
         lim=lim, mark_seen=mark_seen, mark_rejected_seen=mark_rejected_seen,
         plat=plat, tw=tw, append=append, thread_key=thread_key,

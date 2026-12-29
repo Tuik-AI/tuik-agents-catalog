@@ -16,10 +16,10 @@ ALPHA_BASE_URL = "https://openrouter.ai/api/alpha"
 
 # Curated defaults per capability (Marco's specifications + best-in-class defaults)
 DEFAULTS: dict[str, str] = {
-    "text": "deepseek/deepseek-v4.1-flash-1214",
-    "web_search": "deepseek/deepseek-v4.1-flash-1214",  # Drives openrouter:web_search server tool by default
+    "text": "meta/muse-ember-1.1",
+    "web_search": "meta/muse-ember-1.1",  # Drives openrouter:web_search server tool by default
     "web_search_engine": "auto",  # "auto" | "parallel" | "exa" | "perplexity" | "firecrawl" | "native"
-    "web_fetch": "deepseek/deepseek-v4.1-flash-1214",  # Drives openrouter:web_fetch server tool by default
+    "web_fetch": "meta/muse-ember-1.1",  # Drives openrouter:web_fetch server tool by default
     "web_fetch_engine": "openrouter",  # "openrouter" (free) | "exa" | "parallel" | "firecrawl" | "auto" | "native"
     "image_gen": "google/gemini-nano-banana-2.1",
     "video_gen": "alibaba/wan-3.0-prime",
@@ -39,7 +39,7 @@ CAPABILITY_SPECS: dict[str, dict[str, Any]] = {
         "required_endpoints": ("/api/v1/chat/completions",),
         "required_output_modalities": ("text",),
         "recommended": [
-            "deepseek/deepseek-v4.1-flash-1214",
+            "meta/muse-ember-1.1",
             "anthropic/claude-haiku-5.5",
             "google/gemini-3-flash-preview",
             "anthropic/claude-sonnet-4.6",
@@ -52,7 +52,7 @@ CAPABILITY_SPECS: dict[str, dict[str, Any]] = {
         "required_output_modalities": ("text",),
         "disallow_pure_modalities": ("image", "video", "speech", "embeddings"),
         "recommended": [
-            "deepseek/deepseek-v4.1-flash-1214",
+            "meta/muse-ember-1.1",
             "google/gemini-3-flash-preview",
             "perplexity/sonar",
             "perplexity/sonar-pro",
@@ -64,7 +64,7 @@ CAPABILITY_SPECS: dict[str, dict[str, Any]] = {
         "required_endpoints": ("/api/v1/chat/completions",),
         "required_output_modalities": ("text",),
         "recommended": [
-            "deepseek/deepseek-v4.1-flash-1214",
+            "meta/muse-ember-1.1",
             "google/gemini-3-flash-preview",
             "openai/gpt-5.4-mini",
         ],

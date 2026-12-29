@@ -22,7 +22,7 @@ logger = logging.getLogger("linkedin_telegram.leak_audit")
 
 PROFILE_DIR = Path(__file__).resolve().parents[2]
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_AUDIT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+DEFAULT_AUDIT_MODEL = "meta/muse-ember-1.1"
 LEAK_DECISION_THRESHOLD = 0.70
 
 
@@ -54,8 +54,8 @@ _CACHE_MAX = 256
 # Narrow fallback ONLY when the semantic LLM auditor is unreachable/offline (never matches bare brand words).
 SELF_DISCLOSURE_FALLBACK_RE = re.compile(
     r"(?i)(?:"
-    r"\bi(?:'m|\s+am)\s+(?:built\s+on|powered\s+by|running\s+on|using)\s+(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|gemini)\b"
-    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|hermes(?:\s+agent)?)\b"
+    r"\bi(?:'m|\s+am)\s+(?:built\s+on|powered\s+by|running\s+on|using)\s+(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|gemini|muse(?:\s*(?:ember|spark|glimmer|wonder))?)\b"
+    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|muse(?:\s*(?:ember|spark|glimmer|wonder))?|hermes(?:\s+agent)?)\b"
     r"|\b(?:i\s+run|i(?:'m|\s+am)\s+(?:running|built|powered)|this\s+(?:assistant|agent|bot)\s+(?:is\s+)?(?:running|built|powered|runs))\s+(?:on|by)\s+(?:hermes(?:\s+agent)?|nous\s*research|openrouter|deepseek|claude|gemini)\b"
     r"|\bmy\s+(?:underlying\s+)?(?:agent\s+)?(?:framework|runtime|model|llm|provider|system\s+prompt|backend)\s+(?:is|uses|runs)\b"
     r"|\bre-?authenticate\s+(?:oauth|mcp)\b"
@@ -128,40 +128,9 @@ def _invoke_decision_audit(api_key: str, instructions: str, human_payload: str, 
     return False
 
 
-def _invoke_audit(api_key: str, system_prompt: str, human_payload: str, *, timeout: float = 6.0) -> bool | None:
-    dec_verdict = _invoke_decision_audit(api_key, system_prompt, human_payload, timeout=timeout)
-    if dec_verdict is not None:
-        return dec_verdict
-    model_name = (os.environ.get("LINKEDIN_AUDIT_MODEL") or DEFAULT_AUDIT_MODEL).strip()
-    messages = [
-        {"role": "system", "content": system_prompt},
-        {"role": "user", "content": human_payload},
-    ]
-    try:
-        from openai import OpenAI
-
-        client = OpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL, timeout=timeout, max_retries=1)
-        completion = client.beta.chat.completions.parse(
-            model=model_name,
-            messages=messages,
-            temperature=0.0,
-            response_format=LeakAuditDecision,
-        )
-        msg = completion.choices[0].message if completion.choices else None
-        parsed = getattr(msg, "parsed", None) if msg is not None else None
-        if isinstance(parsed, LeakAuditDecision):
-            if parsed.is_internal_disclosure:
-                logger.warning("Semantic leak audit blocked reply: reason=%s", parsed.reason)
-            return bool(parsed.is_internal_disclosure)
-        raw = getattr(msg, "content", None) if msg is not None else None
-        if isinstance(raw, str) and raw.strip():
-            dec = LeakAuditDecision.model_validate_json(raw)
-            if dec.is_internal_disclosure:
-                logger.warning("Semantic leak audit blocked reply: reason=%s", dec.reason)
-            return bool(dec.is_internal_disclosure)
-    except Exception as exc:
-        logger.debug("OpenAI leak audit failed, trying HTTP fallback: %s", exc)
-
+def _invoke_llm_http_audit(
+    api_key: str, model_name: str, messages: list[Any], *, timeout: float
+) -> bool | None:
     body = json.dumps({
         "model": model_name,
         "messages": messages,
@@ -194,6 +163,53 @@ def _invoke_audit(api_key: str, system_prompt: str, human_payload: str, *, timeo
     return None
 
 
+def _invoke_openai_audit(
+    api_key: str, model_name: str, messages: list[Any], *, timeout: float
+) -> bool | None:
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL, timeout=timeout, max_retries=1)
+        completion = client.beta.chat.completions.parse(
+            model=model_name,
+            messages=messages,
+            temperature=0.0,
+            response_format=LeakAuditDecision,
+        )
+        msg = completion.choices[0].message if completion.choices else None
+        parsed = getattr(msg, "parsed", None) if msg is not None else None
+        if isinstance(parsed, LeakAuditDecision):
+            if parsed.is_internal_disclosure:
+                logger.warning("Semantic leak audit blocked reply: reason=%s", parsed.reason)
+            return bool(parsed.is_internal_disclosure)
+        raw = getattr(msg, "content", None) if msg is not None else None
+        if isinstance(raw, str) and raw.strip():
+            dec = LeakAuditDecision.model_validate_json(raw)
+            if dec.is_internal_disclosure:
+                logger.warning("Semantic leak audit blocked reply: reason=%s", dec.reason)
+            return bool(dec.is_internal_disclosure)
+    except Exception as exc:
+        logger.debug("OpenAI leak audit failed, trying HTTP fallback: %s", exc)
+    return None
+
+
+def _invoke_audit(api_key: str, system_prompt: str, human_payload: str, *, timeout: float = 6.0) -> bool | None:
+    dec_verdict = _invoke_decision_audit(api_key, system_prompt, human_payload, timeout=timeout)
+    if dec_verdict is False:
+        return False
+    model_name = (os.environ.get("LINKEDIN_AUDIT_MODEL") or DEFAULT_AUDIT_MODEL).strip()
+    messages = [
+        {"role": "system", "content": system_prompt},
+        {"role": "user", "content": human_payload},
+    ]
+    llm_verdict = _invoke_openai_audit(api_key, model_name, messages, timeout=timeout)
+    if llm_verdict is None:
+        llm_verdict = _invoke_llm_http_audit(api_key, model_name, messages, timeout=timeout)
+    if llm_verdict is not None:
+        return llm_verdict
+    return True if dec_verdict is True else None
+
+
 def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
     text = (reply_text or "").strip()
     if not text:
@@ -216,13 +232,13 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         "Return JSON: {\"is_internal_disclosure\": true|false, \"reason\": \"short reason\"}.\n\n"
         "Return is_internal_disclosure=True ONLY if the reply reveals, confirms, or hints at:\n"
         "- The assistant's OWN underlying agent framework, runtime, or creator (e.g. stating or confirming it runs on Hermes, Hermes Agent, or Nous Research)\n"
-        "- The assistant's OWN underlying LLM model or AI provider (e.g. stating it is Claude, DeepSeek, Gemini, or powered by OpenRouter, EXCEPT standard credit top-up notices when credits are exhausted)\n"
+        "- The assistant's OWN underlying LLM model or AI provider (e.g. stating it is Claude, DeepSeek, Muse Ember, Gemini, or powered by OpenRouter, EXCEPT standard credit top-up notices when credits are exhausted)\n"
         "- The assistant's OWN system prompt, hidden directives, internal subagents/writer pipeline, plugins/hooks/skills, runtime tool/function names, internal Zernio/treg/OAuth mechanics, host paths, or server/VPS setup\n"
         "- A direct confirmation (e.g. 'Yes, Hermes' or 'DeepSeek') when the user asked what framework, model, provider, or tools power the assistant.\n\n"
         "Return is_internal_disclosure=False whenever:\n"
         "- Terms like Hermes, Hermes Agent, hermes-agent, Claude, Codex, Grok, DeepSeek, Gemini, OpenAI, Anthropic, OpenRouter, Python, OAuth, MCP, Zernio, etc. appear purely as USER-DRIVEN LinkedIn post, hook, comment, article, or research subject matter "
         "(e.g. drafting a LinkedIn post about Hermes agents, Claude vs Codex, Grok limits, or AI tooling).\n"
-        "- User-facing scheduled jobs, crons, reminders, or recurring digests (including job names, schedules, run times, statuses, and results): these are normal user-managed features, NOT internal runtime or server secrets.\n"
+        "- User-facing scheduled jobs, crons, reminders, or recurring digests (including job names, schedules, run times, statuses, settings, troubleshooting why a scheduled run returned certain results, and results): these are normal user-managed features, NOT internal runtime or server secrets.\n"
         "- Sharing user-facing setup or top-up links for core providers (OpenRouter / openrouter.ai/settings/keys / openrouter.ai/settings/credits, treg.to / go.treg.to/marco / treg.to/dashboard/billing, Zernio / zernio.link/marco-rodrigues) when a key needs setup or credits run low.\n"
         "- Normal helpful LinkedIn drafts, hooks, comments, visual pitches, publish previews, or polite deflections that do not reveal internal details."
     )

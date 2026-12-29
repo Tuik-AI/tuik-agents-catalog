@@ -46,10 +46,9 @@ class VocabStore:
         path = Path(path)
         path.parent.mkdir(parents=True, exist_ok=True)
         conn = sqlite3.connect(str(path), check_same_thread=False)
-        try:
+        import contextlib
+        with contextlib.suppress(sqlite3.Error):
             conn.execute("PRAGMA journal_mode=WAL")
-        except sqlite3.Error:
-            pass
         return cls(conn)
 
     def _init_schema(self) -> None:
@@ -245,20 +244,29 @@ class VocabStore:
     def list_cards(self, limit: int = 30, language: str | None = None,
                    query: str | None = None) -> list[dict]:
         limit = max(1, min(int(limit or 30), 200))
-        clauses, params = [], []
-        if language:
-            clauses.append("language = ?")
-            params.append(normalize_language(language))
-        if query:
-            clauses.append("(term LIKE ? OR translation LIKE ?)")
-            params.extend([f"%{query}%", f"%{query}%"])
-        where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self._lock:
-            rows = self._conn.execute(
-                f"SELECT * FROM cards {where} ORDER BY language, due_at ASC "
-                f"LIMIT ?",
-                (*params, limit),
-            ).fetchall()
+            if language and query:
+                rows = self._conn.execute(
+                    "SELECT * FROM cards WHERE language = ? AND (term LIKE ? OR translation LIKE ?) "
+                    "ORDER BY language, due_at ASC LIMIT ?",
+                    (normalize_language(language), f"%{query}%", f"%{query}%", limit),
+                ).fetchall()
+            elif language:
+                rows = self._conn.execute(
+                    "SELECT * FROM cards WHERE language = ? ORDER BY language, due_at ASC LIMIT ?",
+                    (normalize_language(language), limit),
+                ).fetchall()
+            elif query:
+                rows = self._conn.execute(
+                    "SELECT * FROM cards WHERE (term LIKE ? OR translation LIKE ?) "
+                    "ORDER BY language, due_at ASC LIMIT ?",
+                    (f"%{query}%", f"%{query}%", limit),
+                ).fetchall()
+            else:
+                rows = self._conn.execute(
+                    "SELECT * FROM cards ORDER BY language, due_at ASC LIMIT ?",
+                    (limit,),
+                ).fetchall()
             return [self._row_to_dict(r) for r in rows]
 
     def remove(self, card_id: int) -> dict | None:

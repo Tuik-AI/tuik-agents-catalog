@@ -159,12 +159,13 @@ def _handle_people_search(args: dict[str, Any] | None = None, **kw: Any) -> str:
 def _handle_social_search(args: dict[str, Any] | None = None, **kw: Any) -> str:
     a = args or {}
     return _json(_treg.social_search(
+        user_prompt=str(a.get("user_prompt") or ""),
         query=str(a.get("query") or ""),
         queries=a.get("queries") if isinstance(a.get("queries"), list) else None,
         use_icp_clusters=bool(a.get("use_icp_clusters", False)),
         cluster_names=a.get("cluster_names") if isinstance(a.get("cluster_names"), list) else None,
-        platform=str(a.get("platform") or "both"),
-        time_window=str(a.get("time_window") or "7d"),
+        platform=str(a.get("platform") or ""),
+        time_window=str(a.get("time_window") or ""),
         exclude_replies=bool(a.get("exclude_replies", True)),
         exclude_company_pages=bool(a.get("exclude_company_pages", True)),
         exclude_hiring=bool(a.get("exclude_hiring", True)),
@@ -575,10 +576,14 @@ TOOL_SPECS = (
     ),
     (
         "ls_social_search",
-        "Search recent posts & buyers on X (Twitter) and/or LinkedIn with platform-native query compilation, multi-query batching, deterministic noise filtering (hiring/company/vendor-bait), optional seen-lead deduplication, and AI buyer-intent scoring.",
+        "Search recent posts & buyers on X (Twitter) and/or LinkedIn with LLM natural-language scope planning, platform-native query compilation, multi-query batching, deterministic noise filtering (hiring/company/vendor-bait), optional seen-lead deduplication, and AI buyer-intent scoring.",
         {
             "type": "object",
             "properties": {
+                "user_prompt": {
+                    "type": "string",
+                    "description": "Optional natural-language user request; when passed, an LLM planner builds the exact treg.to JSON scope (platform, time_window, matching ICP clusters or platform-native queries, verified_only, language).",
+                },
                 "query": {"type": "string", "description": "Single search query or short OR phrase."},
                 "queries": {
                     "type": "array",

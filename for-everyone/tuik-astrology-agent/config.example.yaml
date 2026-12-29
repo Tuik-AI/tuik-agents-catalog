@@ -1,17 +1,17 @@
 _config_version: 59
 name: tuik-astrology-agent
 model:
-  default: deepseek/deepseek-v4.1-flash-1214
+  default: meta/muse-ember-1.1
   provider: openrouter-everything
   context_length: 1048576
 fallback_providers:
   - provider: openrouter-everything
     model: anthropic/claude-haiku-5.5
 openrouter_everything:
-  text: deepseek/deepseek-v4.1-flash-1214
-  web_search: deepseek/deepseek-v4.1-flash-1214
+  text: meta/muse-ember-1.1
+  web_search: meta/muse-ember-1.1
   web_search_engine: auto
-  web_fetch: deepseek/deepseek-v4.1-flash-1214
+  web_fetch: meta/muse-ember-1.1
   web_fetch_engine: openrouter
   decision: ~google/gemini-decision-latest
   image_gen: black-forest-labs/flux-3-1-image
@@ -29,13 +29,13 @@ voice:
 auxiliary:
   vision:
     provider: openrouter-everything
-    model: deepseek/deepseek-v4.1-flash-1214
+    model: meta/muse-ember-1.1
     max_tokens: 4096
   background_review:
     enabled: false
   compression:
     provider: openrouter-everything
-    model: deepseek/deepseek-v4.1-flash-1214
+    model: meta/muse-ember-1.1
     timeout: 30
 prompt_caching:
   cache_ttl: 5m

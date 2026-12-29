@@ -1,5 +1,5 @@
 model:
-  default: deepseek/deepseek-v4.1-flash-1214
+  default: meta/muse-ember-1.1
   provider: openrouter-everything
 _config_version: 59
 plugins:
@@ -23,7 +23,7 @@ plugins:
         daily_target: 10
         nudge_on_first_turn: true
 openrouter_everything:
-  text: deepseek/deepseek-v4.1-flash-1214
+  text: meta/muse-ember-1.1
   decision: ~google/gemini-decision-latest
   stt: openai/whisper-large-v3-turbo
   tts: fish-audio/drama-3
@@ -53,7 +53,7 @@ auxiliary:
     enabled: false
   compression:
     provider: openrouter-everything
-    model: deepseek/deepseek-v4.1-flash-1214
+    model: meta/muse-ember-1.1
     timeout: 30
 compression:
   enabled: true
