@@ -1,0 +1,124 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "קריאות מפה, הודעות קוליות ואיורים בהתאמה אישית"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "ביקורות מ-G2, Google Maps ו-Reddit + נתוני מותג",
+      "openrouter": "ניתוח מתחרים, חיפוש ברשת והודעות קוליות",
+      "treg": "נתוני חברות מתחרות ומחקר ב-LinkedIn ו-X"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "תרגול אנגלית בדיבור ובטקסט"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM ו-Google Sheets",
+      "openrouter": "מחקר לקוחות פוטנציאליים, הודעות קוליות וצ'אט",
+      "treg": "איתור לידים, נתוני חברות ואנשי קשר מאומתים",
+      "zernio": "פנייה מאושרת ב-LinkedIn ו-X"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "טיוטות, הודעות קוליות, מחקר ברשת וויז'ואלים לפוסטים",
+      "treg": "מחקר פרופילים ופוסטים ב-LinkedIn ו-X",
+      "zernio": "פרסום ותזמון ב-LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "צ'אט, הודעות קוליות, תמונות ומדריכי הורות"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "צ'אט, אפיון מוצר, צילומי מסך ועדכוני Notion"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook ו-Google Docs/Drive",
+      "openrouter": "קריאת קורות חיים, התאמת מועמדים והודעות קוליות",
+      "treg": "חיפוש מועמדים ב-LinkedIn ואימות פרטי קשר"
+    },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, מערכות CRM, יומנים וסיכומי פגישות",
+      "openrouter": "שיפור פרופיל Upwork, הצעות מחיר, צילומי מסך והודעות קוליות",
+      "treg": "LinkedIn של לקוחות, מידע על חברות ואנשי קשר מאומתים"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive ו-Slack",
+      "openrouter": "פתקים, תזכורות קוליות, קריאת תמונות ותדריכים יומיים",
+      "treg": "מחקר אנשי קשר וחברות לפני שיחות"
+    }
+  },
+  "billing_admin_only": "רק הבעלים יכול לצפות בשימוש ובהוצאות.",
+  "billing_admin_only_short": "רק הבעלים רואה הוצאות.",
+  "billing_all_time": "סך הוצאה:",
+  "billing_at_a_glance": "סיכום מהיר",
+  "billing_cb_showing": "מציג: {label}",
+  "billing_chats_count": "{n} שיחות",
+  "billing_conversations": "שיחות:",
+  "billing_est_spend": "הוצאה משוערת:",
+  "billing_footer_prefix": "פירוט מלא וקבלות:",
+  "billing_limit_rem": "יתרה זמינה:",
+  "billing_link_activity": "פעילות OpenRouter",
+  "billing_link_credits": "קרדיטים ויתרה",
+  "billing_of_limit": "{rem} מתוך {lim}",
+  "billing_or_header": "חשבון OpenRouter",
+  "billing_period": "תקופה:",
+  "billing_this_agent": "סוכן זה",
+  "billing_title": "💳 שימוש והוצאות: {agent}",
+  "btn_open_billing": "💳 פתח חיוב OpenRouter ↗",
+  "btn_period_daily": "📅 יומי",
+  "btn_period_monthly": "🗓️ חודשי",
+  "btn_period_weekly": "📆 שבועי",
+  "desc_composio": "Gmail, Outlook, יומן ואפליקציות עבודה",
+  "desc_context_dev": "ביקורות G2, Google Maps ו-Reddit",
+  "desc_openrouter": "צ'אט, הודעות קוליות וחיפוש ברשת",
+  "desc_treg": "חיפוש ב-LinkedIn, X ונתוני חברות",
+  "desc_zernio": "פרסום ופנייה ב-LinkedIn",
+  "keys_btn_cancel": "✖️ ביטול",
+  "keys_btn_enter_slack": "{emoji} הזן מפתח {label}",
+  "keys_btn_get_key": "קבל מפתח {label} ↗",
+  "keys_cancelled": "בוטל. שום מפתח API לא שונה.",
+  "keys_cancelled_toast": "בוטל",
+  "keys_card_footer_1": "לחץ על כפתור למטה כדי להוסיף או לעדכן מפתח, או הדבק מפתח ישירות בצ'אט.",
+  "keys_card_footer_2": "ניתן להוסיף או להחליף מפתחות בכל עת (הסרת מפתחות אינה נתמכת מהצ'אט).",
+  "keys_card_title": "🔑 מפתחות API: {agent}",
+  "keys_delete_tip": "טיפ: מחק את ההודעה הקודמת שלך למעלה כדי שמפתחות לא יישארו בהיסטוריית הצ'אט.",
+  "keys_invalid_kept": "ההגדרה הקיימת שלך עבור {label} נשארה ללא שינוי. בדוק שוב את המפתח והדבק מחדש (או הרץ /keys).",
+  "keys_invalid_slack_modal": "ההגדרה הקיימת שלך עבור {label} נשארה ללא שינוי. הרץ `/keys` כדי לנסות שוב.",
+  "keys_modal_body": "הדבק למטה את מפתח ה-API שלך עבור *{label}*. הוא מאומת ישירות מול {label} ונשמר באופן פרטי מבלי להופיע בהיסטוריית Slack.\nצריך מפתח? <{url}|קבל מפתח {label} ↗>",
+  "keys_modal_close": "ביטול",
+  "keys_modal_label": "מפתח API של {label}",
+  "keys_modal_ph": "הדבק כאן את מפתח ה-API שלך",
+  "keys_modal_submit": "אימות ושמירה",
+  "keys_modal_title_add": "הוספת {label}",
+  "keys_modal_title_update": "עדכון {label}",
+  "keys_owner_only": "רק הבעלים יכול להוסיף או לעדכן מפתחות API.",
+  "keys_owner_only_short": "רק הבעלים מעדכן מפתחות.",
+  "keys_paste_next_toast": "הדבק עכשיו את מפתח {label}",
+  "keys_prompt_body_1": "הדבק את מפתח ה-API של {label_bold} כהודעה הבאה שלך.",
+  "keys_prompt_body_2": "אאמת אותו מיד, אשמור אותו באופן פרטי במכשיר שלך ואשאיר אותו מחוץ לשיחות רגילות.",
+  "keys_prompt_title_add": "הוספת מפתח {label}",
+  "keys_prompt_title_update": "עדכון מפתח {label}",
+  "keys_provider_not_supported": "{label} אינו בשימוש אצל סוכן זה. אלו המפתחות שניתן לנהל כאן:\n\n",
+  "keys_provider_not_supported_short": "לא בשימוש אצל סוכן זה.",
+  "keys_remove_refusal": "ניתן להוסיף או לעדכן מפתחות API כאן בכל עת, אך הסרת מפתחות מהצ'אט אינה נתמכת. כדי להחליף חשבון, פשוט הדבק מפתח חדש שיחליף את הקיים.",
+  "keys_save_active": "הוא פעיל מיד.",
+  "keys_save_unreachable": "השירות לא היה זמין לרגע לבדיקה חיה, אז עדכן אותי אם משהו לא מתחבר.",
+  "keys_save_unverified": "✅ מפתח {label_bold} {action} ({masked}).",
+  "keys_save_verified": "✅ מפתח {label_bold} {action} ואומת ({masked}).",
+  "keys_status_connected": "🟢 מחובר ({masked})",
+  "keys_status_not_set": "⚪ לא הוגדר",
+  "keys_unknown_provider": "ספק לא מוכר '{raw}'. בחר אחד מהבאים:\n\n",
+  "keys_verb_add": "הוסף",
+  "keys_verb_added": "נוסף",
+  "keys_verb_update": "עדכן",
+  "keys_verb_updated": "עודכן",
+  "not_authorized": "אין הרשאה.",
+  "period_daily": "יומי (24 שעות)",
+  "period_monthly": "חודשי (30 יום)",
+  "period_weekly": "שבועי (7 ימים)",
+  "val_bad_shape": "זה לא נראה כמו מפתח API תקין (מפתחות לא יכולים לכלול רווחים או להיות קצרים מ-12 תווים).",
+  "val_composio_connect_rejected": "Composio דחתה את מפתח ה-Connect הזה כלא תקין או פג תוקף.",
+  "val_composio_rejected": "Composio דחתה את מפתח ה-API הזה כלא תקין או פג תוקף.",
+  "val_context_rejected": "Context.dev דחתה את מפתח ה-API הזה כלא תקין או פג תוקף.",
+  "val_or_rejected": "OpenRouter דחה את המפתח הזה כלא תקין או בוטל.",
+  "val_treg_rejected": "treg.to דחתה את האסימון הזה כלא תקין או פג תוקף.",
+  "val_unsupported": "ספק זה אינו בשימוש אצל סוכן זה.",
+  "val_zernio_rejected": "Zernio דחתה את מפתח ה-API הזה כלא תקין או פג תוקף."
+}

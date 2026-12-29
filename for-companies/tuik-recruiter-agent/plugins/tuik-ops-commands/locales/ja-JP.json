@@ -33,6 +33,11 @@
       "openrouter": "履歴書チェック、候補者マッチング、音声メモ",
       "treg": "LinkedIn 候補者検索と連絡先検証"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail、Outlook、CRM、カレンダー、議事録の連携",
+      "openrouter": "Upworkプロフィール改善、提案文、スクショ読取、音声メモ",
+      "treg": "クライアントのLinkedIn、企業情報、確認済み連絡先"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail、Calendar、Notion、Drive、Slack",
       "openrouter": "メモ、音声メモ、写真読み取り、デイリーブリーフ",

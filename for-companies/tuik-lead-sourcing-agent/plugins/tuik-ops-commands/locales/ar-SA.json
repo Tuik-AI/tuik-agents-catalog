@@ -33,6 +33,11 @@
       "openrouter": "قراءة السير الذاتية ومطابقة المرشحين والمذكرات الصوتية",
       "treg": "البحث عن المرشحين في LinkedIn والتحقق من جهات الاتصال"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail وOutlook وأنظمة CRM والتقويم وملاحظات الاجتماعات",
+      "openrouter": "تحسين ملف Upwork والعروض وقراءة اللقطات والرسائل الصوتية",
+      "treg": "ملفات LinkedIn للعملاء ومعلومات الشركات وجهات الاتصال الموثقة"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail و Calendar و Notion و Drive و Slack",
       "openrouter": "الملاحظات والمذكرات الصوتية وقراءة الصور والملخصات اليومية",

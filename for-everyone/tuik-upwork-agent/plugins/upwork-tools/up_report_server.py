@@ -1,0 +1,1088 @@
+"""Local report server, live link manager, and standalone HTML fallback for Upwork Agent.
+
+Manages the private Upwork analytics report process bound strictly to 127.0.0.1,
+publishes a private shareable link automatically when cloudflared is available,
+falls back gracefully to a standalone Upwork-themed HTML report file when offline,
+and exports ``register_report_tools(ctx)`` for the Upwork Agent plugin.
+"""
+
+from __future__ import annotations
+
+import contextlib
+from datetime import datetime, timezone
+import fcntl
+import html as html_lib
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import shutil
+import signal
+import socket
+import subprocess
+import sys
+import time
+from typing import Any
+from urllib.error import URLError
+from urllib.request import Request, urlopen
+
+_PLUGIN_DIR = Path(__file__).resolve().parent
+if str(_PLUGIN_DIR) not in sys.path:
+    sys.path.insert(0, str(_PLUGIN_DIR))
+
+TOOLSET = "upwork_tools"
+DEFAULT_IDLE_SECONDS = 7200  # 2 hours
+TUNNEL_WAIT_SECONDS = 12.0
+SERVER_WAIT_SECONDS = 12.0
+
+_TRYCLOUDFLARE_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
+
+_TAB_ALIASES: dict[str, str] = {
+    "overview": "overview",
+    "summary": "overview",
+    "home": "overview",
+    "earnings": "overview",
+    "proposals": "proposals",
+    "connects": "proposals",
+    "funnel": "proposals",
+    "clients": "clients",
+    "income": "clients",
+    "competitors": "competitors",
+    "rates": "competitors",
+    "peers": "competitors",
+    "top_freelancers": "competitors",
+    "page": "page",
+    "profile": "page",
+    "upwork_page": "page",
+    "checkup": "page",
+    "skills": "page",
+}
+
+_TAB_TITLES: dict[str, str] = {
+    "overview": "Overview",
+    "proposals": "Proposals & Connects",
+    "clients": "Clients & Income",
+    "competitors": "Top Freelancers & Rates",
+    "page": "Upwork Page Checkup",
+}
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def _normalize_focus_tab(focus_tab: str | None) -> str:
+    key = str(focus_tab or "overview").strip().lower().replace(" ", "_").replace("-", "_")
+    return _TAB_ALIASES.get(key, "overview")
+
+
+def get_workspace_dir() -> Path:
+    override = os.environ.get("UPWORK_WORKSPACE_DIR", "").strip()
+    if override:
+        ws = Path(override).expanduser().resolve()
+    else:
+        ws = _PLUGIN_DIR.parents[1] / "workspace"
+    ws.mkdir(parents=True, exist_ok=True)
+    return ws
+
+
+def get_db_path() -> Path:
+    for env_key in ("UPWORK_REPORT_DB_PATH", "UPWORK_DB_PATH"):
+        override = os.environ.get(env_key, "").strip()
+        if override:
+            return Path(override).expanduser().resolve()
+    try:
+        import up_store  # type: ignore
+
+        getter = getattr(up_store, "get_db_path", None)
+        if callable(getter):
+            return Path(getter()).expanduser().resolve()
+    except Exception:
+        pass
+    return get_workspace_dir() / "upwork.db"
+
+
+def get_state_path() -> Path:
+    return get_workspace_dir() / ".report_server.json"
+
+
+def _get_reports_dir() -> Path:
+    reports_dir = get_workspace_dir() / "reports"
+    reports_dir.mkdir(parents=True, exist_ok=True)
+    return reports_dir
+
+
+@contextlib.contextmanager
+def _state_lock():
+    state_path = get_state_path()
+    state_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = state_path.with_name(f"{state_path.name}.lock")
+    with lock_path.open("a+", encoding="utf-8") as fh:
+        fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            with contextlib.suppress(Exception):
+                fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+
+
+def _read_state() -> dict[str, Any]:
+    path = get_state_path()
+    if not path.is_file():
+        return {}
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else {}
+    except Exception:
+        return {}
+
+
+def _write_state(data: dict[str, Any]) -> None:
+    path = get_state_path()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_suffix(".json.tmp")
+    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
+    with contextlib.suppress(OSError):
+        os.chmod(tmp, 0o600)
+    os.replace(tmp, path)
+
+
+def _remove_state() -> None:
+    with contextlib.suppress(OSError):
+        get_state_path().unlink(missing_ok=True)
+
+
+def _find_free_port() -> int:
+    with socket.socket(socket.AF_INET, socket.SOCK_STREAM) as sock:
+        sock.setsockopt(socket.SOL_SOCKET, socket.SO_REUSEADDR, 1)
+        sock.bind(("127.0.0.1", 0))
+        return int(sock.getsockname()[1])
+
+
+_SPAWNED_PROCS: dict[int, subprocess.Popen[Any]] = {}
+
+
+def _reap_child(pid: int) -> None:
+    """Non-blocking reap for direct child processes so stopped children never linger as zombies."""
+    proc = _SPAWNED_PROCS.get(pid)
+    if proc is not None:
+        with contextlib.suppress(Exception):
+            if proc.poll() is not None:
+                _SPAWNED_PROCS.pop(pid, None)
+                return
+    with contextlib.suppress(ChildProcessError, OSError):
+        waited_pid, _status = os.waitpid(pid, os.WNOHANG)
+        if waited_pid == pid:
+            _SPAWNED_PROCS.pop(pid, None)
+
+
+def _is_zombie(pid: int) -> bool:
+    """Return True when the OS process table marks pid as a dead zombie (state Z/X)."""
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if proc_stat.is_file():
+        try:
+            raw = proc_stat.read_text(encoding="utf-8", errors="ignore")
+            rparen = raw.rfind(")")
+            if rparen != -1:
+                after = raw[rparen + 1 :].strip()
+                if after and after[0] in ("Z", "X"):
+                    return True
+        except OSError:
+            return False
+        return False
+    # Non-Linux fallback (macOS)
+    try:
+        state = subprocess.check_output(
+            ["ps", "-p", str(pid), "-o", "state="],
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+            text=True,
+        ).strip()
+        return bool(state and state[0] in ("Z", "X"))
+    except Exception:
+        return False
+
+
+def _pid_alive(pid: Any) -> bool:
+    if not isinstance(pid, int) or pid <= 1:
+        return False
+    _reap_child(pid)
+    if _is_zombie(pid):
+        return False
+    try:
+        os.kill(pid, 0)
+        return not _is_zombie(pid)
+    except ProcessLookupError:
+        _SPAWNED_PROCS.pop(pid, None)
+        return False
+    except PermissionError:
+        return True
+    except OSError:
+        return False
+
+
+def _pid_matches(pid: int, expected_tokens: tuple[str, ...]) -> bool:
+    """Verify PID command line matches expected marker before signaling."""
+    proc_cmd = Path(f"/proc/{pid}/cmdline")
+    if proc_cmd.is_file():
+        try:
+            raw = proc_cmd.read_bytes().decode("utf-8", errors="ignore").replace("\x00", " ")
+            low = raw.lower()
+            return any(tok.lower() in low for tok in expected_tokens)
+        except OSError:
+            return False
+    # Non-Linux fallback (macOS)
+    try:
+        out = subprocess.check_output(
+            ["ps", "-p", str(pid), "-o", "command="],
+            stderr=subprocess.DEVNULL,
+            timeout=2,
+            text=True,
+        ).lower()
+        return any(tok.lower() in out for tok in expected_tokens)
+    except Exception:
+        return True
+
+
+def _terminate_pid(pid: Any, expected_tokens: tuple[str, ...]) -> bool:
+    if not isinstance(pid, int) or pid <= 1:
+        return False
+    _reap_child(pid)
+    if not _pid_alive(pid):
+        return False
+    if not _pid_matches(pid, expected_tokens):
+        return False
+    with contextlib.suppress(OSError):
+        os.kill(pid, signal.SIGTERM)
+    deadline = time.monotonic() + 3.0
+    while time.monotonic() < deadline:
+        _reap_child(pid)
+        if not _pid_alive(pid):
+            return True
+        time.sleep(0.05)
+    with contextlib.suppress(OSError):
+        os.kill(pid, signal.SIGKILL)
+    kill_deadline = time.monotonic() + 1.0
+    while time.monotonic() < kill_deadline:
+        _reap_child(pid)
+        if not _pid_alive(pid):
+            break
+        time.sleep(0.05)
+    return True
+
+
+def _http_ok(url: str, timeout: float = 1.5) -> bool:
+    try:
+        req = Request(url, headers={"User-Agent": "upwork-report-health"})
+        with urlopen(req, timeout=timeout) as resp:
+            return int(getattr(resp, "status", 0)) == 200
+    except (URLError, OSError, ValueError):
+        return False
+
+
+def _find_cloudflared() -> str | None:
+    found = shutil.which("cloudflared")
+    if found:
+        return found
+    candidates = [
+        Path.home() / ".local" / "bin" / "cloudflared",
+        Path("/usr/local/bin/cloudflared"),
+        Path("/opt/homebrew/bin/cloudflared"),
+    ]
+    for path in candidates:
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path)
+    return None
+
+
+def _resolve_python_executable() -> str:
+    override = os.environ.get("UPWORK_REPORT_PYTHON", "").strip()
+    if override and Path(override).is_file():
+        return override
+    return sys.executable
+
+
+def _build_tab_url(base_url: str, focus_tab: str) -> str:
+    clean_base = base_url.rstrip("/")
+    if focus_tab and focus_tab != "overview":
+        return f"{clean_base}?tab={focus_tab}"
+    return clean_base
+
+
+def _start_dash_process(
+    *,
+    port: int,
+    token: str,
+    db_path: Path,
+    state_path: Path,
+    idle_seconds: int = DEFAULT_IDLE_SECONDS,
+) -> tuple[int | None, str]:
+    app_script = _PLUGIN_DIR / "up_dmc_app.py"
+    if not app_script.is_file():
+        return None, "Report viewer script is missing."
+
+    py_exe = _resolve_python_executable()
+    log_path = get_workspace_dir() / ".report_server.log"
+    child_env = dict(os.environ)
+    child_env["UPWORK_REPORT_TOKEN"] = token
+    child_env["UPWORK_REPORT_DB_PATH"] = str(db_path)
+
+    cmd = [
+        py_exe,
+        str(app_script),
+        "--host",
+        "127.0.0.1",
+        "--port",
+        str(port),
+        "--db-path",
+        str(db_path),
+        "--state-file",
+        str(state_path),
+        "--idle-seconds",
+        str(idle_seconds),
+    ]
+
+    try:
+        log_fh = log_path.open("wb")
+    except OSError:
+        log_fh = open(os.devnull, "wb")
+
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            env=child_env,
+            stdin=subprocess.DEVNULL,
+            stdout=log_fh,
+            stderr=log_fh,
+            start_new_session=True,
+            close_fds=True,
+        )
+    except OSError:
+        log_fh.close()
+        return None, "Could not launch the local report viewer."
+    finally:
+        with contextlib.suppress(Exception):
+            log_fh.close()
+
+    health_url = f"http://127.0.0.1:{port}/r/{token}/_health?probe=1"
+    deadline = time.monotonic() + SERVER_WAIT_SECONDS
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return None, "Report viewer exited before starting."
+        if _http_ok(health_url, timeout=1.0):
+            _SPAWNED_PROCS[int(proc.pid)] = proc
+            return int(proc.pid), ""
+        time.sleep(0.2)
+
+    _SPAWNED_PROCS[int(proc.pid)] = proc
+    _terminate_pid(int(proc.pid), ("up_dmc_app.py", "python"))
+    return None, "Timed out waiting for the local report viewer to start."
+
+
+def _start_tunnel_process(port: int, token: str, wait_seconds: float = TUNNEL_WAIT_SECONDS) -> tuple[int | None, str]:
+    cf_bin = _find_cloudflared()
+    if not cf_bin:
+        return None, ""
+
+    log_path = get_workspace_dir() / ".report_tunnel.log"
+    try:
+        log_fh = log_path.open("wb")
+    except OSError:
+        return None, ""
+
+    cmd = [
+        cf_bin,
+        "tunnel",
+        "--url",
+        f"http://127.0.0.1:{port}",
+        "--no-autoupdate",
+    ]
+
+    try:
+        proc = subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=log_fh,
+            stderr=log_fh,
+            start_new_session=True,
+            close_fds=True,
+        )
+    except OSError:
+        with contextlib.suppress(Exception):
+            log_fh.close()
+        return None, ""
+    finally:
+        with contextlib.suppress(Exception):
+            log_fh.close()
+
+    deadline = time.monotonic() + max(2.0, float(wait_seconds))
+    found_host = ""
+    reg_deadline = 0.0
+    while time.monotonic() < deadline:
+        if log_path.is_file():
+            try:
+                text = log_path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                text = ""
+            if not found_host:
+                match = _TRYCLOUDFLARE_RE.search(text)
+                if match:
+                    found_host = match.group(0).rstrip("/")
+                    reg_deadline = min(deadline, time.monotonic() + 2.5)
+            if found_host and ("Registered tunnel connection" in text or time.monotonic() >= reg_deadline):
+                break
+        if proc.poll() is not None:
+            break
+        time.sleep(0.25)
+
+    if found_host and _pid_alive(int(proc.pid)):
+        _SPAWNED_PROCS[int(proc.pid)] = proc
+        return int(proc.pid), f"{found_host}/r/{token}"
+
+    _SPAWNED_PROCS[int(proc.pid)] = proc
+    _terminate_pid(int(proc.pid), ("cloudflared",))
+    return None, ""
+
+
+# ---------------------------------------------------------------------------
+# Pure-stdlib standalone Upwork-themed HTML fallback generator
+# ---------------------------------------------------------------------------
+
+def _load_payload_for_fallback(db_path: Path) -> dict[str, Any]:
+    payload_override = os.environ.get("UPWORK_REPORT_PAYLOAD_FILE", "").strip()
+    if payload_override:
+        p = Path(payload_override)
+        if p.is_file():
+            try:
+                raw = json.loads(p.read_text(encoding="utf-8"))
+                if isinstance(raw, dict):
+                    return raw
+            except Exception:
+                pass
+
+    for mod_name in ("up_analytics", "up_store"):
+        try:
+            mod = __import__(mod_name)
+            builder = getattr(mod, "build_report_payload", None)
+            if callable(builder):
+                raw = builder(db_path=str(db_path))
+                if isinstance(raw, dict):
+                    return raw
+        except Exception:
+            continue
+
+    return {
+        "generated_at": _utc_now_iso(),
+        "generated_label": datetime.now(timezone.utc).strftime("Updated %b %d, %Y at %I:%M %p UTC").replace(" 0", " "),
+        "has_real_data": False,
+        "overview": {},
+        "monthly_series": [],
+        "proposals_funnel": {},
+        "boost_comparison": {"rows": [], "verdict": ""},
+        "opening_styles": [],
+        "clients_breakdown": {},
+        "competitors_data": {},
+        "page_checkup": {},
+        "action_items": [],
+    }
+
+
+def _fnum(val: Any, default: float = 0.0) -> float:
+    if val is None or isinstance(val, bool):
+        return default
+    try:
+        n = float(val)
+        return n if n == n else default
+    except (TypeError, ValueError):
+        return default
+
+
+def _esc(val: Any, default: str = "") -> str:
+    txt = str(val).strip() if val is not None else ""
+    if not txt:
+        txt = default
+    txt = txt.replace("\u2014", " - ").replace("\u2013", "-")
+    return html_lib.escape(txt, quote=True)
+
+
+def _money(val: Any, dec: int = 0) -> str:
+    n = _fnum(val, 0.0)
+    return f"${n:,.{dec}f}" if dec > 0 else f"${n:,.0f}"
+
+
+def _pct(val: Any) -> str:
+    n = _fnum(val, 0.0)
+    return f"{int(n)}%" if n == int(n) else f"{n:.1f}%"
+
+
+def _rate(val: Any) -> str:
+    n = _fnum(val, 0.0)
+    if n <= 0:
+        return "$0/hr"
+    return f"${int(n)}/hr" if n == int(n) else f"${n:.2f}/hr"
+
+
+def render_standalone_html(payload: dict[str, Any], focus_tab: str = "overview") -> str:
+    """Render a self-contained Upwork-themed HTML report without external assets."""
+    tab = _normalize_focus_tab(focus_tab)
+    ov = payload.get("overview") if isinstance(payload.get("overview"), dict) else {}
+    monthly = payload.get("monthly_series") if isinstance(payload.get("monthly_series"), list) else []
+    pf = payload.get("proposals_funnel") if isinstance(payload.get("proposals_funnel"), dict) else {}
+    bc = payload.get("boost_comparison") if isinstance(payload.get("boost_comparison"), dict) else {}
+    styles = payload.get("opening_styles") if isinstance(payload.get("opening_styles"), list) else []
+    cb = payload.get("clients_breakdown") if isinstance(payload.get("clients_breakdown"), dict) else {}
+    cd = payload.get("competitors_data") if isinstance(payload.get("competitors_data"), dict) else {}
+    pc = payload.get("page_checkup") if isinstance(payload.get("page_checkup"), dict) else {}
+    actions = payload.get("action_items") if isinstance(payload.get("action_items"), list) else []
+
+    updated = _esc(payload.get("generated_label") or payload.get("generated_at") or _utc_now_iso())
+    freelancer_name = _esc(ov.get("freelancer_name") or "Your Upwork Account")
+    has_data = bool(payload.get("has_real_data"))
+
+    # Overview monthly bars
+    if monthly:
+        max_m = max(1.0, max(_fnum(m.get("earned")) for m in monthly if isinstance(m, dict)))
+        monthly_bars = "".join(
+            f'<div class="bar-row"><div class="bar-head"><span>{_esc(m.get("label") or m.get("month"))}</span>'
+            f'<strong class="num">{_money(m.get("earned"))}</strong></div>'
+            f'<div class="track"><div class="fill" style="width:{min(100, round(_fnum(m.get("earned")) * 100 / max_m, 1))}%"></div></div></div>'
+            for m in monthly
+            if isinstance(m, dict)
+        )
+    else:
+        monthly_bars = '<p class="muted">No monthly earnings synced yet. Drop an Upwork Transaction History file in chat to populate this chart.</p>'
+
+    if actions:
+        actions_html = "".join(
+            f'<div class="card"><div><span class="pill">{_esc(a.get("priority"), "Next Step")}</span></div>'
+            f'<h3>{_esc(a.get("title"))}</h3><p class="muted">{_esc(a.get("detail"))}</p></div>'
+            for a in actions[:6]
+            if isinstance(a, dict)
+        )
+    else:
+        actions_html = (
+            '<div class="card"><span class="pill">First Step</span><h3>Sync your Upwork account</h3>'
+            '<p class="muted">Ask your Upwork Copilot to pull your profile, proposals, and earnings so every tab fills in automatically.</p></div>'
+        )
+
+    # Proposals funnel
+    sent = int(_fnum(pf.get("sent", ov.get("proposals_sent"))))
+    opened = int(_fnum(pf.get("opened", ov.get("proposals_opened"))))
+    replied = int(_fnum(pf.get("replied", ov.get("proposals_replied"))))
+    hired = int(_fnum(pf.get("hired", ov.get("jobs_won"))))
+    max_f = max(1, sent, opened, replied, hired)
+    funnel_html = "".join(
+        f'<div class="bar-row"><div class="bar-head"><span>{lbl}</span><strong class="num">{cnt}</strong></div>'
+        f'<div class="track"><div class="fill" style="width:{min(100, round(cnt * 100 / max_f, 1))}%"></div></div></div>'
+        for lbl, cnt in (("Sent", sent), ("Opened", opened), ("Replied", replied), ("Hired", hired))
+    )
+
+    bc_rows = bc.get("rows") if isinstance(bc.get("rows"), list) else []
+    boost_html = (
+        "".join(
+            f'<tr><td>{_esc(r.get("group"))}</td><td class="num">{int(_fnum(r.get("sent")))}</td>'
+            f'<td class="num">{_pct(r.get("open_rate_pct"))}</td><td class="num">{_pct(r.get("hire_rate_pct"))}</td></tr>'
+            for r in bc_rows
+            if isinstance(r, dict)
+        )
+        or '<tr><td colspan="4" class="muted">No boost comparison data yet.</td></tr>'
+    )
+
+    styles_html = (
+        "".join(
+            f'<tr><td>{_esc(s.get("style_label") or s.get("style"))}</td><td class="num">{int(_fnum(s.get("sent")))}</td>'
+            f'<td class="num">{_pct(s.get("open_rate_pct"))}</td><td class="num">{_pct(s.get("reply_rate_pct"))}</td></tr>'
+            for s in styles[:6]
+            if isinstance(s, dict)
+        )
+        or '<tr><td colspan="4" class="muted">No opening style breakdown yet.</td></tr>'
+    )
+
+    # Clients
+    top_clients = cb.get("top_clients") if isinstance(cb.get("top_clients"), list) else []
+    concentration_banner = ""
+    if cb.get("concentration_warning") and _fnum(cb.get("top_client_share_pct")) > 50:
+        concentration_banner = (
+            f'<div class="alert-warn"><strong>Heads up: One client makes up {_pct(cb.get("top_client_share_pct"))} of your income.</strong> '
+            f'{_esc(cb.get("concentration_note"))}</div>'
+        )
+    clients_rows = (
+        "".join(
+            f'<tr><td><strong>{_esc(c.get("name"))}</strong></td><td class="num">{_money(c.get("earned"))}</td>'
+            f'<td class="num">{_pct(c.get("share_pct"))}</td><td>{_esc(c.get("contract_type"), "Mixed")}</td>'
+            f'<td><span class="pill{" pill-muted" if not c.get("is_repeat") else ""}">{"Repeat" if c.get("is_repeat") else "New"}</span></td></tr>'
+            for c in top_clients
+            if isinstance(c, dict)
+        )
+        or '<tr><td colspan="5" class="muted">No client earnings recorded yet.</td></tr>'
+    )
+
+    # Competitors
+    rate_rows = cd.get("rate_chart_rows") if isinstance(cd.get("rate_chart_rows"), list) else []
+    if rate_rows:
+        max_r = max(1.0, max(_fnum(r.get("hourly_rate")) for r in rate_rows if isinstance(r, dict)))
+        rate_bars = "".join(
+            f'<div class="bar-row"><div class="bar-head"><span>{"You" if r.get("is_you") else _esc(r.get("name"))}</span>'
+            f'<strong class="num">{_rate(r.get("hourly_rate"))}</strong></div>'
+            f'<div class="track"><div class="fill{" fill-peer" if not r.get("is_you") else ""}" '
+            f'style="width:{min(100, round(_fnum(r.get("hourly_rate")) * 100 / max_r, 1))}%"></div></div></div>'
+            for r in rate_rows[:10]
+            if isinstance(r, dict)
+        )
+    else:
+        rate_bars = '<p class="muted">No peer rate comparisons yet. Ask your Upwork Copilot to look up 5 to 10 top freelancers in your field.</p>'
+
+    missing_skills = cd.get("missing_skills") if isinstance(cd.get("missing_skills"), list) else []
+    missing_badges = (
+        "".join(
+            f'<span class="pill">+ {_esc(s.get("skill") if isinstance(s, dict) else s)}</span>'
+            for s in missing_skills[:20]
+        )
+        or '<span class="muted">No missing skills flagged yet.</span>'
+    )
+
+    loves_list = cd.get("clients_love") if isinstance(cd.get("clients_love"), list) else []
+    complains_list = cd.get("clients_complain") if isinstance(cd.get("clients_complain"), list) else []
+    loves_html = "".join(f"<li>{_esc(x)}</li>" for x in loves_list[:8]) or '<li class="muted">Run a peer review check to fill this list.</li>'
+    complains_html = "".join(f"<li>{_esc(x)}</li>" for x in complains_list[:8]) or '<li class="muted">Run a peer review check to fill this list.</li>'
+
+    # Your Upwork Page
+    cur_title = _esc(pc.get("current_title") or ov.get("profile_title") or "No title synced yet")
+    sug_title = _esc(pc.get("suggested_title") or "Ask your Copilot for a 70-character title upgrade")
+    cur_hook = _esc(pc.get("current_hook") or str(pc.get("current_overview") or "")[:200] or "No opening lines synced yet")
+    sug_hook = _esc(pc.get("suggested_hook") or str(pc.get("suggested_overview") or "")[:200] or "Ask your Copilot for a stronger 200-character opening hook")
+    cur_skills = pc.get("current_skills") if isinstance(pc.get("current_skills"), list) else []
+    cur_skills_html = "".join(f'<span class="pill pill-muted">{_esc(s)}</span>' for s in cur_skills[:20]) or '<span class="muted">No skills synced yet.</span>'
+    tips = pc.get("portfolio_tips") if isinstance(pc.get("portfolio_tips"), list) else []
+    tips_html = (
+        "".join(
+            f'<li><span class="pill{" pill-muted" if not t.get("done") else ""}">{"Done" if t.get("done") else "To Do"}</span> {_esc(t.get("item"))}</li>'
+            for t in tips
+            if isinstance(t, dict)
+        )
+        or '<li class="muted">Ask your Copilot for a full page checkup.</li>'
+    )
+
+    starter_note = (
+        ""
+        if has_data
+        else '<div class="alert-green"><strong>Starter Report:</strong> Sync your Upwork profile, proposals, or Transaction History file with your Upwork Copilot to populate all charts with your live numbers.</div>'
+    )
+
+    def _active_cls(name: str) -> str:
+        return " active" if name == tab else ""
+
+    return f"""<!doctype html>
+<html lang="en" data-theme="dark">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<meta name="robots" content="noindex, nofollow, noarchive" />
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'%3E%3Crect width='64' height='64' rx='14' fill='%2314A800'/%3E%3Ctext x='50%25' y='54%25' dominant-baseline='middle' text-anchor='middle' fill='%23FFFFFF' font-family='Arial,sans-serif' font-weight='800' font-size='30'%3EUp%3C/text%3E%3C/svg%3E" />
+<title>Upwork Performance Report</title>
+<style>
+  :root, [data-theme="dark"] {{
+    --bg: #0B0F0B; --card: #131913; --soft: #182118; --border: #232E23;
+    --text: #FFFFFF; --muted: #A6B8A6; --green: #14A800; --green-bright: #22C55E;
+    --tint: rgba(20, 168, 0, 0.16);
+  }}
+  [data-theme="light"] {{
+    --bg: #F4F8F4; --card: #FFFFFF; --soft: #F4F8F4; --border: #DCE6DC;
+    --text: #001E00; --muted: #4A5D4A; --green: #14A800; --green-bright: #108A00;
+    --tint: #E8F5E3;
+  }}
+  * {{ box-sizing: border-box; }}
+  body {{ margin: 0; background: var(--bg); color: var(--text); font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif; line-height: 1.5; }}
+  .wrap {{ max-width: 1120px; margin: 0 auto; padding: 20px 18px 48px; }}
+  header {{ display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; padding-bottom: 16px; border-bottom: 1px solid var(--border); margin-bottom: 18px; }}
+  .brand {{ display: flex; align-items: center; gap: 12px; }}
+  .logo {{ width: 38px; height: 38px; border-radius: 10px; background: linear-gradient(135deg, #14A800, #108A00); color: #fff; font-weight: 800; display: grid; place-items: center; }}
+  h1 {{ font-size: 20px; margin: 0; }}
+  h2 {{ font-size: 17px; margin: 0 0 8px; }}
+  h3 {{ font-size: 15px; margin: 8px 0 6px; }}
+  .muted {{ color: var(--muted); font-size: 13px; margin: 0; }}
+  .controls {{ display: flex; gap: 8px; }}
+  button {{ border: 1px solid var(--border); background: var(--card); color: var(--text); padding: 7px 12px; border-radius: 8px; font-weight: 600; font-size: 13px; cursor: pointer; }}
+  button.primary {{ background: var(--green); border-color: var(--green); color: #fff; }}
+  .tabs {{ display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 18px; }}
+  .tab-btn.active {{ background: var(--green); border-color: var(--green); color: #fff; }}
+  .panel {{ display: none; }}
+  .panel.active {{ display: block; }}
+  .grid {{ display: grid; gap: 14px; grid-template-columns: repeat(auto-fit, minmax(185px, 1fr)); margin-bottom: 16px; }}
+  .grid-2 {{ display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); margin-bottom: 16px; }}
+  .card {{ background: var(--card); border: 1px solid var(--border); border-radius: 12px; padding: 16px; }}
+  .card-accent {{ border-top: 3px solid var(--green); }}
+  .kpi-val {{ font-size: 26px; font-weight: 800; margin: 4px 0; font-variant-numeric: tabular-nums; }}
+  .kpi-green {{ color: var(--green-bright); }}
+  .num {{ font-variant-numeric: tabular-nums; }}
+  .pill {{ display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--tint); color: var(--green-bright); margin: 2px 4px 2px 0; }}
+  .pill-muted {{ background: var(--soft); color: var(--muted); border: 1px solid var(--border); }}
+  .bar-row {{ margin-bottom: 10px; }}
+  .bar-head {{ display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }}
+  .track {{ height: 10px; border-radius: 999px; background: var(--soft); overflow: hidden; border: 1px solid var(--border); }}
+  .fill {{ height: 100%; background: var(--green); border-radius: 999px; }}
+  .fill-peer {{ background: #64748B; }}
+  table {{ width: 100%; border-collapse: collapse; font-size: 13px; }}
+  th, td {{ padding: 9px 10px; border-bottom: 1px solid var(--border); text-align: left; }}
+  th {{ color: var(--muted); font-size: 12px; text-transform: uppercase; }}
+  ul {{ margin: 8px 0 0; padding-left: 18px; }}
+  li {{ margin-bottom: 6px; font-size: 14px; }}
+  .alert-green {{ padding: 12px 14px; border-radius: 10px; background: var(--tint); border: 1px solid var(--green); margin-bottom: 16px; font-size: 14px; }}
+  .alert-warn {{ padding: 12px 14px; border-radius: 10px; background: rgba(245, 158, 11, 0.14); border: 1px solid #F59E0B; margin-bottom: 16px; font-size: 14px; }}
+  @media print {{
+    body {{ background: #fff !important; color: #001E00 !important; }}
+    .no-print {{ display: none !important; }}
+    .panel {{ display: block !important; margin-bottom: 24px; }}
+    .card {{ background: #fff !important; border-color: #DCE6DC !important; break-inside: avoid; }}
+  }}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="brand">
+      <div class="logo">Up</div>
+      <div>
+        <h1>Upwork Performance Report</h1>
+        <p class="muted">{freelancer_name} | {updated}</p>
+      </div>
+    </div>
+    <div class="controls no-print">
+      <button type="button" onclick="toggleTheme()">Dark / Light</button>
+      <button type="button" class="primary" onclick="window.print()">Save / Print Report</button>
+    </div>
+  </header>
+
+  {starter_note}
+
+  <nav class="tabs no-print">
+    <button type="button" class="tab-btn{_active_cls('overview')}" data-tab="overview" onclick="openTab('overview')">Overview</button>
+    <button type="button" class="tab-btn{_active_cls('proposals')}" data-tab="proposals" onclick="openTab('proposals')">Proposals &amp; Connects</button>
+    <button type="button" class="tab-btn{_active_cls('clients')}" data-tab="clients" onclick="openTab('clients')">Clients &amp; Income</button>
+    <button type="button" class="tab-btn{_active_cls('competitors')}" data-tab="competitors" onclick="openTab('competitors')">Top Freelancers &amp; Rates</button>
+    <button type="button" class="tab-btn{_active_cls('page')}" data-tab="page" onclick="openTab('page')">Your Upwork Page</button>
+  </nav>
+
+  <section id="panel-overview" class="panel{_active_cls('overview')}">
+    <div class="grid">
+      <div class="card card-accent"><div class="muted">TOTAL EARNED</div><div class="kpi-val kpi-green">{_money(ov.get("total_earned"))}</div><div class="muted">{_esc(ov.get("period_label"), "Tracked activity")}</div></div>
+      <div class="card"><div class="muted">REAL HOURLY PAY</div><div class="kpi-val">{_rate(ov.get("real_hourly_pay"))}</div><div class="muted">Listed: {_rate(ov.get("listed_hourly_rate"))}</div></div>
+      <div class="card"><div class="muted">PROPOSALS OPENED</div><div class="kpi-val">{_pct(ov.get("proposals_opened_pct"))}</div><div class="muted">{opened} of {sent} viewed</div></div>
+      <div class="card"><div class="muted">JOBS WON</div><div class="kpi-val">{int(_fnum(ov.get("jobs_won")))}</div><div class="muted">{_pct(ov.get("win_rate_pct"))} win rate</div></div>
+      <div class="card"><div class="muted">ACTIVE CONTRACTS</div><div class="kpi-val">{int(_fnum(ov.get("active_contracts")))}</div><div class="muted">{_fnum(ov.get("total_hours")):,.1f} hours logged</div></div>
+    </div>
+    <div class="card" style="margin-bottom:16px"><h2>Monthly Earnings</h2>{monthly_bars}</div>
+    <h2>What to Improve Next</h2>
+    <div class="grid-2">{actions_html}</div>
+  </section>
+
+  <section id="panel-proposals" class="panel{_active_cls('proposals')}">
+    <div class="grid-2">
+      <div class="card"><h2>Proposal Funnel</h2>{funnel_html}</div>
+      <div class="card card-accent"><h2>Where Proposals Drop Off</h2><h3>{_esc(pf.get("biggest_drop"), "No drop-off diagnosis yet")}</h3><p class="muted">{_esc(pf.get("drop_advice"), "Sync recent proposals to see where clients stop reading.")}</p></div>
+    </div>
+    <div class="card" style="margin-bottom:16px">
+      <h2>Connects Spent vs Money Earned</h2>
+      <p class="muted">{_esc(pf.get("connects_summary"), "Sync proposals and earnings to track your return on Connects.")}</p>
+    </div>
+    <div class="grid-2">
+      <div class="card"><h2>Boosted vs Regular</h2><table><thead><tr><th>Group</th><th>Sent</th><th>Opened</th><th>Hired</th></tr></thead><tbody>{boost_html}</tbody></table></div>
+      <div class="card"><h2>Best Opening Style</h2><table><thead><tr><th>Style</th><th>Sent</th><th>Opened</th><th>Replied</th></tr></thead><tbody>{styles_html}</tbody></table></div>
+    </div>
+  </section>
+
+  <section id="panel-clients" class="panel{_active_cls('clients')}">
+    {concentration_banner}
+    <div class="card"><h2>Client Summary</h2><table><thead><tr><th>Client</th><th>Total Paid</th><th>Share</th><th>Work Type</th><th>Type</th></tr></thead><tbody>{clients_rows}</tbody></table></div>
+  </section>
+
+  <section id="panel-competitors" class="panel{_active_cls('competitors')}">
+    <div class="grid">
+      <div class="card card-accent"><div class="muted">YOUR RATE</div><div class="kpi-val kpi-green">{_rate(cd.get("your_rate", ov.get("listed_hourly_rate")))}</div></div>
+      <div class="card"><div class="muted">LOWER END</div><div class="kpi-val">{_rate(cd.get("rate_low"))}</div></div>
+      <div class="card"><div class="muted">TYPICAL RATE</div><div class="kpi-val">{_rate(cd.get("rate_typical"))}</div></div>
+      <div class="card"><div class="muted">TOP EARNERS</div><div class="kpi-val">{_rate(cd.get("rate_top"))}</div></div>
+    </div>
+    <div class="card" style="margin-bottom:16px"><h2>Hourly Rate Comparison (You in Upwork Green)</h2>{rate_bars}</div>
+    <div class="card" style="margin-bottom:16px"><h2>Missing Skills</h2><div>{missing_badges}</div></div>
+    <div class="grid-2">
+      <div class="card card-accent"><h2>What Clients Love</h2><ul>{loves_html}</ul></div>
+      <div class="card"><h2>What Clients Complain About</h2><ul>{complains_html}</ul></div>
+    </div>
+  </section>
+
+  <section id="panel-page" class="panel{_active_cls('page')}">
+    <div class="card card-accent" style="margin-bottom:16px">
+      <span class="pill">How Clients See You in Search</span>
+      <h3>{freelancer_name} | {cur_title}</h3>
+      <p class="muted">{cur_hook}</p>
+    </div>
+    <div class="grid-2">
+      <div class="card"><h2>Current Wording</h2><p><strong>Title:</strong> {cur_title}</p><p class="muted">{cur_hook}</p></div>
+      <div class="card card-accent"><h2>Suggested Upgrade</h2><p><strong>Title:</strong> {sug_title}</p><p>{sug_hook}</p></div>
+    </div>
+    <div class="grid-2">
+      <div class="card"><h2>20-Skill Checkup ({int(_fnum(pc.get("skills_count"), len(cur_skills)))}/20)</h2><div>{cur_skills_html}</div></div>
+      <div class="card"><h2>Portfolio &amp; Project Catalog Checklist</h2><ul>{tips_html}</ul></div>
+    </div>
+  </section>
+</div>
+<script>
+function toggleTheme() {{
+  var root = document.documentElement;
+  root.setAttribute('data-theme', root.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
+}}
+function openTab(name) {{
+  document.querySelectorAll('.panel').forEach(function(el) {{ el.classList.remove('active'); }});
+  document.querySelectorAll('.tab-btn').forEach(function(el) {{ el.classList.toggle('active', el.getAttribute('data-tab') === name); }});
+  var panel = document.getElementById('panel-' + name);
+  if (panel) panel.classList.add('active');
+}}
+</script>
+</body>
+</html>
+"""
+
+
+def write_fallback_html(db_path: Path, focus_tab: str = "overview") -> Path:
+    """Write a standalone Upwork-themed HTML report file into workspace/reports/."""
+    payload = _load_payload_for_fallback(db_path)
+    html_str = render_standalone_html(payload, focus_tab=focus_tab)
+    stamp = datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S")
+    out_path = _get_reports_dir() / f"upwork-report-{stamp}.html"
+    tmp = out_path.with_suffix(".html.tmp")
+    tmp.write_text(html_str, encoding="utf-8")
+    os.replace(tmp, out_path)
+    return out_path
+
+
+# ---------------------------------------------------------------------------
+# Public server lifecycle API
+# ---------------------------------------------------------------------------
+
+def up_generate_report(
+    focus_tab: str = "overview",
+    refresh_tunnel: bool = False,
+) -> dict[str, Any]:
+    """Start or reuse the private live report viewer and return its shareable link."""
+    tab = _normalize_focus_tab(focus_tab)
+    db_path = get_db_path()
+    state_path = get_state_path()
+
+    with _state_lock():
+        state = _read_state()
+        server_pid = state.get("pid")
+        tunnel_pid = state.get("tunnel_pid")
+        port = state.get("port")
+        token = str(state.get("token") or "")
+        public_base = str(state.get("public_url") or "")
+        started_at = str(state.get("started_at") or "")
+
+        server_healthy = False
+        if isinstance(port, int) and token and _pid_alive(server_pid):
+            health_url = f"http://127.0.0.1:{port}/r/{token}/_health?probe=1"
+            server_healthy = _http_ok(health_url, timeout=1.2)
+
+        if server_healthy:
+            # Refresh idle timer so repeat visits keep the report alive another 2 hours.
+            _http_ok(f"http://127.0.0.1:{port}/r/{token}/_touch", timeout=1.2)
+            state["last_access_at"] = _utc_now_iso()
+        else:
+            # Clean up stale processes before starting fresh.
+            _terminate_pid(tunnel_pid, ("cloudflared",))
+            _terminate_pid(server_pid, ("up_dmc_app.py", "python"))
+            tunnel_pid = None
+            public_base = ""
+            port = _find_free_port()
+            token = secrets.token_urlsafe(24)
+            started_at = _utc_now_iso()
+
+            new_pid, start_err = _start_dash_process(
+                port=port,
+                token=token,
+                db_path=db_path,
+                state_path=state_path,
+                idle_seconds=DEFAULT_IDLE_SECONDS,
+            )
+            if new_pid is None:
+                _remove_state()
+                fallback_path = write_fallback_html(db_path, focus_tab=tab)
+                return {
+                    "ok": True,
+                    "url": "",
+                    "local_url": "",
+                    "fallback_html_path": str(fallback_path),
+                    "focus_tab": tab,
+                    "expires_in_minutes": 0,
+                    "summary": (
+                        f"Your {_TAB_TITLES[tab]} report was saved as a clean standalone HTML file "
+                        "you can open directly in any browser."
+                    ),
+                }
+            server_pid = new_pid
+
+        local_base = f"http://127.0.0.1:{port}/r/{token}"
+
+        # Ensure live shareable link is up (or refresh it if requested)
+        tunnel_alive = bool(public_base and _pid_alive(tunnel_pid))
+        if refresh_tunnel or not tunnel_alive:
+            if tunnel_pid:
+                _terminate_pid(tunnel_pid, ("cloudflared",))
+            new_tunnel_pid, new_public = _start_tunnel_process(
+                port=int(port),
+                token=token,
+                wait_seconds=TUNNEL_WAIT_SECONDS,
+            )
+            tunnel_pid = new_tunnel_pid
+            public_base = new_public
+
+        now_iso = _utc_now_iso()
+        new_state = {
+            "pid": int(server_pid),
+            "tunnel_pid": int(tunnel_pid) if isinstance(tunnel_pid, int) else None,
+            "port": int(port),
+            "token": token,
+            "public_url": public_base,
+            "local_url": local_base,
+            "started_at": started_at or now_iso,
+            "last_access_at": now_iso,
+            "idle_timeout_seconds": DEFAULT_IDLE_SECONDS,
+        }
+        _write_state(new_state)
+
+    local_url = _build_tab_url(local_base, tab)
+    expires_minutes = DEFAULT_IDLE_SECONDS // 60
+
+    if public_base:
+        public_url = _build_tab_url(public_base, tab)
+        return {
+            "ok": True,
+            "url": public_url,
+            "local_url": local_url,
+            "fallback_html_path": "",
+            "focus_tab": tab,
+            "expires_in_minutes": expires_minutes,
+            "summary": (
+                f"Your private Upwork report is live and opened to {_TAB_TITLES[tab]}. "
+                f"This link stays active for {expires_minutes} minutes of quiet time and refreshes "
+                "with your latest numbers whenever you reload it."
+            ),
+        }
+
+    # Graceful offline fallback: write standalone HTML alongside local interactive view
+    fallback_path = write_fallback_html(db_path, focus_tab=tab)
+    return {
+        "ok": True,
+        "url": local_url,
+        "local_url": local_url,
+        "fallback_html_path": str(fallback_path),
+        "focus_tab": tab,
+        "expires_in_minutes": expires_minutes,
+        "summary": (
+            f"Your {_TAB_TITLES[tab]} report is ready locally and a full standalone copy was also "
+            "saved for offline viewing because an online share link could not be created right now."
+        ),
+    }
+
+
+def up_stop_report_server() -> dict[str, Any]:
+    """Cleanly stop the running report viewer and live link process, removing saved state."""
+    with _state_lock():
+        state = _read_state()
+        if not state:
+            return {
+                "ok": True,
+                "stopped": False,
+                "summary": "No active report link is running right now.",
+            }
+
+        stopped_tunnel = _terminate_pid(state.get("tunnel_pid"), ("cloudflared",))
+        stopped_server = _terminate_pid(state.get("pid"), ("up_dmc_app.py", "python"))
+        _remove_state()
+
+    stopped_any = bool(stopped_tunnel or stopped_server)
+    return {
+        "ok": True,
+        "stopped": stopped_any,
+        "summary": (
+            "Your live report link has been turned off and closed cleanly."
+            if stopped_any
+            else "The report link was already closed and its saved session has been cleared."
+        ),
+    }
+
+
+# ---------------------------------------------------------------------------
+# Hermes Plugin Registration
+# ---------------------------------------------------------------------------
+
+GENERATE_REPORT_SCHEMA: dict[str, Any] = {
+    "name": "up_generate_report",
+    "description": (
+        "Build or refresh the user's interactive Upwork Performance Report and return a private "
+        "clickable link (plus a clean saved HTML copy if offline). Supports opening directly to "
+        "Overview, Proposals & Connects, Clients & Income, Top Freelancers & Rates, or Your Upwork Page."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {
+            "focus_tab": {
+                "type": "string",
+                "enum": ["overview", "proposals", "clients", "competitors", "page"],
+                "description": (
+                    "Which tab to open first: overview, proposals, clients, competitors, or page. "
+                    "Defaults to overview."
+                ),
+            },
+            "refresh_tunnel": {
+                "type": "boolean",
+                "description": (
+                    "Set true to generate a brand-new shareable link if the previous link expired "
+                    "or stopped loading. Defaults to false."
+                ),
+            },
+        },
+        "required": [],
+    },
+}
+
+STOP_REPORT_SCHEMA: dict[str, Any] = {
+    "name": "up_stop_report_server",
+    "description": (
+        "Turn off the user's currently active private Upwork report link and clean up its session."
+    ),
+    "parameters": {
+        "type": "object",
+        "properties": {},
+        "required": [],
+    },
+}
+
+
+def _handle_generate_report(args: dict[str, Any], **_: Any) -> str:
+    focus_tab = str(args.get("focus_tab") or "overview")
+    refresh_tunnel = bool(args.get("refresh_tunnel", False))
+    res = up_generate_report(focus_tab=focus_tab, refresh_tunnel=refresh_tunnel)
+    return json.dumps(res, ensure_ascii=False)
+
+
+def _handle_stop_report_server(_args: dict[str, Any], **_: Any) -> str:
+    res = up_stop_report_server()
+    return json.dumps(res, ensure_ascii=False)
+
+
+def register_report_tools(ctx: Any) -> None:
+    """Register up_generate_report and up_stop_report_server on the Hermes plugin context."""
+    ctx.register_tool(
+        name=GENERATE_REPORT_SCHEMA["name"],
+        toolset=TOOLSET,
+        schema=GENERATE_REPORT_SCHEMA,
+        handler=_handle_generate_report,
+    )
+    ctx.register_tool(
+        name=STOP_REPORT_SCHEMA["name"],
+        toolset=TOOLSET,
+        schema=STOP_REPORT_SCHEMA,
+        handler=_handle_stop_report_server,
+    )

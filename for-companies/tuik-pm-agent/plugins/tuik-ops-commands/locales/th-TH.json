@@ -33,6 +33,11 @@
       "openrouter": "อ่านเรซูเม่ คัดกรองผู้สมัคร และบันทึกเสียง",
       "treg": "ค้นหาผู้สมัครบน LinkedIn และตรวจสอบข้อมูลติดต่อ"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, ปฏิทิน และบันทึกการประชุม",
+      "openrouter": "ปรับโปรไฟล์ Upwork เขียนข้อเสนอ อ่านภาพหน้าจอ และบันทึกเสียง",
+      "treg": "LinkedIn ลูกค้า ข้อมูลบริษัท และช่องทางติดต่อที่ยืนยันแล้ว"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail, Calendar, Notion, Drive และ Slack",
       "openrouter": "โน้ต บันทึกเสียง อ่านภาพ และสรุปประจำวัน",

@@ -33,6 +33,11 @@
       "openrouter": "履歷閱讀、候選人配對與語音訊息",
       "treg": "LinkedIn 候選人搜尋與聯絡資訊驗證"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail、Outlook、CRM、行事曆與會議筆記",
+      "openrouter": "Upwork 個人檔案優化、提案撰寫、截圖判讀與語音訊息",
+      "treg": "客戶 LinkedIn、公司資訊與已驗證聯絡方式"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail、Calendar、Notion、Drive 與 Slack",
       "openrouter": "筆記、語音備忘、照片讀取與每日摘要",

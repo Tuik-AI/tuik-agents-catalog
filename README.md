@@ -127,6 +127,7 @@ Warm, private everyday companions on Telegram.
 | 🍼 [**Parenting Agent**](for-everyone/tuik-parenting-agent/README.md) | Telegram | Warm multilingual parenting partner for baby logs, sleep tracking, pumped milk expiry alerts, safe first-food prep, and printable fridge checklists. | [OpenRouter](https://openrouter.ai/settings/keys) | `curl -fsSL https://tuik.ai/install.sh \| bash -s -- tuik-parenting-agent` |
 | ✨ [**Astrology Agent**](for-everyone/tuik-astrology-agent/README.md) | Telegram | Personal astrology companion for natal charts, daily transits, moon cycles, compatibility readings, and custom chart artwork powered by real ephemeris math. | [OpenRouter](https://openrouter.ai/settings/keys) | `curl -fsSL https://tuik.ai/install.sh \| bash -s -- tuik-astrology-agent` |
 | 🗣️ [**English Coach Agent**](for-everyone/tuik-english-coach-agent/README.md) | Telegram | Patient daily English tutor for voice and text practice at your exact level (British or American), with gentle corrections and spaced word review. | [OpenRouter](https://openrouter.ai/settings/keys) | `curl -fsSL https://tuik.ai/install.sh \| bash -s -- tuik-english-coach-agent` |
+| 💼 [**Upwork Agent**](for-everyone/tuik-upwork-agent/README.md) | Telegram | Plain-English Upwork Copilot that upgrades your 2026 Upwork page and 20 skills, compares top freelancers, scores jobs, writes proposals in your voice, syncs calendars and CRMs, and opens live interactive reports. | [OpenRouter](https://openrouter.ai/settings/keys), [treg.to](https://go.treg.to/marco), [Composio](https://dashboard.composio.dev/settings/api-keys), Upwork sign-in | `curl -fsSL https://tuik.ai/install.sh \| bash -s -- tuik-upwork-agent` |
 
 ---
 
@@ -150,7 +151,7 @@ Every agent runs for free on your Mac or Linux computer. If you want your Telegr
 ## 🔑 Which accounts do you need?
 
 1. **[OpenRouter](https://openrouter.ai/settings/keys):** Used by every agent. One single key handles chat, web lookup, photo reading, and voice notes. [Add $10 to $20 in credits here](https://openrouter.ai/settings/credits).
-2. **[treg.to](https://go.treg.to/marco):** Pay-as-you-go LinkedIn, X, company, and verified email/phone lookup for LinkedIn, Competitor Analysis, Lead Sourcing, Recruiter, and Second Brain contact research.
+2. **[treg.to](https://go.treg.to/marco):** Pay-as-you-go LinkedIn, X, company, and verified email/phone lookup for LinkedIn, Competitor Analysis, Lead Sourcing, Recruiter, Second Brain, and Upwork contact research.
 3. **[Zernio](https://zernio.link/marco-rodrigues):** 1-tap LinkedIn and X connection for publishing, scheduling, and approved outreach on LinkedIn Agent and Lead Sourcing Agent.
 4. **[Context.dev](https://link.context.dev/marco-rodrigues):** G2, Google Maps, and Reddit review data plus competitor logos and brand colors for Competitor Analysis Agent.
 5. **[Composio](https://dashboard.composio.dev/settings/api-keys):** One key for 1-click sign-in links across Gmail, Outlook, Calendar, Notion, Drive, Slack, Google Sheets, and CRMs.

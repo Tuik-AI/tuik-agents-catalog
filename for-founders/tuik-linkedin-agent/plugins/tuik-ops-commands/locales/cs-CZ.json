@@ -33,6 +33,11 @@
       "openrouter": "Čtení životopisů, párování kandidátů a hlasovky",
       "treg": "Hledání kandidátů na LinkedIn a ověření kontaktů"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, kalendáře a poznámky ze schůzek",
+      "openrouter": "Profil na Upworku, nabídky, snímky obrazovky a hlasové zprávy",
+      "treg": "LinkedIn klientů, firemní údaje a ověřené kontakty"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail, Calendar, Notion, Drive a Slack",
       "openrouter": "Poznámky, hlasové záznamy, čtení fotek a denní přehledy",

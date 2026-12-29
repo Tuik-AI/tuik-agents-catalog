@@ -33,6 +33,11 @@
       "openrouter": "Lebenslauf-Analyse, Kandidaten-Matching & Sprachnotizen",
       "treg": "Kandidatensuche auf LinkedIn & Kontaktverifizierung"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, Kalender & Besprechungsnotizen",
+      "openrouter": "Upwork-Profiltipps, Angebote, Screenshots & Sprachnotizen",
+      "treg": "Kunden-LinkedIn, Firmendaten & verifizierte Kontakte"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail, Calendar, Notion, Drive & Slack",
       "openrouter": "Notizen, Sprachmemos, Fotoanalyse & Tagesbriefings",

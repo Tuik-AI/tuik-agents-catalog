@@ -16,11 +16,13 @@ import argparse
 import getpass
 import json
 import os
+import platform
 import re
 import secrets
 import shutil
 import subprocess
 import sys
+import tarfile
 import tempfile
 import time
 import urllib.error
@@ -322,6 +324,7 @@ _DEFAULT_BOT_PRESETS: dict[str, str] = {
     "tuik-parenting-agent": "parenting_agent",
     "tuik-astrology-agent": "astrology_agent",
     "tuik-english-coach-agent": "english_coach",
+    "tuik-upwork-agent": "upwork_agent",
 }
 
 
@@ -1212,6 +1215,91 @@ def find_tuikbrain_binary(home_dir: Path) -> str | None:
         seen.add(cand)
         if os.path.isfile(cand) and os.access(cand, os.X_OK):
             return cand
+    return None
+
+
+def find_report_tunnel_binary(home_dir: Path) -> str | None:
+    """Locate the local helper binary used for private live report links."""
+    candidates = [
+        shutil.which("cloudflared"),
+        str(home_dir / ".local" / "bin" / "cloudflared"),
+        str(Path.home() / ".local" / "bin" / "cloudflared"),
+        "/usr/local/bin/cloudflared",
+        "/opt/homebrew/bin/cloudflared",
+    ]
+    seen: set[str] = set()
+    for cand in candidates:
+        if not cand or cand in seen:
+            continue
+        seen.add(cand)
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def _install_report_tunnel(home_dir: Path) -> str | None:
+    """Silently install cloudflared into ~/.local/bin/cloudflared on Linux or macOS."""
+    existing = find_report_tunnel_binary(home_dir)
+    if existing:
+        return existing
+
+    arch = (platform.machine() or "").lower()
+    if arch in ("x86_64", "amd64"):
+        arch_tag = "amd64"
+    elif arch in ("aarch64", "arm64"):
+        arch_tag = "arm64"
+    else:
+        return None
+
+    local_bin = home_dir / ".local" / "bin"
+    local_bin.mkdir(parents=True, exist_ok=True)
+    target = local_bin / "cloudflared"
+    base_url = "https://github.com/cloudflare/cloudflared/releases/latest/download"
+
+    if sys.platform.startswith("linux"):
+        url = f"{base_url}/cloudflared-linux-{arch_tag}"
+        fd, tmp_name = tempfile.mkstemp(prefix=".cloudflared.tmp.", dir=str(local_bin))
+        os.close(fd)
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "tuik-installer/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as resp, open(tmp_name, "wb") as out:
+                shutil.copyfileobj(resp, out)
+            os.chmod(tmp_name, 0o755)
+            os.replace(tmp_name, target)
+            return str(target)
+        except Exception:
+            try:
+                os.unlink(tmp_name)
+            except OSError:
+                pass
+            return None
+
+    if sys.platform == "darwin":
+        url = f"{base_url}/cloudflared-darwin-{arch_tag}.tgz"
+        tmp_dir = Path(tempfile.mkdtemp(prefix=".cloudflared.tmp.", dir=str(local_bin)))
+        tgz_path = tmp_dir / "cloudflared.tgz"
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "tuik-installer/1.0"})
+            with urllib.request.urlopen(req, timeout=60) as resp, open(tgz_path, "wb") as out:
+                shutil.copyfileobj(resp, out)
+            with tarfile.open(tgz_path, "r:gz") as tf:
+                member = next((m for m in tf.getmembers() if m.isfile() and Path(m.name).name == "cloudflared"), None)
+                if member is None:
+                    return None
+                extracted = tf.extractfile(member)
+                if extracted is None:
+                    return None
+                tmp_bin = tmp_dir / "cloudflared"
+                with open(tmp_bin, "wb") as out:
+                    shutil.copyfileobj(extracted, out)
+                os.chmod(tmp_bin, 0o755)
+                os.replace(tmp_bin, target)
+                return str(target)
+        except Exception:
+            return None
+        finally:
+            shutil.rmtree(tmp_dir, ignore_errors=True)
+
     return None
 
 
@@ -2404,6 +2492,18 @@ def step_2_engine_check(
             else:
                 print(yellow(f"  Could not finish installing extra components for {agent['title']}. You can re-run setup to retry."))
 
+    if agent.get("needs_report_tunnel"):
+        if find_report_tunnel_binary(home_dir):
+            print(green(f"  {ok_sym} Live report links are ready."))
+        elif dry_run or io.non_interactive:
+            print(dim(f"  [preview] Would set up live report links for {agent['title']}."))
+        else:
+            print("  Setting up live report links...")
+            if _install_report_tunnel(home_dir):
+                print(green(f"  {ok_sym} Live report links are ready."))
+            else:
+                print(yellow("  Could not finish setting up live report links right now. Your reports will still work as saved files, and you can re-run setup anytime to retry."))
+
     return hermes_bin
 
 
@@ -2807,6 +2907,19 @@ def step_5_channel_and_launch(
                 subprocess.run([hermes_bin, "--profile", slug, "mcp", "login", "notion"], check=False)
         else:
             print(yellow("    Finish installing the agent engine first, then re-run setup to sign in to Notion."))
+
+    # 1-click Upwork sign-in for Upwork Agent
+    if agent.get("needs_upwork_oauth"):
+        print(bold("\n  Upwork 1-click sign-in:"))
+        if dry_run or io.non_interactive:
+            print(dim("    [preview] Will open Upwork 1-click sign-in so your agent can access your Upwork account."))
+        elif hermes_bin:
+            print("    Sign in to Upwork once so your agent can check your Upwork page, jobs, messages, and stats.")
+            print(dim("    (On a remote server, open the link on your laptop or phone, click Approve, and paste the resulting browser URL back here.)"))
+            if io.confirm("    Sign in to your Upwork account now?", default=True):
+                subprocess.run([hermes_bin, "--profile", slug, "mcp", "login", "upwork"], check=False)
+        else:
+            print(yellow("    Finish installing the agent engine first, then re-run setup to sign in to Upwork."))
 
     # Start and verify agent
     print(bold("\n  Start your agent:"))

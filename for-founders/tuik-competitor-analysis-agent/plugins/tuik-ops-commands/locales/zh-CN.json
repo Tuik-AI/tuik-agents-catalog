@@ -33,6 +33,11 @@
       "openrouter": "简历解析、候选人匹配与语音消息",
       "treg": "LinkedIn 候选人搜索与联系方式验证"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail、Outlook、CRM、日历与会议纪要",
+      "openrouter": "Upwork 主页优化、提案撰写、截图识别与语音消息",
+      "treg": "客户领英资料、公司信息与已验证联系方式"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail、Calendar、Notion、Drive 与 Slack",
       "openrouter": "笔记、语音备忘、识图与每日简报",

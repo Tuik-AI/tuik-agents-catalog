@@ -1,0 +1,20 @@
+name: upwork-tools
+version: 1.0.0
+description: Upwork Copilot tools for profile checkups, peer research, writing voice checks, client quality scoring, contact lookup, app connections, stats import, and interactive live reports.
+provides_tools:
+  - up_connect_app
+  - up_list_connections
+  - up_crm_sync_contact
+  - up_send_email
+  - up_calendar_action
+  - up_meeting_notes
+  - up_enrich_contacts
+  - up_extract_contacts
+  - up_voice_manage
+  - up_check_draft
+  - up_competitor_analyze
+  - up_score_job
+  - up_ingest_stats
+  - up_page_audit
+  - up_generate_report
+  - up_stop_report_server

@@ -1,0 +1,26 @@
+name: upwork-guard
+version: "1.0.0"
+description: "Telegram UX, HITL confirm-first write gate, live activity ticker, Option A leak audit, and 29-language i18n for Upwork Agent"
+author: Tuik
+requires_env: []
+provides_hooks:
+  - pre_gateway_dispatch
+  - pre_llm_call
+  - on_tool_start
+  - post_tool_call
+  - post_llm_call
+  - transform_llm_output
+provides_commands:
+  - start
+  - jobs
+  - proposals
+  - profile
+  - competitors
+  - voice
+  - enrich
+  - stats
+  - connect
+  - reminders
+  - new
+  - stop
+  - help

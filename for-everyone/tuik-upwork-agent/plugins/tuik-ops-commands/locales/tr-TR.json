@@ -1,0 +1,124 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "Harita yorumları, sesli notlar ve özel görseller"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "G2, Google Maps ve Reddit yorumları + marka verileri",
+      "openrouter": "Rakip analizi, web araması ve sesli notlar",
+      "treg": "Rakip şirket verileri, LinkedIn ve X araştırması"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "Sesli ve yazılı İngilizce pratiği"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM ve Google Sheets",
+      "openrouter": "Müşteri adayı araştırması, sesli notlar ve sohbet",
+      "treg": "Aday bulma, şirket verileri ve doğrulanmış kişiler",
+      "zernio": "Onaylı LinkedIn ve X iletişimi"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "Taslaklar, sesli notlar, web araştırması ve gönderi görselleri",
+      "treg": "LinkedIn ve X profil ve gönderi araştırması",
+      "zernio": "LinkedIn yayınlama ve planlama"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "Sohbet, sesli notlar, fotoğraflar ve ebeveynlik rehberleri"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "Sohbet, ürün dokümanları, ekran görüntüleri ve Notion güncellemeleri"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook ve Google Docs/Drive",
+      "openrouter": "Özgeçmiş okuma, aday eşleştirme ve sesli notlar",
+      "treg": "LinkedIn aday araması ve iletişim doğrulama"
+    },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, takvimler ve toplantı notları",
+      "openrouter": "Upwork profili, teklifler, ekran görüntüleri ve sesli notlar",
+      "treg": "Müşteri LinkedIn, şirket bilgileri ve doğrulanmış kişiler"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive ve Slack",
+      "openrouter": "Notlar, ses kayıtları, fotoğraf okuma ve günlük özetler",
+      "treg": "Görüşme öncesi kişi ve şirket araştırması"
+    }
+  },
+  "billing_admin_only": "Kullanım ve harcamaları yalnızca sahip görüntüleyebilir.",
+  "billing_admin_only_short": "Harcamaları yalnızca sahip görebilir.",
+  "billing_all_time": "Toplam harcama:",
+  "billing_at_a_glance": "Hızlı özet",
+  "billing_cb_showing": "Gösterilen: {label}",
+  "billing_chats_count": "{n} sohbet",
+  "billing_conversations": "Sohbetler:",
+  "billing_est_spend": "Tahmini harcama:",
+  "billing_footer_prefix": "Tüm detaylar ve makbuzlar:",
+  "billing_limit_rem": "Kalan bakiye:",
+  "billing_link_activity": "OpenRouter Etkinliği",
+  "billing_link_credits": "Krediler ve Bakiye",
+  "billing_of_limit": "{lim} üzerinden {rem}",
+  "billing_or_header": "OpenRouter Hesabı",
+  "billing_period": "Dönem:",
+  "billing_this_agent": "Bu ajan",
+  "billing_title": "💳 Kullanım ve Harcama: {agent}",
+  "btn_open_billing": "💳 OpenRouter Faturalandırmasını Aç ↗",
+  "btn_period_daily": "📅 Günlük",
+  "btn_period_monthly": "🗓️ Aylık",
+  "btn_period_weekly": "📆 Haftalık",
+  "desc_composio": "Gmail, Outlook, takvim ve çalışma uygulamaları",
+  "desc_context_dev": "G2, Google Maps ve Reddit yorumları",
+  "desc_openrouter": "Sohbet, sesli notlar ve web araması",
+  "desc_treg": "LinkedIn, X ve şirket araştırması",
+  "desc_zernio": "LinkedIn yayınlama ve iletişim",
+  "keys_btn_cancel": "✖️ İptal",
+  "keys_btn_enter_slack": "{emoji} {label} Anahtarı Gir",
+  "keys_btn_get_key": "{label} Anahtarı Al ↗",
+  "keys_cancelled": "İptal edildi. Hiçbir API anahtarı değiştirilmedi.",
+  "keys_cancelled_toast": "İptal edildi",
+  "keys_card_footer_1": "Anahtar eklemek veya güncellemek için aşağıdaki bir düğmeye dokunun ya da anahtarı doğrudan sohbete yapıştırın.",
+  "keys_card_footer_2": "Anahtarlar istediğiniz zaman eklenebilir veya değiştirilebilir (sohbetten anahtar silme desteklenmez).",
+  "keys_card_title": "🔑 API Anahtarları: {agent}",
+  "keys_delete_tip": "İpucu: Anahtarların sohbet geçmişinde kalmaması için yukarıdaki önceki mesajınızı silin.",
+  "keys_invalid_kept": "Mevcut {label} kurulumunuza dokunulmadı. Anahtarı tekrar kontrol edip yapıştırın (veya /keys çalıştırın).",
+  "keys_invalid_slack_modal": "Mevcut {label} kurulumunuza dokunulmadı. Tekrar denemek için `/keys` komutunu çalıştırın.",
+  "keys_modal_body": "*{label}* API anahtarınızı aşağıya yapıştırın. Doğrudan {label} üzerinden doğrulanır ve Slack sohbet geçmişinde görünmeden gizli olarak kaydedilir.\nAnahtara mı ihtiyacınız var? <{url}|{label} Anahtarı Al ↗>",
+  "keys_modal_close": "İptal",
+  "keys_modal_label": "{label} API Anahtarı",
+  "keys_modal_ph": "API anahtarınızı buraya yapıştırın",
+  "keys_modal_submit": "Doğrula ve kaydet",
+  "keys_modal_title_add": "{label} ekle",
+  "keys_modal_title_update": "{label} güncelle",
+  "keys_owner_only": "API anahtarlarını yalnızca sahip ekleyebilir veya güncelleyebilir.",
+  "keys_owner_only_short": "Anahtarları yalnızca sahip güncelleyebilir.",
+  "keys_paste_next_toast": "Şimdi {label} anahtarınızı yapıştırın",
+  "keys_prompt_body_1": "{label_bold} API anahtarınızı bir sonraki mesajınız olarak yapıştırın.",
+  "keys_prompt_body_2": "Hemen doğrulayıp cihazınızda gizli olarak kaydedeceğim ve normal sohbetlerin dışında tutacağım.",
+  "keys_prompt_title_add": "{label} Anahtarı Ekle",
+  "keys_prompt_title_update": "{label} Anahtarı Güncelle",
+  "keys_provider_not_supported": "{label} bu ajan tarafından kullanılmıyor. Burada yönetebileceğiniz anahtarlar:\n\n",
+  "keys_provider_not_supported_short": "Bu ajan tarafından kullanılmıyor.",
+  "keys_remove_refusal": "Burada istediğiniz zaman API anahtarı ekleyebilir veya güncelleyebilirsiniz, ancak sohbetten anahtar silme desteklenmez. Hesap değiştirmek için mevcut olanın yerine yeni bir anahtar yapıştırmanız yeterlidir.",
+  "keys_save_active": "Hemen aktif oldu.",
+  "keys_save_unreachable": "Canlı kontrol için hizmete kısa süreliğine ulaşılamadı, bağlanmayan bir şey olursa haber verin.",
+  "keys_save_unverified": "✅ {label_bold} anahtarı {action} ({masked}).",
+  "keys_save_verified": "✅ {label_bold} anahtarı {action} ve doğrulandı ({masked}).",
+  "keys_status_connected": "🟢 Bağlı ({masked})",
+  "keys_status_not_set": "⚪ Ayarlanmadı",
+  "keys_unknown_provider": "Bilinmeyen sağlayıcı '{raw}'. Aşağıdan birini seçin:\n\n",
+  "keys_verb_add": "Ekle",
+  "keys_verb_added": "eklendi",
+  "keys_verb_update": "Güncelle",
+  "keys_verb_updated": "güncellendi",
+  "not_authorized": "Yetkiniz yok.",
+  "period_daily": "Günlük (24s)",
+  "period_monthly": "Aylık (30g)",
+  "period_weekly": "Haftalık (7g)",
+  "val_bad_shape": "Geçerli bir API anahtarına benzemiyor (anahtarlar boşluk içeremez ve 12 karakterden kısa olamaz).",
+  "val_composio_connect_rejected": "Composio bu Connect anahtarını geçersiz veya süresi dolmuş olarak reddetti.",
+  "val_composio_rejected": "Composio bu API anahtarını geçersiz veya süresi dolmuş olarak reddetti.",
+  "val_context_rejected": "Context.dev bu API anahtarını geçersiz veya süresi dolmuş olarak reddetti.",
+  "val_or_rejected": "OpenRouter bu anahtarı geçersiz veya iptal edilmiş olarak reddetti.",
+  "val_treg_rejected": "treg.to bu belirteci geçersiz veya süresi dolmuş olarak reddetti.",
+  "val_unsupported": "Bu sağlayıcı bu ajan tarafından kullanılmıyor.",
+  "val_zernio_rejected": "Zernio bu API anahtarını geçersiz veya süresi dolmuş olarak reddetti."
+}

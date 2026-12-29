@@ -33,6 +33,11 @@
       "openrouter": "Özgeçmiş okuma, aday eşleştirme ve sesli notlar",
       "treg": "LinkedIn aday araması ve iletişim doğrulama"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, takvimler ve toplantı notları",
+      "openrouter": "Upwork profili, teklifler, ekran görüntüleri ve sesli notlar",
+      "treg": "Müşteri LinkedIn, şirket bilgileri ve doğrulanmış kişiler"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail, Calendar, Notion, Drive ve Slack",
       "openrouter": "Notlar, ses kayıtları, fotoğraf okuma ve günlük özetler",

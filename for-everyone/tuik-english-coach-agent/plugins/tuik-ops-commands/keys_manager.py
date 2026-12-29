@@ -147,6 +147,7 @@ AGENT_PROVIDER_ALLOWLIST: dict[str, tuple[str, ...]] = {
     "tuik-parenting-agent": ("openrouter",),
     "tuik-astrology-agent": ("openrouter",),
     "tuik-english-coach-agent": ("openrouter",),
+    "tuik-upwork-agent": ("openrouter", "treg", "composio"),
 }
 
 _AGENT_SLUG_ALIASES: dict[str, str] = {
@@ -171,6 +172,9 @@ _AGENT_SLUG_ALIASES: dict[str, str] = {
     "celeste": "tuik-astrology-agent",
     "tuik-english-coach-agent": "tuik-english-coach-agent",
     "english-coach-agent": "tuik-english-coach-agent",
+    "tuik-upwork-agent": "tuik-upwork-agent",
+    "upwork-agent": "tuik-upwork-agent",
+    "upwork": "tuik-upwork-agent",
 }
 
 _GUARD_FILE_TO_SLUG: dict[str, str] = {
@@ -183,6 +187,7 @@ _GUARD_FILE_TO_SLUG: dict[str, str] = {
     "guard-parenting.py": "tuik-parenting-agent",
     "guard-astrology.py": "tuik-astrology-agent",
     "guard-english-coach.py": "tuik-english-coach-agent",
+    "guard-upwork.py": "tuik-upwork-agent",
 }
 
 _PLUGIN_DIR_TO_SLUG: dict[str, str] = {
@@ -195,6 +200,8 @@ _PLUGIN_DIR_TO_SLUG: dict[str, str] = {
     "parenting-telegram": "tuik-parenting-agent",
     "celeste-telegram": "tuik-astrology-agent",
     "coach-tools": "tuik-english-coach-agent",
+    "upwork-guard": "tuik-upwork-agent",
+    "upwork-tools": "tuik-upwork-agent",
 }
 
 REMOVE_REFUSAL_TEXT = (

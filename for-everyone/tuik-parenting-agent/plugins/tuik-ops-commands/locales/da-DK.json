@@ -33,6 +33,11 @@
       "openrouter": "CV-læsning, kandidatmatch & talebeskeder",
       "treg": "Kandidatsøgning på LinkedIn & kontaktverificering"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, kalendere og mødenoter",
+      "openrouter": "Upwork-profiltips, forslag, skærmbilleder og talebeskeder",
+      "treg": "Kunders LinkedIn, firmainfo og verificerede kontakter"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail, Calendar, Notion, Drive & Slack",
       "openrouter": "Noter, talenoter, fotolæsning & daglige briefs",

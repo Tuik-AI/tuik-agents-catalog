@@ -33,6 +33,11 @@
       "openrouter": "CV समीक्षा, उम्मीदवार मिलान और वॉइस नोट्स",
       "treg": "LinkedIn उम्मीदवार खोज और संपर्क सत्यापन"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, कैलेंडर और मीटिंग नोट्स",
+      "openrouter": "Upwork प्रोफाइल सुधार, प्रपोजल, स्क्रीनशॉट और वॉइस नोट्स",
+      "treg": "क्लाइंट LinkedIn, कंपनी जानकारी और सत्यापित संपर्क"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail, Calendar, Notion, Drive और Slack",
       "openrouter": "नोट्स, वॉइस मेमो, फ़ोटो रीडिंग और दैनिक ब्रीफ़",

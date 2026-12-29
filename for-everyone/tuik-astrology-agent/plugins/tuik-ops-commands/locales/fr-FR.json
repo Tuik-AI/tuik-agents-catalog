@@ -33,6 +33,11 @@
       "openrouter": "Lecture de CV, présélection de candidats et notes vocales",
       "treg": "Recherche de candidats sur LinkedIn et vérification des contacts"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, agendas et notes de réunion",
+      "openrouter": "Profil Upwork, propositions, captures d'écran et notes vocales",
+      "treg": "LinkedIn clients, infos d'entreprise et contacts vérifiés"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail, Calendar, Notion, Drive et Slack",
       "openrouter": "Notes, mémos vocaux, lecture de photos et synthèses",

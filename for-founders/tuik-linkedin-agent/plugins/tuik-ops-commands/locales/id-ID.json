@@ -33,6 +33,11 @@
       "openrouter": "Pembacaan CV, pencocokan kandidat & catatan suara",
       "treg": "Pencarian kandidat LinkedIn & verifikasi kontak"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, kalender, dan catatan rapat",
+      "openrouter": "Tips profil Upwork, proposal, tangkapan layar, dan catatan suara",
+      "treg": "LinkedIn klien, info perusahaan, dan kontak terverifikasi"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail, Calendar, Notion, Drive & Slack",
       "openrouter": "Catatan, memo suara, pembacaan foto & ringkasan harian",

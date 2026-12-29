@@ -33,6 +33,11 @@
       "openrouter": "Citire CV-uri, potrivire candidați și mesaje vocale",
       "treg": "Căutare candidați pe LinkedIn și verificare contacte"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, calendare și notițe de întâlniri",
+      "openrouter": "Profil Upwork, propuneri, capturi de ecran și mesaje vocale",
+      "treg": "LinkedIn clienți, date despre companii și contacte verificate"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail, Calendar, Notion, Drive și Slack",
       "openrouter": "Notițe, mesaje vocale, citire fotografii și rezumate zilnice",

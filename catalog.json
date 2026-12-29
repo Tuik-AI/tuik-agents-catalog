@@ -131,6 +131,13 @@
       "url": "https://www.notion.so",
       "affiliate": false,
       "summary": "1-click Notion sign-in during setup. No API key needed."
+    },
+    "upwork": {
+      "label": "Upwork",
+      "env_var": "",
+      "url": "https://www.upwork.com",
+      "affiliate": false,
+      "summary": "1-click Upwork sign-in during setup. No API key needed."
     }
   },
   "categories": [
@@ -147,7 +154,7 @@
     {
       "id": "for-everyone",
       "label": "For Everyone",
-      "description": "Private everyday companions for parenting, astrology, and English practice on Telegram."
+      "description": "Private everyday companions for freelancing on Upwork, parenting, astrology, and English practice on Telegram."
     }
   ],
   "agents": [
@@ -582,6 +589,65 @@
       "optional_env": [],
       "post_install_hooks": [
         "chmod_executables"
+      ]
+    },
+    {
+      "slug": "tuik-upwork-agent",
+      "short_slug": "upwork",
+      "aliases": ["upwork", "upwork-agent", "tuik-upwork-agent", "freelance", "freelancer"],
+      "title": "Upwork Agent",
+      "category": "for-everyone",
+      "category_label": "For Everyone",
+      "path": "for-everyone/tuik-upwork-agent",
+      "channels": ["telegram"],
+      "bot_preset": "upwork_agent",
+      "languages": ["en-US", "en-GB", "es-ES", "es-MX", "pt-PT", "pt-BR", "fr-FR", "de-DE", "it-IT", "nl-NL", "sv-SE", "nb-NO", "da-DK", "pl-PL", "cs-CZ", "ro-RO", "uk-UA", "ru-RU", "tr-TR", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "hi-IN", "id-ID", "vi-VN", "th-TH", "ar-SA", "he-IL"],
+      "one_liner": "Your private Upwork Copilot on Telegram for upgrading your Upwork page, scoring jobs, writing proposals in your real voice, syncing apps, and opening live interactive reports.",
+      "needs_tuikbrain_engine": false,
+      "needs_notion_oauth": false,
+      "needs_upwork_oauth": true,
+      "needs_report_tunnel": true,
+      "pip_deps": ["dash", "dash-mantine-components"],
+      "shared_plugins": ["openrouter-everything", "model-providers/openrouter-everything", "advanced-delegation"],
+      "guard_hook": "agent-hooks/guard-upwork.py",
+      "model": {
+        "provider": "openrouter-everything",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
+        "fallback": "anthropic/claude-haiku-5.5"
+      },
+      "required_env": [
+        {
+          "env_var": "OPENROUTER_API_KEY",
+          "provider": "openrouter",
+          "label": "OpenRouter API key",
+          "why": "Powers replies, high-craft proposal writing, Stats screenshot reading, web lookup, and voice notes.",
+          "url": "https://openrouter.ai/settings/keys",
+          "credits_url": "https://openrouter.ai/settings/credits",
+          "affiliate": false
+        },
+        {
+          "env_var": "TREG_TOKEN",
+          "provider": "treg",
+          "label": "treg.to token",
+          "why": "Looks up client LinkedIn profiles, company background, and verified work emails and phone numbers.",
+          "url": "https://go.treg.to/marco",
+          "affiliate": true
+        },
+        {
+          "env_var": "COMPOSIO_API_KEY",
+          "provider": "composio",
+          "label": "Composio API key",
+          "why": "Handles 1-click sign-in for Gmail, Outlook, CRMs, Calendars, Sheets, Docs, and Meeting Notes.",
+          "url": "https://dashboard.composio.dev/settings/api-keys",
+          "affiliate": false
+        }
+      ],
+      "optional_env": [],
+      "post_install_hooks": [
+        "chmod_executables",
+        "install_python_requirements",
+        "install_report_tunnel",
+        "upwork_mcp_login"
       ]
     }
   ]

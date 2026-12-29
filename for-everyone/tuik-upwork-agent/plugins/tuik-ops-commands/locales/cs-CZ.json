@@ -1,0 +1,124 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "Výklady horoskopu, hlasovky a vlastní ilustrace"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "Recenze z G2, Google Maps a Redditu + data o značce",
+      "openrouter": "Analýza konkurence, webové hledání a hlasovky",
+      "treg": "Firemní data konkurentů, výzkum na LinkedIn a X"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "Procvičování angličtiny hlasem i textem"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM a Google Sheets",
+      "openrouter": "Rešerše prospektů, hlasovky a chat",
+      "treg": "Hledání leadů, firemní data a ověřené kontakty",
+      "zernio": "Schválený outreach na LinkedIn a X"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "Koncepty, hlasovky, webový výzkum a vizuály k příspěvkům",
+      "treg": "Výzkum profilů a příspěvků na LinkedIn a X",
+      "zernio": "Publikování a plánování na LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "Chat, hlasovky, fotky a průvodci pro rodiče"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "Chat, produktové specifikace, snímky obrazovky a aktualizace v Notion"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook a Google Docs/Drive",
+      "openrouter": "Čtení životopisů, párování kandidátů a hlasovky",
+      "treg": "Hledání kandidátů na LinkedIn a ověření kontaktů"
+    },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, kalendáře a poznámky ze schůzek",
+      "openrouter": "Profil na Upworku, nabídky, snímky obrazovky a hlasové zprávy",
+      "treg": "LinkedIn klientů, firemní údaje a ověřené kontakty"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive a Slack",
+      "openrouter": "Poznámky, hlasové záznamy, čtení fotek a denní přehledy",
+      "treg": "Rešerše kontaktů a firem před schůzkami"
+    }
+  },
+  "billing_admin_only": "Pouze vlastník může zobrazit využití a útratu.",
+  "billing_admin_only_short": "Pouze vlastník vidí útratu.",
+  "billing_all_time": "Celková útrata:",
+  "billing_at_a_glance": "Rychlý přehled",
+  "billing_cb_showing": "Zobrazeno: {label}",
+  "billing_chats_count": "chatů: {n}",
+  "billing_conversations": "Konverzace:",
+  "billing_est_spend": "Odhadovaná útrata:",
+  "billing_footer_prefix": "Podrobnosti a doklady:",
+  "billing_limit_rem": "Zbývající zůstatek:",
+  "billing_link_activity": "Aktivita OpenRouter",
+  "billing_link_credits": "Kredity a zůstatek",
+  "billing_of_limit": "{rem} z {lim}",
+  "billing_or_header": "Účet OpenRouter",
+  "billing_period": "Období:",
+  "billing_this_agent": "Tento agent",
+  "billing_title": "💳 Využití a útrata: {agent}",
+  "btn_open_billing": "💳 Otevřít fakturaci OpenRouter ↗",
+  "btn_period_daily": "📅 Denní",
+  "btn_period_monthly": "🗓️ Měsíční",
+  "btn_period_weekly": "📆 Týdenní",
+  "desc_composio": "Gmail, Outlook, kalendář a pracovní aplikace",
+  "desc_context_dev": "Recenze z G2, Google Maps a Redditu",
+  "desc_openrouter": "Chat, hlasovky a vyhledávání na webu",
+  "desc_treg": "Vyhledávání na LinkedIn, X a firem",
+  "desc_zernio": "Publikování a outreach na LinkedIn",
+  "keys_btn_cancel": "✖️ Zrušit",
+  "keys_btn_enter_slack": "{emoji} Zadat klíč {label}",
+  "keys_btn_get_key": "Získat klíč {label} ↗",
+  "keys_cancelled": "Zrušeno. Žádné API klíče nebyly změněny.",
+  "keys_cancelled_toast": "Zrušeno",
+  "keys_card_footer_1": "Klepni na tlačítko níže pro přidání nebo úpravu klíče, nebo jej vlož přímo do chatu.",
+  "keys_card_footer_2": "Klíče můžeš kdykoli přidat nebo nahradit (odebírání klíčů z chatu není podporováno).",
+  "keys_card_title": "🔑 API klíče: {agent}",
+  "keys_delete_tip": "Tip: smaž svou předchozí zprávu výše, aby klíče nezůstaly v historii chatu.",
+  "keys_invalid_kept": "Tvé stávající nastavení {label} zůstalo beze změny. Zkontroluj klíč a vlož ho znovu (nebo spusť /keys).",
+  "keys_invalid_slack_modal": "Tvé stávající nastavení {label} zůstalo beze změny. Spusť `/keys` a zkus to znovu.",
+  "keys_modal_body": "Vlož níže svůj API klíč *{label}*. Ověří se přímo u {label} a uloží se soukromě, aniž by se objevil v historii Slacku.\nPotřebuješ klíč? <{url}|Získat klíč {label} ↗>",
+  "keys_modal_close": "Zrušit",
+  "keys_modal_label": "API klíč {label}",
+  "keys_modal_ph": "Vlož svůj API klíč sem",
+  "keys_modal_submit": "Ověřit a uložit",
+  "keys_modal_title_add": "Přidat {label}",
+  "keys_modal_title_update": "Upravit {label}",
+  "keys_owner_only": "Pouze vlastník může přidávat nebo upravovat API klíče.",
+  "keys_owner_only_short": "Pouze vlastník upravuje klíče.",
+  "keys_paste_next_toast": "Vlož nyní svůj klíč {label}",
+  "keys_prompt_body_1": "Vlož svůj API klíč {label_bold} v další zprávě.",
+  "keys_prompt_body_2": "Ihned ho ověřím, uložím soukromě na tvé zařízení a udržím mimo běžné chaty.",
+  "keys_prompt_title_add": "Přidat klíč {label}",
+  "keys_prompt_title_update": "Aktualizovat klíč {label}",
+  "keys_provider_not_supported": "Tento agent nepoužívá {label}. Zde jsou klíče, které můžeš spravovat:\n\n",
+  "keys_provider_not_supported_short": "Tento agent službu nepoužívá.",
+  "keys_remove_refusal": "API klíče tu můžeš kdykoli přidat nebo upravit, ale odebrání z chatu není podporováno. Pro přepnutí účtu jednoduše vlož nový klíč, který nahradí současný.",
+  "keys_save_active": "Je ihned aktivní.",
+  "keys_save_unreachable": "Služba byla krátce nedostupná pro živé ověření, dej vědět, pokud se něco nepřipojí.",
+  "keys_save_unverified": "✅ Klíč {label_bold} byl {action} ({masked}).",
+  "keys_save_verified": "✅ Klíč {label_bold} byl {action} a ověřen ({masked}).",
+  "keys_status_connected": "🟢 Připojeno ({masked})",
+  "keys_status_not_set": "⚪ Nenastaveno",
+  "keys_unknown_provider": "Neznámý poskytovatel '{raw}'. Vyber jednoho níže:\n\n",
+  "keys_verb_add": "Přidat",
+  "keys_verb_added": "přidán",
+  "keys_verb_update": "Aktualizovat",
+  "keys_verb_updated": "aktualizován",
+  "not_authorized": "Bez oprávnění.",
+  "period_daily": "Denní (24h)",
+  "period_monthly": "Měsíční (30d)",
+  "period_weekly": "Týdenní (7d)",
+  "val_bad_shape": "To nevypadá jako platný API klíč (klíče nesmí obsahovat mezery ani být kratší než 12 znaků).",
+  "val_composio_connect_rejected": "Composio odmítlo tento Connect klíč jako neplatný nebo vypršelý.",
+  "val_composio_rejected": "Composio odmítlo tento API klíč jako neplatný nebo vypršelý.",
+  "val_context_rejected": "Context.dev odmítlo tento API klíč jako neplatný nebo vypršelý.",
+  "val_or_rejected": "OpenRouter odmítl tento klíč jako neplatný nebo odvolaný.",
+  "val_treg_rejected": "treg.to odmítlo tento token jako neplatný nebo vypršelý.",
+  "val_unsupported": "Tento poskytovatel není tímto agentem používán.",
+  "val_zernio_rejected": "Zernio odmítlo tento API klíč jako neplatný nebo vypršelý."
+}

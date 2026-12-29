@@ -33,6 +33,11 @@
       "openrouter": "קריאת קורות חיים, התאמת מועמדים והודעות קוליות",
       "treg": "חיפוש מועמדים ב-LinkedIn ואימות פרטי קשר"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, מערכות CRM, יומנים וסיכומי פגישות",
+      "openrouter": "שיפור פרופיל Upwork, הצעות מחיר, צילומי מסך והודעות קוליות",
+      "treg": "LinkedIn של לקוחות, מידע על חברות ואנשי קשר מאומתים"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail, Calendar, Notion, Drive ו-Slack",
       "openrouter": "פתקים, תזכורות קוליות, קריאת תמונות ותדריכים יומיים",

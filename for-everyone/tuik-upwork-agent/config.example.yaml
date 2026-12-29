@@ -1,0 +1,330 @@
+_config_version: 59
+name: tuik-upwork-agent
+model:
+  default: deepseek/deepseek-v4.1-flash-1214
+  provider: openrouter-everything
+  context_length: 1048576
+providers:
+  openrouter:
+    api_key: ${OPENROUTER_API_KEY}
+fallback_providers:
+  - provider: openrouter-everything
+    model: anthropic/claude-haiku-5.5
+openrouter_everything:
+  text: deepseek/deepseek-v4.1-flash-1214
+  web_search: deepseek/deepseek-v4.1-flash-1214
+  web_search_engine: auto
+  web_fetch: deepseek/deepseek-v4.1-flash-1214
+  web_fetch_engine: openrouter
+  decision: ~google/gemini-decision-latest
+  stt: openai/whisper-large-v3-turbo
+stt:
+  enabled: true
+  provider: openrouter-everything
+  openrouter-everything:
+    model: openai/whisper-large-v3-turbo
+voice:
+  voice_chat_mode: chained
+auxiliary:
+  vision:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    max_tokens: 4096
+  background_review:
+    enabled: false
+  compression:
+    provider: openrouter-everything
+    model: deepseek/deepseek-v4.1-flash-1214
+    timeout: 30
+prompt_caching:
+  cache_ttl: 5m
+compression:
+  enabled: true
+  threshold_tokens: 140000
+  progress_notices: false
+  abort_on_summary_failure: false
+context:
+  engine: compressor
+cron:
+  wrap_response: false
+curator:
+  enabled: false
+checkpoints:
+  enabled: false
+command_allowlist: []
+security:
+  redact_secrets: true
+  allow_private_urls: false
+  allow_lazy_installs: false
+  protected_instruction_files: true
+  protected_instruction_extra_patterns:
+    - SKILL.md
+approvals:
+  mode: 'off'
+  timeout: 60
+  cron_mode: deny
+  mcp_reload_confirm: true
+  destructive_slash_confirm: false
+tool_loop_guardrails:
+  warnings_enabled: true
+  hard_stop_enabled: true
+  warn_after:
+    exact_failure: 2
+    same_tool_failure: 3
+    idempotent_no_progress: 2
+  hard_stop_after:
+    exact_failure: 5
+    same_tool_failure: 8
+    idempotent_no_progress: 5
+display:
+  personality: concise
+  suppress_warning_notifications: true
+  tool_progress: 'off'
+  streaming: false
+  interim_assistant_messages: false
+  show_reasoning: false
+  show_cost: false
+  memory_notifications: 'off'
+  credits_notices: false
+  turn_completion_explainer: false
+  background_process_notifications: 'off'
+  long_running_notifications: 'off'
+  busy_ack_enabled: false
+  busy_input_mode: steer
+  busy_steer_ack_enabled: false
+  runtime_footer:
+    enabled: false
+memory:
+  memory_enabled: false
+  user_profile_enabled: false
+skills:
+  allowed_skills:
+    - upwork-workflows
+    - upwork-page-optimizer
+    - upwork-competitors
+    - upwork-proposals-and-voice
+    - upwork-contacts-and-apps
+    - upwork-live-reports
+  default_includes:
+    - upwork-workflows
+  disabled:
+    - hermes-agent
+    - autonomous-ai-agents
+  external_dirs: []
+  project_discovery: false
+  creation_nudge_interval: 0
+  write_approval: true
+  template_vars: false
+  inline_shell: false
+  guard_agent_created: false
+hooks:
+  pre_tool_call:
+    - matcher: .*
+      command: __HERMES_PROFILE_DIR__/agent-hooks/guard-upwork.py
+      timeout: 10
+      fail_closed: true
+hooks_auto_accept: true
+agent:
+  max_turns: 40
+  gateway_timeout: 1800
+  restart_drain_timeout: 180
+  api_max_retries: 3
+  tool_use_enforcement: auto
+  task_completion_guidance: true
+  verify_on_stop: false
+  image_input_mode: auto
+  verbose: false
+  reasoning_effort: medium
+  environment_probe: false
+  environment_hint: >-
+    Warm, plain-English Upwork Copilot on Telegram helping everyday freelancers
+    upgrade their Upwork page (2026 unified profile and 20 skills), compare top
+    freelancers, score jobs, write proposals in their own voice, track clients,
+    sync calendars, meeting notes, emails, and CRMs, and open interactive live
+    Upwork reports. Always confirms before external actions.
+  disabled_toolsets:
+    - browser
+    - catalog
+    - clarify
+    - code_execution
+    - coding
+    - computer_use
+    - connections
+    - debugging
+    - desktop_ui
+    - file
+    - image_gen
+    - kanban
+    - memory
+    - onboarding
+    - project
+    - search
+    - session_search
+    - terminal
+    - todo
+    - tts
+    - video
+    - video_gen
+    - x_search
+delegation:
+  backend: model_map
+  provider: openrouter-everything
+  model: google/gemini-4-neon
+  reasoning_effort: high
+  inherit_mcp_toolsets: false
+  max_iterations: 8
+  child_timeout_seconds: 180
+  max_concurrent_children: 3
+  max_spawn_depth: 1
+  orchestrator_enabled: true
+  subagent_auto_approve: false
+  default_toolsets:
+    - skills
+    - upwork_tools
+    - web
+  backends:
+    model_map:
+      options:
+        - name: writer
+          description: High-craft Upwork proposal, profile overview, portfolio case study, and client email writer in the user's real voice.
+          provider: openrouter-everything
+          model: google/gemini-4-neon
+          reasoning_effort: high
+        - name: fast
+          description: Fast helper for summarizing peer reviews, meeting transcripts, or job lists.
+          provider: openrouter-everything
+          model: deepseek/deepseek-v4.1-flash-1214
+          reasoning_effort: high
+      default: writer
+mcp_servers:
+  upwork:
+    url: https://mcp.upwork.com/mcp
+    auth: oauth
+toolsets:
+  - skills
+  - vision
+  - stt
+  - web
+  - cronjob
+  - delegation
+  - openrouter_everything
+  - upwork_tools
+  - mcp-upwork
+platform_toolsets:
+  cli:
+    - skills
+    - vision
+    - stt
+    - web
+    - cronjob
+    - delegation
+    - openrouter_everything
+    - upwork_tools
+    - mcp-upwork
+  telegram:
+    - skills
+    - vision
+    - stt
+    - web
+    - cronjob
+    - delegation
+    - openrouter_everything
+    - upwork_tools
+    - mcp-upwork
+platforms:
+  telegram:
+    bot_name: Upwork Agent
+    gateway_restart_notification: false
+    extra:
+      drop_pending_on_cold_boot: false
+      disable_link_previews: true
+      allow_admin_from: []
+      user_allowed_commands:
+        - start
+        - jobs
+        - proposals
+        - profile
+        - competitors
+        - voice
+        - enrich
+        - stats
+        - connect
+        - reminders
+        - credits
+        - billing
+        - keys
+        - new
+        - reset
+        - stop
+        - help
+      command_menu:
+        priority_mode: replace
+        max_commands: 14
+        priority:
+          - start
+          - profile
+          - jobs
+          - proposals
+          - competitors
+          - voice
+          - enrich
+          - stats
+          - connect
+          - reminders
+          - credits
+          - keys
+          - new
+          - help
+plugins:
+  enabled:
+    - tuik-ops-commands
+    - openrouter-everything
+    - advanced-delegation
+    - upwork-tools
+    - upwork-guard
+  disabled:
+    - google
+    - hermes-mobile-app-connector
+    - homeassistant
+    - qqbot
+    - weixin
+  isolation: in_process
+  entries:
+    upwork-guard:
+      enabled: true
+      allow_tool_override: true
+      allow_gateway_injection: true
+      granted_capabilities:
+        - tools.override
+openrouter:
+  response_cache: true
+  response_cache_ttl: 300
+web:
+  backend: openrouter-everything
+model_catalog:
+  enabled: false
+lsp:
+  enabled: false
+kanban:
+  dispatch_in_gateway: false
+  auto_decompose: false
+gateway:
+  strict: true
+  trust_recent_files: false
+  media_delivery_allow_dirs:
+    - __HERMES_PROFILE_DIR__/workspace/reports
+    - __HERMES_PROFILE_DIR__/workspace/exports
+    - __HERMES_PROFILE_DIR__/cache/vision
+tools:
+  tool_search:
+    enabled: false
+    defer: []
+telemetry:
+  shared_metrics:
+    enabled: false
+    send: false
+    offer_version: 2
+platform_hints:
+  telegram:
+    replace: >-
+      You are in Telegram helping a freelancer as their Upwork Copilot. Keep every reply warm, scannable, and free of technical jargon. Telegram renders plain text cleanly: use short paragraphs, bold field labels, and clean cards instead of Markdown pipe tables or horizontal --- lines. Never use italics, em dashes, en dashes, or semicolons. Always show a clear preview and wait for confirmation before editing Upwork, submitting proposals, sending messages or emails, booking calendar events, syncing CRM records, or running paid batch contact lookups. Share live report links cleanly as clickable Markdown links. Always reply in text (no outbound audio).

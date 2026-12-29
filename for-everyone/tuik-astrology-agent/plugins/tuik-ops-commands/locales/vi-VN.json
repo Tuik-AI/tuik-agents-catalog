@@ -33,6 +33,11 @@
       "openrouter": "Đọc CV, sàng lọc ứng viên và ghi âm giọng nói",
       "treg": "Tìm ứng viên trên LinkedIn và xác minh liên hệ"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, lịch và ghi chú cuộc họp",
+      "openrouter": "Tối ưu hồ sơ Upwork, viết đề xuất, đọc ảnh chụp và ghi âm",
+      "treg": "LinkedIn khách hàng, thông tin công ty và liên hệ đã xác minh"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail, Calendar, Notion, Drive & Slack",
       "openrouter": "Ghi chú, ghi âm, đọc ảnh và bản tin hằng ngày",

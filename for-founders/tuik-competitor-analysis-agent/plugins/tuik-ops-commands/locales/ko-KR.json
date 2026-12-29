@@ -33,6 +33,11 @@
       "openrouter": "이력서 검토, 후보자 매칭 및 음성 메모",
       "treg": "LinkedIn 후보자 검색 및 연락처 검증"
     },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, 캘린더 및 회의록 연동",
+      "openrouter": "Upwork 프로필 개선, 제안서, 스크린샷 및 음성 메모",
+      "treg": "클라이언트 LinkedIn, 회사 정보 및 확인된 연락처"
+    },
     "tuikbrain-agent": {
       "composio": "Gmail, Calendar, Notion, Drive 및 Slack",
       "openrouter": "노트, 음성 메모, 사진 읽기 및 일일 브리핑",
