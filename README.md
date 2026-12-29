@@ -136,8 +136,8 @@ Every agent works in any language. Pick from 29 built-in languages during setup 
 
 Every agent runs for free on your Mac or Linux computer. If you want your Telegram or Slack agent awake 24/7 for morning briefs, voice memos on the go, and instant team replies even when your laptop is closed, grab an affordable Ubuntu 24.04 cloud server:
 
-- **Starter 12 GB server ($9/month):** Plenty of room for 1 private agent running 24/7. [Get the Contabo 12 GB server offer](https://www.kqzyfj.com/click-101540368-17323474)
-- **Multi-agent 24 GB server ($16.80/month):** Comfortable room to run several agents side by side. [Get the Contabo 24 GB server offer](https://www.dpbolvw.net/click-101540368-17165317)
+- **12 GB server ($9/month):** Plenty of room to run several agents 24/7 on one machine. [Get the Contabo 12 GB server offer](https://www.kqzyfj.com/click-101540368-17323474)
+- **24 GB server ($16.80/month):** Extra headroom for running the full catalog, busy team Slack workspaces, or additional apps side by side. [Get the Contabo 24 GB server offer](https://www.dpbolvw.net/click-101540368-17165317)
 
 ---
 

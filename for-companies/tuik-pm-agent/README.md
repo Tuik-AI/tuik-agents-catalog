@@ -103,8 +103,8 @@ The person who sets up the agent controls access, spend, and keys right inside S
 
 ### Server
 Runs 24/7 on any Mac, Ubuntu, or Debian machine. A starter **Contabo 12 GB VPS ($9/month)** is plenty:
-- [Starter 12 GB VPS ($9/month)](https://www.kqzyfj.com/click-101540368-17323474)
-- [Multi-agent 24 GB VPS ($16.80/month)](https://www.dpbolvw.net/click-101540368-17165317)
+- [12 GB VPS ($9/month)](https://www.kqzyfj.com/click-101540368-17323474)
+- [Larger 24 GB VPS ($16.80/month)](https://www.dpbolvw.net/click-101540368-17165317)
 
 ---
 

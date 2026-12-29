@@ -114,8 +114,8 @@ In **Slack**, workspace owners also get `/access add`, `/access remove`, and `/a
 
 ### Server
 Runs 24/7 on any Ubuntu or Debian Linux server. A starter **Contabo 12 GB VPS ($9/month)** handles it comfortably:
-- [Starter 12 GB VPS ($9/month)](https://www.kqzyfj.com/click-101540368-17323474)
-- [Multi-agent 24 GB VPS ($16.80/month)](https://www.dpbolvw.net/click-101540368-17165317)
+- [12 GB VPS ($9/month)](https://www.kqzyfj.com/click-101540368-17323474)
+- [Larger 24 GB VPS ($16.80/month)](https://www.dpbolvw.net/click-101540368-17165317)
 
 ---
 
