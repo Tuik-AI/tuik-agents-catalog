@@ -170,7 +170,7 @@ Every agent here is MIT-licensed and free forever. If your company needs private
 | **Workflows & guardrails** | Proven out-of-the-box templates | Tailored to your team's exact roles, approval chains, and compliance rules |
 | **Setup & rollout** | 1-command self-install | Built, QA-tested, and handed over live to your team in days |
 
-Want to talk through a custom build for your team? [Visit tuik.ai](https://tuik.ai) or [book a quick discovery call](https://calendar.app.google/SGfZy7pituzWKgFP9).
+Want to talk through a custom build for your team? [Visit tuik.ai](https://tuik.ai), [book a quick discovery call](https://calendar.app.google/SGfZy7pituzWKgFP9), or hire Marco directly on [Upwork](https://www.upwork.com/freelancers/~01185447baa36a1b77).
 
 ---
 
@@ -189,4 +189,4 @@ Running locally on a Mac or Linux laptop is free and great for testing or workin
 Solo founders and personal users usually prefer **Telegram** because voice memos, quick buttons, and mobile replies feel effortless. Teams usually prefer **Slack** so teammates can share an agent in channels with owner-managed `/access` controls.
 
 ### What if my company needs a custom AI agent?
-If you want a private self-hosted agent connected to internal databases, ERPs, billing tools, or custom team approvals, [visit tuik.ai](https://tuik.ai) or [book a discovery call](https://calendar.app.google/SGfZy7pituzWKgFP9).
+If you want a private self-hosted agent connected to internal databases, ERPs, billing tools, or custom team approvals, [visit tuik.ai](https://tuik.ai), [book a discovery call](https://calendar.app.google/SGfZy7pituzWKgFP9), or hire Marco on [Upwork](https://www.upwork.com/freelancers/~01185447baa36a1b77).
