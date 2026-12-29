@@ -21,7 +21,7 @@ Every agent in the Tuik Agents Catalog is built so you keep full ownership and c
 
 Please do not open a public GitHub issue for security concerns. Report issues privately through either option below:
 
-1. **GitHub Private Vulnerability Reporting:** Open the **Security** tab on `Tuik-AI/tuik-agents-catalog` and click **Report a vulnerability**.
-2. **Email:** Send details and steps to reproduce the issue to **marco@tuik.ai** with `[SECURITY]` in the subject line.
+1. **GitHub Private Security Advisories:** Open a private report directly at [Tuik-AI/tuik-agents-catalog/security/advisories/new](https://github.com/Tuik-AI/tuik-agents-catalog/security/advisories/new).
+2. **Contact Form:** Reach out through the contact form at [tuik.ai/#contact](https://tuik.ai/#contact) with `[SECURITY]` in your message.
 
 We review every report promptly and work with you on a verified fix before sharing details publicly.
