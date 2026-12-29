@@ -37,6 +37,15 @@ We built the **Lead Sourcing Agent** at [tuik.ai](https://tuik.ai) so you can ru
 
 ---
 
+## Example in Telegram
+
+<p align="center">
+  <img src="../../assets/examples/lead-sourcing-telegram.jpg" alt="Lead Sourcing Agent in Telegram presenting a 6-cluster X buying-intent sweep with estimated cost before asking for approval" width="320" />
+</p>
+<p align="center"><em>Reviewing a 6-cluster X intent sweep and its estimated $0.10 cost before approving the search.</em></p>
+
+---
+
 ## ✨ What It Does
 
 ### 🧭 Learns up to 3 target customer profiles

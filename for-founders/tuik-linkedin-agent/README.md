@@ -33,6 +33,15 @@ We built the **LinkedIn Agent** at [tuik.ai](https://tuik.ai) to feel like a rea
 
 ---
 
+## Example in Telegram
+
+<p align="center">
+  <img src="../../assets/examples/linkedin-agent-telegram.jpg" alt="LinkedIn Agent in Telegram proposing two infographic concepts with one-tap choice buttons" width="320" />
+</p>
+<p align="center"><em>Proposing two infographic directions with one-tap approval buttons right inside Telegram.</em></p>
+
+---
+
 ## ✨ What It Does
 
 ### 🎙️ Learns your real voice (and what you hate)

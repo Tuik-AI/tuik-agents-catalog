@@ -33,6 +33,15 @@ We built the **Competitor Analysis Agent** at [tuik.ai](https://tuik.ai) so foun
 
 ---
 
+## Example in Telegram
+
+<p align="center">
+  <img src="../../assets/examples/competitor-analysis-telegram.jpg" alt="Competitor Analysis Agent in Telegram explaining axes and rendering a 2x2 market positioning map" width="320" />
+</p>
+<p align="center"><em>Breaking down positioning axes and generating a 2x2 market map directly in Telegram.</em></p>
+
+---
+
 ## ✨ What It Does
 
 ### 🏷️ Manage up to 3 of your own brands cleanly

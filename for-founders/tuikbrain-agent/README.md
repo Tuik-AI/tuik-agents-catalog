@@ -33,6 +33,15 @@ We built the **Second Brain Agent** at [tuik.ai](https://tuik.ai) to fix that. I
 
 ---
 
+## Example in Telegram
+
+<p align="center">
+  <img src="../../assets/examples/second-brain-telegram.jpg" alt="Second Brain Agent in Telegram saving books, an agent idea, and open follow-ups" width="320" />
+</p>
+<p align="center"><em>Saving books, new ideas, and open consultation follow-ups in one Telegram chat.</em></p>
+
+---
+
 ## ✨ What It Does
 
 ### 📝 Save notes, voice memos, and screenshots in seconds

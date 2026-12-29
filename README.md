@@ -43,6 +43,39 @@ curl -fsSL https://tuik.ai/install.sh -o install.sh && less install.sh
 
 ---
 
+## 📱 See the agents in action
+
+<table align="center">
+  <tr>
+    <td align="center" valign="top" width="50%">
+      <a href="for-founders/tuikbrain-agent/README.md"><img src="assets/examples/second-brain-telegram.jpg" alt="Second Brain Agent running in Telegram saving books, ideas, and open consultation follow-ups" width="280" /></a><br/>
+      <a href="for-founders/tuikbrain-agent/README.md"><strong>Second Brain Agent</strong></a><br/>
+      Saves books, ideas, and open follow-ups from one chat.
+    </td>
+    <td align="center" valign="top" width="50%">
+      <a href="for-companies/tuik-lead-sourcing-agent/README.md"><img src="assets/examples/lead-sourcing-telegram.jpg" alt="Lead Sourcing Agent running in Telegram showing a 6-cluster X buyer intent sweep plan with estimated cost before running" width="280" /></a><br/>
+      <a href="for-companies/tuik-lead-sourcing-agent/README.md"><strong>Lead Sourcing Agent</strong></a><br/>
+      Plans a 6-cluster buyer sweep with cost estimate before running.
+    </td>
+  </tr>
+  <tr>
+    <td align="center" valign="top" width="50%">
+      <a href="for-founders/tuik-competitor-analysis-agent/README.md"><img src="assets/examples/competitor-analysis-telegram.jpg" alt="Competitor Analysis Agent running in Telegram generating a Tuik vs Lindy 2x2 market positioning chart" width="280" /></a><br/>
+      <a href="for-founders/tuik-competitor-analysis-agent/README.md"><strong>Competitor Analysis Agent</strong></a><br/>
+      Builds a live 2x2 positioning map right inside Telegram.
+    </td>
+    <td align="center" valign="top" width="50%">
+      <a href="for-founders/tuik-linkedin-agent/README.md"><img src="assets/examples/linkedin-agent-telegram.jpg" alt="LinkedIn Agent running in Telegram offering infographic visual options with one-tap approval buttons" width="280" /></a><br/>
+      <a href="for-founders/tuik-linkedin-agent/README.md"><strong>LinkedIn Agent</strong></a><br/>
+      Pitches infographic options with one-tap approval buttons.
+    </td>
+  </tr>
+</table>
+
+<p align="center"><em>Real screenshots from Telegram. Short video walkthroughs are coming soon.</em></p>
+
+---
+
 ## 💰 How much do self-hosted AI agents cost compared to SaaS?
 
 You pay the underlying providers directly for what you actually use, and **$0 to Tuik**:
