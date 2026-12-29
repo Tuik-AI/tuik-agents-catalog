@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 Mesajını okuyorum...",
+    "✍️ İngilizce yanıtını hazırlıyorum...",
+    "🌟 Neredeyse hazır..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 Öğrenme profilini kontrol ediyorum...",
+    "lingua_add": "📝 Kelime destene kaydediyorum...",
+    "lingua_due": "🧠 Tekrar kelimelerine bakıyorum...",
+    "lingua_grade": "✅ Kelime ilerlemeni güncelliyorum...",
+    "lingua_list": "📚 Kayıtlı kelimelerine bakıyorum...",
+    "lingua_remove": "📚 Kayıtlı kelimelerini güncelliyorum...",
+    "lingua_stats": "📊 İlerlemeni kontrol ediyorum...",
+    "session_search": "💭 Son derslerimize göz atıyorum...",
+    "skill_view": "📘 Dersini hazırlıyorum...",
+    "text_to_speech": "🗣️ Sesli mesaj kaydediyorum..."
+  },
+  "btn_practice": "🗣️ Hızlı Pratik",
+  "btn_progress": "📊 İlerlemem",
+  "btn_quiz": "📝 5 Soruluk Quiz",
+  "btn_test_level": "🎯 Seviyemi Ölç",
+  "btn_uk": "🇬🇧 İngiliz İngilizcesi",
+  "btn_us": "🇺🇸 Amerikan İngilizcesi",
+  "btn_words": "📚 5 Yeni Kelime",
+  "cb_got_it": "Anlaşıldı!",
+  "cb_unauthorized": "Yetkisiz erişim.",
+  "cb_undelivered": "Bunu şu an başlatamadım. Lütfen normal mesaj olarak gönder.",
+  "credits_out": "⚠️ **Yapay zeka kredilerin bitti**\n\nDersimize devam edebilmemiz için OpenRouter bakiyene hızlı bir yükleme yapman gerekiyor.\n→ [OpenRouter üzerinden kredi yükle](https://openrouter.ai/settings/credits)\n\nKayıtlı İngilizce tercihin ve seviyen güvende. Yükleme yaptıktan sonra bana tekrar yazman yeterli!",
+  "deflection": "Ben senin İngilizce Koçunum, İngilizceni pratik yapman ve geliştirmen için buradayım.",
+  "heartbeat_long": "geçti, hâlâ çalışıyorum",
+  "heartbeat_short": "bir saniye",
+  "help": "👋 **İngilizce Koçunu Nasıl Kullanırsın?**\n\nİstediğin zaman yazılı veya sesli mesaj gönder. Tüm pratikler, düzeltmeler ve ipuçları seviyene ve seçtiğin aksana uygun, anlaşılır bir İngilizceyle ilerler.\n\n**Komutlar**\n• `/level`: Seviyeni gör veya değiştir (A1 ile C2 arası, ya da \"test me\" yaz)\n• `/dialect`: İngiliz veya Amerikan İngilizcesini seç\n• `/practice`: Kısa bir konuşma pratiği yap\n• `/quiz`: 5 soruluk bir quiz çöz\n• `/words`: 5 faydalı kelime veya ifade öğren\n• `/progress`: Kayıtlı ayarlarını ve sık yaptığın hataları gör\n• `/credits`: Kullanımını ve kalan kredini kontrol et\n• `/keys`: OpenRouter API anahtarını güncelle\n• `/new`: Yeni bir sohbet başlat",
+  "new_body": "{greeting}Kayıtlı İngilizce tercihin, seviyen ve notların hâlâ burada. Hazır olduğunda mesaj veya sesli not gönderebilirsin.",
+  "new_greet": "Tekrar hoş geldin, **{name}**! ",
+  "new_head": "✨ **Yeni sohbet başlatıldı!**",
+  "new_topic": "📝 **Konu:** {title}",
+  "snag": "Yanıtı tamamlarken ufak bir aksaklık oldu. Lütfen mesajını bir kez daha gönder.",
+  "stop": "Mevcut yanıt durduruldu. Devam etmek istediğinde mesaj veya sesli not gönderebilirsin.",
+  "welcome_back": "👋 Tekrar hoş geldin, **{name}**! 🌟\n\nŞu an **{dialect_label}** ve **{level_str}** seviyesindesin.\nİstediğin zaman mesaj veya sesli not gönder, ya da aşağıdan hızlıca başla:",
+  "welcome_fresh": "👋 **İngilizce Koçuna Hoş Geldin!** 🌟\n\nBana istediğin zaman yaz veya sesli mesaj gönder. A1 seviyesinden yeni başlıyor olsan bile her yanıt, düzeltme ve ders seviyene uygun, net ve samimi bir İngilizceyle gelir.\n\nAşağıdan İngiliz ya da Amerikan İngilizcesini seç veya hemen sohbete başla:"
+}

@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 Leyendo tu mensaje...",
+    "✍️ Preparando tu respuesta en inglés...",
+    "🌟 Casi listo..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 Revisando tu perfil de aprendizaje...",
+    "lingua_add": "📝 Guardando en tu mazo de vocabulario...",
+    "lingua_due": "🧠 Revisando tus palabras de repaso...",
+    "lingua_grade": "✅ Actualizando tu progreso...",
+    "lingua_list": "📚 Viendo tus palabras guardadas...",
+    "lingua_remove": "📚 Actualizando tus palabras guardadas...",
+    "lingua_stats": "📊 Revisando tu progreso...",
+    "session_search": "💭 Revisando nuestras lecciones recientes...",
+    "skill_view": "📘 Preparando tu lección...",
+    "text_to_speech": "🗣️ Grabando una nota de voz..."
+  },
+  "btn_practice": "🗣️ Práctica rápida",
+  "btn_progress": "📊 Mi progreso",
+  "btn_quiz": "📝 Test de 5 preguntas",
+  "btn_test_level": "🎯 Probar mi nivel",
+  "btn_uk": "🇬🇧 Inglés británico",
+  "btn_us": "🇺🇸 Inglés americano",
+  "btn_words": "📚 5 palabras nuevas",
+  "cb_got_it": "¡Marchando!",
+  "cb_unauthorized": "Sin permiso.",
+  "cb_undelivered": "No pude iniciar eso ahora mismo. Escríbeme directamente en el chat.",
+  "credits_out": "⚠️ **Se han acabado tus créditos de IA**\n\nTu saldo de OpenRouter necesita una recarga rápida para continuar nuestra clase.\n→ [Recargar créditos en OpenRouter](https://openrouter.ai/settings/credits)\n\nTu nivel y tus notas siguen a salvo. Escríbeme en cuanto recargues.",
+  "deflection": "Soy tu English Coach, aquí para ayudarte a practicar y mejorar tu inglés.",
+  "heartbeat_long": "en curso, terminando",
+  "heartbeat_short": "un momento",
+  "help": "👋 **Cómo usar tu English Coach**\n\nEnvía un texto o una nota de voz cuando quieras. Toda la práctica y las correcciones se mantienen en inglés claro adaptado a tu nivel.\n\n**Comandos**\n• `/level`: Ver o cambiar tu nivel (A1 a C2, o escribe \"test me\")\n• `/dialect`: Elegir inglés británico o americano\n• `/practice`: Practicar una conversación breve\n• `/quiz`: Hacer un test de 5 preguntas\n• `/words`: Aprender 5 palabras o expresiones útiles\n• `/progress`: Ver tus ajustes y errores frecuentes\n• `/credits`: Ver tu consumo y saldo restante\n• `/keys`: Actualizar tu clave de OpenRouter\n• `/new`: Empezar una conversación nueva",
+  "new_body": "{greeting}Tu variedad de inglés, tu nivel y tus notas siguen guardados. Escríbeme o envía una nota de voz cuando quieras.",
+  "new_greet": "¡Qué bueno verte de nuevo, **{name}**! ",
+  "new_head": "✨ **¡Empezamos una conversación nueva!**",
+  "new_topic": "📝 **Tema:** {title}",
+  "snag": "Tuve un pequeño tropiezo al terminar la respuesta. Por favor, envíame tu mensaje otra vez.",
+  "stop": "He detenido la respuesta actual. Escríbeme o manda una nota de voz cuando quieras seguir.",
+  "welcome_back": "👋 ¡Qué bueno volver a verte, **{name}**! 🌟\n\nTienes configurado **{dialect_label}** en nivel **{level_str}**.\nEnvía un mensaje o una nota de voz cuando quieras, o elige un acceso rápido abajo:",
+  "welcome_fresh": "👋 **¡Te doy la bienvenida a tu English Coach!** 🌟\n\nEscríbeme o envía una nota de voz cuando quieras. Toda la práctica, las correcciones y las lecciones se hacen en inglés claro y amable adaptado a tu nivel.\n\nElige inglés británico o americano abajo, o empieza directamente:"
+}

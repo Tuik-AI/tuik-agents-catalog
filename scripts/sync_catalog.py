@@ -25,6 +25,7 @@ import os
 import re
 import shutil
 import stat
+import string
 import subprocess
 import sys
 from pathlib import Path
@@ -35,6 +36,38 @@ CATALOG_JSON = REPO_ROOT / "catalog.json"
 DEFAULT_PROFILES_ROOT = Path(os.environ.get("HERMES_PROFILES_DIR", Path.home() / ".hermes" / "profiles"))
 DEFAULT_SHARED_PLUGINS_ROOT = Path(os.environ.get("TUIK_SHARED_PLUGINS_DIR", Path.home() / "tuik" / "shared-plugins"))
 SLACK_MANIFESTS_DIR = REPO_ROOT / "installer" / "slack_manifests"
+
+CANONICAL_LOCALES: tuple[str, ...] = (
+    "en-US",
+    "en-GB",
+    "es-ES",
+    "es-MX",
+    "pt-PT",
+    "pt-BR",
+    "fr-FR",
+    "de-DE",
+    "it-IT",
+    "nl-NL",
+    "sv-SE",
+    "nb-NO",
+    "da-DK",
+    "pl-PL",
+    "cs-CZ",
+    "ro-RO",
+    "uk-UA",
+    "ru-RU",
+    "tr-TR",
+    "zh-CN",
+    "zh-TW",
+    "ja-JP",
+    "ko-KR",
+    "hi-IN",
+    "id-ID",
+    "vi-VN",
+    "th-TH",
+    "ar-SA",
+    "he-IL",
+)
 
 # Strict top-level allowlist for files and folders copied from each profile.
 ALLOWED_TOP_LEVEL_FILES = frozenset({
@@ -925,6 +958,191 @@ def audit_repository(catalog: dict[str, Any], *, require_all_agents: bool = True
     return errors
 
 
+def _extract_placeholders(text: str) -> tuple[set[str], str | None]:
+    """Extract Python str.format() placeholder field names; returns (names, error_or_none)."""
+    names: set[str] = set()
+    try:
+        for _, field_name, _, _ in string.Formatter().parse(text):
+            if field_name is not None:
+                names.add(field_name)
+    except ValueError as exc:
+        return set(), str(exc)
+    return names, None
+
+
+def _compare_i18n_node(
+    base: Any,
+    cand: Any,
+    *,
+    ctx: str,
+    loc: str,
+    errors: list[str],
+    prose_stats: list[bool],
+) -> None:
+    if isinstance(base, str):
+        if not isinstance(cand, str):
+            errors.append(f"{ctx}: expected str, got {type(cand).__name__}")
+            return
+        if base.strip() and not cand.strip():
+            errors.append(f"{ctx}: empty translated string")
+            return
+        base_ph, base_err = _extract_placeholders(base)
+        cand_ph, cand_err = _extract_placeholders(cand)
+        if cand_err:
+            errors.append(f"{ctx}: invalid format string ({cand_err})")
+        elif not base_err and base_ph != cand_ph:
+            errors.append(f"{ctx}: placeholder mismatch expected={sorted(base_ph)} got={sorted(cand_ph)}")
+        if "\u2014" not in base and "\u2014" in cand:
+            errors.append(f"{ctx}: introduced em dash (U+2014)")
+        if "\u2013" not in base and "\u2013" in cand:
+            errors.append(f"{ctx}: introduced en dash (U+2013)")
+        if not loc.startswith("en-") and len(base) >= 28:
+            words = re.findall(r"[A-Za-z]{3,}", base)
+            if len(words) >= 4 and "http://" not in base and "https://" not in base:
+                prose_stats.append(cand.strip() == base.strip())
+        return
+
+    if isinstance(base, list):
+        if not isinstance(cand, list):
+            errors.append(f"{ctx}: expected list, got {type(cand).__name__}")
+            return
+        if len(cand) != len(base):
+            errors.append(f"{ctx}: list length mismatch expected={len(base)} got={len(cand)}")
+            return
+        for idx, (b_item, c_item) in enumerate(zip(base, cand)):
+            _compare_i18n_node(b_item, c_item, ctx=f"{ctx}[{idx}]", loc=loc, errors=errors, prose_stats=prose_stats)
+        return
+
+    if isinstance(base, dict):
+        if not isinstance(cand, dict):
+            errors.append(f"{ctx}: expected dict, got {type(cand).__name__}")
+            return
+        missing = sorted(set(base) - set(cand))
+        extra = sorted(set(cand) - set(base))
+        if missing:
+            errors.append(f"{ctx}: missing keys {missing[:10]}")
+        if extra:
+            errors.append(f"{ctx}: unexpected extra keys {extra[:10]}")
+        for key in sorted(set(base) & set(cand)):
+            _compare_i18n_node(base[key], cand[key], ctx=f"{ctx}.{key}", loc=loc, errors=errors, prose_stats=prose_stats)
+        return
+
+
+def audit_i18n(*, require_all_29: bool = True) -> list[str]:
+    """Validate all plugin locales/*.json files for completeness, key parity, placeholders, and hygiene."""
+    errors: list[str] = []
+    locale_dirs = sorted(REPO_ROOT.glob("for-*/*/plugins/*/locales"))
+    if not locale_dirs:
+        errors.append("No plugin locales/ directories found under for-*/*/plugins/*/locales")
+        return errors
+
+    for ldir in locale_dirs:
+        rel_dir = ldir.relative_to(REPO_ROOT).as_posix()
+        base_path = ldir / "en-US.json"
+        if not base_path.is_file():
+            errors.append(f"{rel_dir}: missing base en-US.json")
+            continue
+        try:
+            base_data = json.loads(base_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as exc:
+            errors.append(f"{rel_dir}/en-US.json: invalid JSON ({exc})")
+            continue
+        if not isinstance(base_data, dict):
+            errors.append(f"{rel_dir}/en-US.json: root must be a JSON object")
+            continue
+
+        # Check stray non-canonical JSON files
+        for p in sorted(ldir.glob("*.json")):
+            if p.stem not in CANONICAL_LOCALES:
+                errors.append(f"{rel_dir}/{p.name}: non-canonical locale filename")
+
+        target_locales = CANONICAL_LOCALES if require_all_29 else tuple(
+            loc for loc in CANONICAL_LOCALES if (ldir / f"{loc}.json").is_file()
+        )
+        for loc in target_locales:
+            lpath = ldir / f"{loc}.json"
+            if not lpath.is_file():
+                errors.append(f"{rel_dir}: missing locale file {loc}.json")
+                continue
+            try:
+                cand_data = json.loads(lpath.read_text(encoding="utf-8"))
+            except (OSError, ValueError) as exc:
+                errors.append(f"{rel_dir}/{loc}.json: invalid UTF-8 JSON ({exc})")
+                continue
+            if not isinstance(cand_data, dict):
+                errors.append(f"{rel_dir}/{loc}.json: root must be a JSON object")
+                continue
+
+            if loc == "en-US":
+                continue
+
+            ctx_root = f"{rel_dir}/{loc}.json"
+            missing = sorted(set(base_data) - set(cand_data))
+            extra = sorted(set(cand_data) - set(base_data))
+            if missing:
+                errors.append(f"{ctx_root}: missing top-level keys {missing[:10]}")
+            if extra:
+                errors.append(f"{ctx_root}: unexpected top-level keys {extra[:10]}")
+
+            prose_stats: list[bool] = []
+            for key in sorted(set(base_data) & set(cand_data)):
+                if key == "reply_kb_map":
+                    # Keys of reply_kb_map must match the localized button labels in reply_keyboard_rows.
+                    kb_map = cand_data.get("reply_kb_map")
+                    kb_rows = cand_data.get("reply_keyboard_rows")
+                    if not isinstance(kb_map, dict):
+                        errors.append(f"{ctx_root}.reply_kb_map: expected dict")
+                        continue
+                    expected_labels = (
+                        {lbl for row in kb_rows for lbl in row if isinstance(lbl, str)}
+                        if isinstance(kb_rows, list)
+                        else set()
+                    )
+                    if expected_labels and set(kb_map.keys()) != expected_labels:
+                        errors.append(
+                            f"{ctx_root}.reply_kb_map: keys {sorted(kb_map.keys())} do not match reply_keyboard_rows {sorted(expected_labels)}"
+                        )
+                    for k_lbl, v_prompt in kb_map.items():
+                        if not isinstance(v_prompt, str) or not v_prompt.strip():
+                            errors.append(f"{ctx_root}.reply_kb_map[{k_lbl!r}]: empty prompt")
+                    continue
+
+                if key == "_sign_labels":
+                    base_signs = base_data[key]
+                    cand_signs = cand_data[key]
+                    if not isinstance(cand_signs, list) or len(cand_signs) != len(base_signs):
+                        errors.append(f"{ctx_root}._sign_labels: expected {len(base_signs)} sign tuples")
+                        continue
+                    for idx, (bs, cs) in enumerate(zip(base_signs, cand_signs)):
+                        if not isinstance(cs, list) or len(cs) != 3:
+                            errors.append(f"{ctx_root}._sign_labels[{idx}]: expected [slug, emoji, label]")
+                            continue
+                        if cs[0] != bs[0] or cs[1] != bs[1]:
+                            errors.append(f"{ctx_root}._sign_labels[{idx}]: slug/emoji altered expected={bs[:2]} got={cs[:2]}")
+                        if not isinstance(cs[2], str) or not cs[2].strip():
+                            errors.append(f"{ctx_root}._sign_labels[{idx}]: empty sign name")
+                    continue
+
+                _compare_i18n_node(
+                    base_data[key],
+                    cand_data[key],
+                    ctx=f"{ctx_root}.{key}",
+                    loc=loc,
+                    errors=errors,
+                    prose_stats=prose_stats,
+                )
+
+            if len(prose_stats) >= 10:
+                unchanged = sum(1 for same in prose_stats if same)
+                ratio = unchanged / len(prose_stats)
+                if ratio > 0.30:
+                    errors.append(
+                        f"{ctx_root}: appears untranslated ({unchanged}/{len(prose_stats)} long prose strings identical to en-US)"
+                    )
+
+    return errors
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="Sanitize and sync Tuik Agents Catalog.")
     parser.add_argument("--profiles-root", type=Path, default=DEFAULT_PROFILES_ROOT, help="Source Hermes profiles directory")
@@ -932,9 +1150,23 @@ def main() -> int:
     parser.add_argument("--only", action="append", default=[], help="Sync only specific agent slug(s)")
     parser.add_argument("--allow-missing", action="store_true", help="Skip agents whose source profile does not exist yet")
     parser.add_argument("--audit-only", action="store_true", help="Run security & completeness audit without syncing")
+    parser.add_argument("--audit-i18n", action="store_true", help="Validate all 29 plugin locales/*.json files (key/placeholder/hygiene parity)")
+    parser.add_argument("--audit-i18n-partial", action="store_true", help="Validate currently present plugin locales/*.json files without requiring all 29 yet")
     args = parser.parse_args()
 
     catalog = load_catalog()
+
+    if args.audit_i18n or args.audit_i18n_partial:
+        i18n_errors = audit_i18n(require_all_29=not args.audit_i18n_partial)
+        if i18n_errors:
+            print(f"\nI18N AUDIT FAILED ({len(i18n_errors)} issue(s)):", file=sys.stderr)
+            for err in i18n_errors[:80]:
+                print(f"  - {err}", file=sys.stderr)
+            return 2
+        mode = "all 29 locales" if not args.audit_i18n_partial else "present locales"
+        print(f"\nI18N AUDIT PASSED ({mode}): 100% key parity, placeholder parity, and clean JSON.")
+        if not args.audit_only:
+            return 0
 
     if not args.audit_only:
         only_set = set(args.only)

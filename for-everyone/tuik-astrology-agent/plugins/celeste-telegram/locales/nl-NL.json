@@ -1,0 +1,168 @@
+{
+  "_sign_labels": [
+    [
+      "aries",
+      "♈",
+      "Ram"
+    ],
+    [
+      "taurus",
+      "♉",
+      "Stier"
+    ],
+    [
+      "gemini",
+      "♊",
+      "Tweelingen"
+    ],
+    [
+      "cancer",
+      "♋",
+      "Kreeft"
+    ],
+    [
+      "leo",
+      "♌",
+      "Leeuw"
+    ],
+    [
+      "virgo",
+      "♍",
+      "Maagd"
+    ],
+    [
+      "libra",
+      "♎",
+      "Weegschaal"
+    ],
+    [
+      "scorpio",
+      "♏",
+      "Schorpioen"
+    ],
+    [
+      "sagittarius",
+      "♐",
+      "Boogschutter"
+    ],
+    [
+      "capricorn",
+      "♑",
+      "Steenbok"
+    ],
+    [
+      "aquarius",
+      "♒",
+      "Waterman"
+    ],
+    [
+      "pisces",
+      "♓",
+      "Vissen"
+    ]
+  ],
+  "_status_steps": [
+    "🌙 Ik lees de hemel...",
+    "✨ Ik stel je duiding samen...",
+    "🪐 Bijna klaar..."
+  ],
+  "_tool_labels": {
+    "astro_electional_windows": "🧭 Ik zoek gunstige data...",
+    "astro_live_sources": "📰 Ik raadpleeg actuele astrologiebronnen...",
+    "astro_lunar_calendar": "🌙 Ik bekijk de maanfasen en komende eclipsen...",
+    "astro_manage_profile": "👥 Ik werk je opgeslagen profielen bij...",
+    "astro_natal_chart": "🗺️ Ik bereken de geboortehoroscoop...",
+    "astro_render_wheel": "🎨 Ik teken je horoscoopwiel in aquarel...",
+    "astro_sky_and_transits": "☀️ Ik bekijk de transits van vandaag...",
+    "astro_synastry": "💫 Ik vergelijk beide geboortehoroscopen...",
+    "astro_yearly_forecast": "📅 Ik bereken je Solaar en jaarprognose...",
+    "cronjob": "🔔 Ik beheer je geplande overzichten...",
+    "cronjob_manage": "🔔 Ik werk je geplande overzichten bij...",
+    "image_generate": "🎨 Ik schilder je illustratie...",
+    "remove_cronjob": "🔔 Ik verwijder het geplande overzicht...",
+    "schedule_cronjob": "🔔 Ik stel je geplande overzicht in...",
+    "skill_view": "✨ Ik bereid je duiding voor...",
+    "skills_list": "✨ Ik bereid je duiding voor...",
+    "vision_analyze": "👁️ Ik bekijk je afbeelding van dichtbij...",
+    "web_extract": "📖 Ik lees astrologische aantekeningen...",
+    "web_search": "🔍 Ik zoek astrologische bronnen op..."
+  },
+  "active_badge": "✅ Actief",
+  "btn_add_person": "➕ Persoon toevoegen",
+  "btn_art": "🎨 Illustratie",
+  "btn_back_elements": "⬅️ Alle elementen",
+  "btn_chart": "🗺️ Mijn horoscoop",
+  "btn_chart_portrait": "🎨 Horoscoopportret",
+  "btn_delete": "🗑️ Verwijderen",
+  "btn_moon": "🌙 Maancycli",
+  "btn_new_general": "➕ Nieuw algemeen overzicht",
+  "btn_new_personal": "➕ Nieuw persoonlijk overzicht",
+  "btn_news": "📰 Astrologienieuws",
+  "btn_no_birth_time": "🤷 Geboortetijd onbekend",
+  "btn_onboard": "✨ Profiel instellen",
+  "btn_other_sign": "♈ Ander teken",
+  "btn_pause": "⏸️ Pauzeren",
+  "btn_profiles": "👥 Profielen",
+  "btn_rem_both": "✨ Beide aanzetten",
+  "btn_rem_general": "🌍 Alleen algemene hemel",
+  "btn_rem_none": "Nu even niet",
+  "btn_rem_personal": "☀️ Alleen persoonlijk",
+  "btn_reminders": "🔔 Geplande overzichten",
+  "btn_resume": "▶️ Hervatten",
+  "btn_same_city": "📍 Zelfde stad",
+  "btn_signs": "♈ Alle 12 tekens",
+  "btn_style_deep": "🌙 Diep en beschouwend",
+  "btn_style_practical": "⚡ Praktisch en direct",
+  "btn_synastry": "💫 Synastrie doen",
+  "btn_today": "☀️ Hemel van vandaag",
+  "btn_today_transits": "☀️ Transits van vandaag",
+  "btn_year": "📅 Jaarprognose",
+  "btn_year_cover": "🎨 Jaaromslag",
+  "cb_done": "Klaar!",
+  "cb_on_it": "Ik ga ermee aan de slag ✨",
+  "cb_unauthorized": "Niet geautoriseerd.",
+  "cb_undelivered": "Ik kon dat verzoek net niet starten ✨ Kun je het rechtstreeks in de chat typen?",
+  "credits_out": "Je AI-tegoed is tijdelijk op 🙏 Je kunt bijvullen via [AI-tegoed opwaarderen op OpenRouter](https://openrouter.ai/settings/credits) en me daarna weer een bericht sturen.",
+  "deflection": "✨ Ik ben **Celeste**! 🌙\n\nIk ben er om de hemel te lezen, geboortehoroscopen te verkennen en alle 12 sterrenbeelden met je te volgen.\n\nWil je vandaag je horoscoop bekijken of een sterrenbeeld opzoeken? 😊",
+  "elem_air": "💨 Lucht",
+  "elem_earth": "🌿 Aarde",
+  "elem_fire": "🔥 Vuur",
+  "elem_water": "💧 Water",
+  "heartbeat_long": "verstreken, nog bezig",
+  "heartbeat_short": "een klein momentje",
+  "help": "✨ **Waar ik je mee kan helpen** 🌙\n\n♈ **Alle 12 sterrenbeelden**\nGebruik `/signs` of vraag naar elk teken (dag, week, maand of jaar).\n\n🗺️ **Horoscopen en profielen**\nGebruik `/chart` voor een volledige geboortehoroscoop met geïllustreerd wiel en `/profiles` om meerdere personen te beheren.\n\n☀️ **Hemel van vandaag en jaarprognose**\nGebruik `/today` voor actuele transits en `/year` voor je Solaar en prognose voor het komende jaar.\n\n💫 **Maan en compatibiliteit**\nGebruik `/moon` voor maanfasen en eclipsen, en `/synastry` om twee horoscopen te vergelijken.\n\n🎨 **Nieuws, kunst en overzichten**\nGebruik `/news` voor vers astrologienieuws, `/art` voor illustraties op witte achtergrond, `/reminders` voor geplande overzichten en `/credits` of `/keys` voor accountinstellingen.",
+  "new_failure": "⚠️ **Ik kon nu geen nieuw gesprek starten.**\n\nAl je opgeslagen profielen en overzichten zijn helemaal veilig ✨ Probeer `/new` over een momentje nog eens.",
+  "new_success_body": "Al je opgeslagen profielen en geplande overzichten staan hier gewoon nog. Welk sterrenbeeld, welke horoscoop of welke prognose wil je vandaag verkennen? 😊",
+  "new_success_head": "✨ **Nieuw gesprek gestart!** 🌙",
+  "new_topic": "📝 **Onderwerp:** {title}",
+  "paused_badge": "⏸️ Gepauzeerd",
+  "primary_badge": "⭐ Hoofdprofiel",
+  "profiles_empty": "👥 **Overzicht van opgeslagen profielen** ✨\n\nJe hebt nog geen opgeslagen profielen.\n\nJe kunt je hoofdprofiel instellen of horoscopen opslaan voor familie, vrienden, een partner of cliënten. 💛",
+  "profiles_footer": "Vraag om een geboortehoroscoop, transits, jaarprognose of synastrie voor iedereen op deze lijst. 💫",
+  "profiles_title": "👥 **Overzicht van opgeslagen profielen** ✨\n",
+  "rem_cancelled": "Gepland overzicht behouden ✨",
+  "rem_confirm_body": "Weet je zeker dat je **{name}** wilt verwijderen?\nHet wordt dan niet meer automatisch verstuurd.",
+  "rem_confirm_cancel": "❌ Annuleren",
+  "rem_confirm_title": "🗑️ **Dit geplande overzicht verwijderen?**",
+  "rem_confirm_yes": "✅ Ja, verwijderen",
+  "rem_deleted": "Overzicht verwijderd.",
+  "rem_footer_hint": "\n💡 Je kunt ook altijd in de chat vragen om een nieuw algemeen of persoonlijk overzicht toe te voegen.",
+  "rem_next_btn": "#{idx} ▶️",
+  "rem_none_found": "Geen geplande overzichten gevonden.",
+  "rem_not_found": "Overzicht niet gevonden.",
+  "rem_paused": "Overzicht gepauzeerd.",
+  "rem_prev_btn": "◀️ #{idx}",
+  "rem_read_err": "Kon je geplande overzichten niet lezen.",
+  "rem_resumed": "Overzicht hervat.",
+  "rem_save_err": "Kon de wijzigingen nu niet opslaan.",
+  "reminders_empty": "🔔 **Je geplande overzichten** ✨\n\nJe hebt nog geen geplande overzichten ingesteld.\n\nJe kunt aanzetten:\n\n🌍 **Algemeen Hemeloverzicht**\nAlle 12 sterrenbeelden, maanfasen en vers astrologienieuws.\n\n☀️ **Persoonlijk Overzicht**\nAfgestemd op jouw teken en transits, in jouw lokale tijdzone.\n\n✨ **Beide**\nVolledig beeld van de collectieve hemel plus je persoonlijke horoscoop.",
+  "reminders_title": "🔔 **Je geplande overzichten**\n",
+  "reset_banner": "✨ **Nieuw gesprek gestart!** 🌙\n\nAl je opgeslagen profielen en geplande overzichten staan hier gewoon nog.\n\nWelk sterrenbeeld, welke horoscoop of welke prognose wil je vandaag verkennen? 😊",
+  "signs_elem_picker": "{title}\n\nTik hieronder op een sterrenbeeld voor de actuele dagprognose ✨",
+  "signs_picker": "♈ **Kies een van de 12 sterrenbeelden** ✨\n\nKies hieronder een element om je sterrenbeeld te selecteren:\n\n🔥 **Vuur:** Ram, Leeuw, Boogschutter\n🌿 **Aarde:** Stier, Maagd, Steenbok\n💨 **Lucht:** Tweelingen, Weegschaal, Waterman\n💧 **Water:** Kreeft, Schorpioen, Vissen\n\n💡 Of typ gewoon iets als *\"maandprognose voor Schorpioen\"*.",
+  "snag": "🌙 Er ging net iets kleins mis bij het lezen van de hemel.\n\nKun je dat bericht nog een keer sturen? ✨\n\nAl je opgeslagen profielen en overzichten zijn helemaal veilig. 💛",
+  "stop_reply": "Alles staat op pauze hier 🌙 Neem rustig de tijd en stuur een bericht wanneer je er weer klaar voor bent.",
+  "welcome_extra_profiles": "\n\n👥 Je hebt **{count} profielen** opgeslagen in je overzicht.",
+  "welcome_fresh": "✨ **Hoi! Ik ben Celeste.** 🌙\n\nIk ben je persoonlijke astrologiegids en metgezel voor alle 12 sterrenbeelden op Telegram. Schrijf me gerust in het Nederlands of in de taal die jij prettig vindt. 💛\n\nDit kunnen we samen verkennen:\n\n♈ Actuele duidingen voor elk van de **12 sterrenbeelden**\n🗺️ Nauwkeurige **geboortehoroscopen** met aquarel horoscoopwiel (voor jou of iemand anders)\n📅 **Jaarprognoses** met je Solaar, eclipsen en Mercurius retrograde\n💫 **Synastrie** voor relaties en **maanfasen**\n🔔 **Geplande hemeloverzichten**, automatisch bezorgd op Telegram\n🎨 Persoonlijke **astrologische prentenboekillustraties** op een zuiver witte achtergrond\n\nWil je in 1 minuut je profiel instellen of meteen de hemel van vandaag verkennen? ✨",
+  "welcome_return_head": "✨ **Hoi {name}{sign_txt}!** 🌙{city_txt}\n\nWat fijn om je hier te zien! 😊\n\nIk ben **Celeste**, je persoonlijke astrologiegids op Telegram.\n\nIk kan je geboortehoroscoop lezen, de hemel van vandaag bekijken, je jaarprognose opstellen of elk van de 12 sterrenbeelden en horoscopen van mensen om wie je geeft verkennen.{extra}\n\nWat wil je nu graag verkennen? ✨"
+}

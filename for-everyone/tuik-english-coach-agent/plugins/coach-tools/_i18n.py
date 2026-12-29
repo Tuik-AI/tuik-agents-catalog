@@ -1,14 +1,354 @@
-"""4-language Telegram UX localization for English Coach Agent (en-US, es-ES, fr-FR, pt-PT)."""
+"""29-locale lazy-loaded Telegram UX localization for English Coach Agent."""
 
 from __future__ import annotations
 
+from collections.abc import Iterator, Mapping
 import contextlib
+from functools import lru_cache
+import json
 import os
 from pathlib import Path
+from typing import Any
 
 PROFILE_DIR = Path(__file__).resolve().parents[2]
-SUPPORTED_LOCALES = ("en-US", "es-ES", "fr-FR", "pt-PT")
+
+SUPPORTED_LOCALES: tuple[str, ...] = (
+    "en-US",
+    "en-GB",
+    "es-ES",
+    "es-MX",
+    "pt-PT",
+    "pt-BR",
+    "fr-FR",
+    "de-DE",
+    "it-IT",
+    "nl-NL",
+    "sv-SE",
+    "nb-NO",
+    "da-DK",
+    "pl-PL",
+    "cs-CZ",
+    "ro-RO",
+    "uk-UA",
+    "ru-RU",
+    "tr-TR",
+    "zh-CN",
+    "zh-TW",
+    "ja-JP",
+    "ko-KR",
+    "hi-IN",
+    "id-ID",
+    "vi-VN",
+    "th-TH",
+    "ar-SA",
+    "he-IL",
+)
+SUPPORTED_LANGS: tuple[str, ...] = SUPPORTED_LOCALES
 DEFAULT_LOCALE = "en-US"
+DEFAULT_LANG = "en-US"
+
+_LOCALE_ALIASES: dict[str, str] = {
+    # English
+    "en": "en-US",
+    "en-us": "en-US",
+    "us": "en-US",
+    "english": "en-US",
+    "american": "en-US",
+    "american english": "en-US",
+    "us english": "en-US",
+    "english (us)": "en-US",
+    "english (united states)": "en-US",
+    "en-gb": "en-GB",
+    "en-uk": "en-GB",
+    "en-au": "en-GB",
+    "en-nz": "en-GB",
+    "en-ie": "en-GB",
+    "en-za": "en-GB",
+    "gb": "en-GB",
+    "british": "en-GB",
+    "british english": "en-GB",
+    "uk english": "en-GB",
+    "english (uk)": "en-GB",
+    "english (united kingdom)": "en-GB",
+    # Spanish
+    "es": "es-ES",
+    "es-es": "es-ES",
+    "spanish": "es-ES",
+    "espanol": "es-ES",
+    "español": "es-ES",
+    "castilian": "es-ES",
+    "castellano": "es-ES",
+    "spain spanish": "es-ES",
+    "spanish (spain)": "es-ES",
+    "es-mx": "es-MX",
+    "es-419": "es-MX",
+    "es-ar": "es-MX",
+    "es-co": "es-MX",
+    "es-cl": "es-MX",
+    "es-pe": "es-MX",
+    "es-ve": "es-MX",
+    "es-ec": "es-MX",
+    "es-uy": "es-MX",
+    "es-py": "es-MX",
+    "es-bo": "es-MX",
+    "es-gt": "es-MX",
+    "es-cr": "es-MX",
+    "es-pa": "es-MX",
+    "es-do": "es-MX",
+    "es-sv": "es-MX",
+    "es-hn": "es-MX",
+    "es-ni": "es-MX",
+    "es-cu": "es-MX",
+    "es-pr": "es-MX",
+    "es-us": "es-MX",
+    "mx": "es-MX",
+    "latam": "es-MX",
+    "mexican spanish": "es-MX",
+    "latin american spanish": "es-MX",
+    "spanish (mexico)": "es-MX",
+    "spanish (mexico / latam)": "es-MX",
+    "spanish (latam)": "es-MX",
+    "espanol (mexico)": "es-MX",
+    "español (méxico)": "es-MX",
+    # Portuguese
+    "pt": "pt-PT",
+    "pt-pt": "pt-PT",
+    "portuguese": "pt-PT",
+    "portugues": "pt-PT",
+    "português": "pt-PT",
+    "european portuguese": "pt-PT",
+    "portugal portuguese": "pt-PT",
+    "portuguese (portugal)": "pt-PT",
+    "portugues (portugal)": "pt-PT",
+    "português (portugal)": "pt-PT",
+    "pt-br": "pt-BR",
+    "br": "pt-BR",
+    "brazilian": "pt-BR",
+    "brazilian portuguese": "pt-BR",
+    "portuguese (brazil)": "pt-BR",
+    "portugues (brasil)": "pt-BR",
+    "português (brasil)": "pt-BR",
+    "portugues do brasil": "pt-BR",
+    "português do brasil": "pt-BR",
+    # French
+    "fr": "fr-FR",
+    "fr-fr": "fr-FR",
+    "fr-ca": "fr-FR",
+    "fr-be": "fr-FR",
+    "fr-ch": "fr-FR",
+    "french": "fr-FR",
+    "francais": "fr-FR",
+    "français": "fr-FR",
+    # German
+    "de": "de-DE",
+    "de-de": "de-DE",
+    "de-at": "de-DE",
+    "de-ch": "de-DE",
+    "german": "de-DE",
+    "deutsch": "de-DE",
+    # Italian
+    "it": "it-IT",
+    "it-it": "it-IT",
+    "it-ch": "it-IT",
+    "italian": "it-IT",
+    "italiano": "it-IT",
+    # Dutch
+    "nl": "nl-NL",
+    "nl-nl": "nl-NL",
+    "nl-be": "nl-NL",
+    "dutch": "nl-NL",
+    "nederlands": "nl-NL",
+    "flemish": "nl-NL",
+    # Nordic
+    "sv": "sv-SE",
+    "sv-se": "sv-SE",
+    "swedish": "sv-SE",
+    "svenska": "sv-SE",
+    "nb": "nb-NO",
+    "no": "nb-NO",
+    "nn": "nb-NO",
+    "nb-no": "nb-NO",
+    "no-no": "nb-NO",
+    "nn-no": "nb-NO",
+    "norwegian": "nb-NO",
+    "norsk": "nb-NO",
+    "bokmal": "nb-NO",
+    "bokmål": "nb-NO",
+    "da": "da-DK",
+    "da-dk": "da-DK",
+    "danish": "da-DK",
+    "dansk": "da-DK",
+    # Central / Eastern Europe
+    "pl": "pl-PL",
+    "pl-pl": "pl-PL",
+    "polish": "pl-PL",
+    "polski": "pl-PL",
+    "cs": "cs-CZ",
+    "cz": "cs-CZ",
+    "cs-cz": "cs-CZ",
+    "czech": "cs-CZ",
+    "cestina": "cs-CZ",
+    "čeština": "cs-CZ",
+    "ro": "ro-RO",
+    "ro-ro": "ro-RO",
+    "romanian": "ro-RO",
+    "romana": "ro-RO",
+    "română": "ro-RO",
+    "uk": "uk-UA",
+    "ua": "uk-UA",
+    "uk-ua": "uk-UA",
+    "ukrainian": "uk-UA",
+    "українська": "uk-UA",
+    "ru": "ru-RU",
+    "ru-ru": "ru-RU",
+    "russian": "ru-RU",
+    "русский": "ru-RU",
+    # Turkish
+    "tr": "tr-TR",
+    "tr-tr": "tr-TR",
+    "turkish": "tr-TR",
+    "turkce": "tr-TR",
+    "türkçe": "tr-TR",
+    # East / South / Southeast Asia
+    "zh": "zh-CN",
+    "zh-cn": "zh-CN",
+    "zh-hans": "zh-CN",
+    "zh-sg": "zh-CN",
+    "cn": "zh-CN",
+    "chinese": "zh-CN",
+    "mandarin": "zh-CN",
+    "simplified chinese": "zh-CN",
+    "chinese (simplified)": "zh-CN",
+    "中文": "zh-CN",
+    "简体中文": "zh-CN",
+    "zh-tw": "zh-TW",
+    "zh-hant": "zh-TW",
+    "zh-hk": "zh-TW",
+    "zh-mo": "zh-TW",
+    "tw": "zh-TW",
+    "traditional chinese": "zh-TW",
+    "chinese (traditional)": "zh-TW",
+    "繁體中文": "zh-TW",
+    "台灣中文": "zh-TW",
+    "ja": "ja-JP",
+    "jp": "ja-JP",
+    "ja-jp": "ja-JP",
+    "japanese": "ja-JP",
+    "nihongo": "ja-JP",
+    "日本語": "ja-JP",
+    "ko": "ko-KR",
+    "kr": "ko-KR",
+    "ko-kr": "ko-KR",
+    "korean": "ko-KR",
+    "hangul": "ko-KR",
+    "한국어": "ko-KR",
+    "hi": "hi-IN",
+    "hi-in": "hi-IN",
+    "hindi": "hi-IN",
+    "हिन्दी": "hi-IN",
+    "हिंदी": "hi-IN",
+    "id": "id-ID",
+    "in": "id-ID",
+    "id-id": "id-ID",
+    "indonesian": "id-ID",
+    "bahasa": "id-ID",
+    "bahasa indonesia": "id-ID",
+    "vi": "vi-VN",
+    "vn": "vi-VN",
+    "vi-vn": "vi-VN",
+    "vietnamese": "vi-VN",
+    "tieng viet": "vi-VN",
+    "tiếng việt": "vi-VN",
+    "th": "th-TH",
+    "th-th": "th-TH",
+    "thai": "th-TH",
+    "ไทย": "th-TH",
+    # Middle East (RTL)
+    "ar": "ar-SA",
+    "ar-sa": "ar-SA",
+    "ar-ae": "ar-SA",
+    "ar-eg": "ar-SA",
+    "ar-ma": "ar-SA",
+    "arabic": "ar-SA",
+    "العربية": "ar-SA",
+    "he": "he-IL",
+    "iw": "he-IL",
+    "he-il": "he-IL",
+    "hebrew": "he-IL",
+    "עברית": "he-IL",
+}
+
+
+def _match_locale_alias(raw: str | None) -> str:
+    if not raw:
+        return ""
+    cleaned = " ".join(str(raw).strip().split(".", 1)[0].split("@", 1)[0].replace("_", "-").lower().split())
+    if not cleaned:
+        return ""
+    if cleaned in _LOCALE_ALIASES:
+        return _LOCALE_ALIASES[cleaned]
+    parts = cleaned.split("-")
+    if len(parts) >= 2:
+        two = f"{parts[0]}-{parts[1]}"
+        if two in _LOCALE_ALIASES:
+            return _LOCALE_ALIASES[two]
+    return _LOCALE_ALIASES.get(parts[0], "")
+
+_LOCALES_DIR = Path(__file__).resolve().parent / "locales"
+
+
+@lru_cache(maxsize=64)
+def _load_locale(lang: str) -> dict[str, Any]:
+    path = _LOCALES_DIR / f"{lang}.json"
+    if path.is_file():
+        try:
+            data = json.loads(path.read_text(encoding="utf-8"))
+            if isinstance(data, dict):
+                return data
+        except (OSError, ValueError):
+            pass
+    if lang != DEFAULT_LOCALE:
+        return _load_locale(DEFAULT_LOCALE)
+    return {}
+
+
+def _available_locales() -> tuple[str, ...]:
+    found: list[str] = []
+    for loc in SUPPORTED_LOCALES:
+        if (_LOCALES_DIR / f"{loc}.json").is_file():
+            found.append(loc)
+    return tuple(found) if found else (DEFAULT_LOCALE,)
+
+
+class _LazyStringsProxy(Mapping[str, dict[str, Any]]):
+    """Backwards-compatible lazy Mapping view for STRINGS[locale]."""
+
+    def __init__(self, *, exclude_private: bool = False) -> None:
+        self._exclude_private = exclude_private
+
+    def _bucket(self, key: str) -> dict[str, Any]:
+        raw = _load_locale(key)
+        if not self._exclude_private:
+            return raw
+        return {k: v for k, v in raw.items() if not k.startswith("_")}
+
+    def __getitem__(self, key: str) -> dict[str, Any]:
+        loc = _match_locale_alias(key) or key
+        if loc in SUPPORTED_LOCALES:
+            return self._bucket(loc)
+        raise KeyError(key)
+
+    def __iter__(self) -> Iterator[str]:
+        return iter(_available_locales())
+
+    def __len__(self) -> int:
+        return len(_available_locales())
+
+    def __contains__(self, key: object) -> bool:
+        if not isinstance(key, str):
+            return False
+        loc = _match_locale_alias(key) or key
+        return loc in SUPPORTED_LOCALES
 
 
 def _read_env_lang() -> str:
@@ -44,18 +384,7 @@ def _read_env_lang() -> str:
 
 
 def normalize_lang(raw: str | None) -> str:
-    code = (raw or "").strip().replace("_", "-").lower()
-    if not code:
-        return ""
-    if code in {"en", "en-us", "en-gb"} or code.startswith("en-"):
-        return "en-US"
-    if code in {"es", "es-es"} or code.startswith("es-"):
-        return "es-ES"
-    if code in {"fr", "fr-fr"} or code.startswith("fr-"):
-        return "fr-FR"
-    if code in {"pt", "pt-pt"} or code.startswith("pt-"):
-        return "pt-PT"
-    return ""
+    return _match_locale_alias(raw)
 
 
 def resolve_lang(override: str = "") -> str:
@@ -65,293 +394,65 @@ def resolve_lang(override: str = "") -> str:
     return normalize_lang(_read_env_lang()) or DEFAULT_LOCALE
 
 
-STATUS_STEPS: dict[str, tuple[str, ...]] = {
-    "en-US": ("💭 Reading your message...", "✍️ Preparing your English reply...", "🌟 Almost ready..."),
-    "es-ES": ("💭 Leyendo tu mensaje...", "✍️ Preparando tu respuesta en inglés...", "🌟 Casi listo..."),
-    "fr-FR": ("💭 Lecture de ton message...", "✍️ Je prépare ta réponse en anglais...", "🌟 Presque prêt..."),
-    "pt-PT": ("💭 A ler a tua mensagem...", "✍️ A preparar a tua resposta em inglês...", "🌟 Quase pronto..."),
-}
+class _LazySubtableProxy(Mapping[str, Any]):
+    def __init__(self, field: str, *, as_tuple: bool = False) -> None:
+        self._field = field
+        self._as_tuple = as_tuple
 
-TOOL_LABELS: dict[str, dict[str, str]] = {
-    "en-US": {
-        "coach_profile": "📘 Checking your learning profile...",
-        "lingua_add": "📝 Saving to your word deck...",
-        "lingua_due": "🧠 Checking your review words...",
-        "lingua_grade": "✅ Updating your word progress...",
-        "lingua_list": "📚 Looking at your saved words...",
-        "lingua_remove": "📚 Updating your saved words...",
-        "lingua_stats": "📊 Checking your progress...",
-        "text_to_speech": "🗣️ Recording a voice note...",
-        "skill_view": "📘 Preparing your lesson...",
-        "session_search": "💭 Checking our recent lessons...",
-    },
-    "es-ES": {
-        "coach_profile": "📘 Revisando tu perfil de aprendizaje...",
-        "lingua_add": "📝 Guardando en tu mazo de vocabulario...",
-        "lingua_due": "🧠 Revisando tus palabras de repaso...",
-        "lingua_grade": "✅ Actualizando tu progreso...",
-        "lingua_list": "📚 Viendo tus palabras guardadas...",
-        "lingua_remove": "📚 Actualizando tus palabras guardadas...",
-        "lingua_stats": "📊 Revisando tu progreso...",
-        "text_to_speech": "🗣️ Grabando una nota de voz...",
-        "skill_view": "📘 Preparando tu lección...",
-        "session_search": "💭 Revisando nuestras lecciones recientes...",
-    },
-    "fr-FR": {
-        "coach_profile": "📘 Vérification de ton profil...",
-        "lingua_add": "📝 Ajout à ton carnet de vocabulaire...",
-        "lingua_due": "🧠 Vérification de tes mots à réviser...",
-        "lingua_grade": "✅ Mise à jour de ta progression...",
-        "lingua_list": "📚 Consultation de tes mots enregistrés...",
-        "lingua_remove": "📚 Mise à jour de tes mots enregistrés...",
-        "lingua_stats": "📊 Consultation de tes progrès...",
-        "text_to_speech": "🗣️ Enregistrement d'une note vocale...",
-        "skill_view": "📘 Préparation de ta leçon...",
-        "session_search": "💭 Vérification de nos dernières leçons...",
-    },
-    "pt-PT": {
-        "coach_profile": "📘 A ver o teu perfil de aprendizagem...",
-        "lingua_add": "📝 A guardar no teu baralho de vocabulário...",
-        "lingua_due": "🧠 A verificar as palavras para rever...",
-        "lingua_grade": "✅ A atualizar o teu progresso...",
-        "lingua_list": "📚 A ver as tuas palavras guardadas...",
-        "lingua_remove": "📚 A atualizar as tuas palavras guardadas...",
-        "lingua_stats": "📊 A ver o teu progresso...",
-        "text_to_speech": "🗣️ A gravar uma nota de voz...",
-        "skill_view": "📘 A preparar a tua lição...",
-        "session_search": "💭 A rever as nossas lições recentes...",
-    },
-}
+    def __getitem__(self, key: str) -> Any:
+        loc = _match_locale_alias(key) or key
+        if loc not in SUPPORTED_LOCALES:
+            raise KeyError(key)
+        val = _load_locale(loc).get(self._field) or _load_locale(DEFAULT_LOCALE).get(self._field)
+        if self._as_tuple and isinstance(val, list):
+            return tuple(val)
+        return val
 
-STRINGS: dict[str, dict[str, str]] = {
-    "en-US": {
-        "welcome_fresh": (
-            "👋 **Welcome to Your English Coach!** 🌟\n\n"
-            "Write to me or send a voice note anytime. Every message, correction, and lesson stays in clear, friendly English matched to your level, even if you're just starting out at A1.\n\n"
-            "Pick British or American English below, or jump straight in:"
-        ),
-        "welcome_back": (
-            "👋 Welcome back, **{name}**! 🌟\n\n"
-            "You're set to **{dialect_label}** at **{level_str}**.\n"
-            "Send a message or voice note anytime, or pick a quick start below:"
-        ),
-        "help": (
-            "👋 **How to Use Your English Coach**\n\n"
-            "Send a text or a voice note anytime. All practice, feedback, and tips stay in clear English matched to your level and your chosen variety.\n\n"
-            "**Commands**\n"
-            "• `/level`: See or change your level (A1 to C2, or write \"test me\")\n"
-            "• `/dialect`: Choose British or American English\n"
-            "• `/practice`: Practise a short conversation\n"
-            "• `/quiz`: Take a 5-question quiz\n"
-            "• `/words`: Learn 5 useful words or phrases\n"
-            "• `/progress`: See your saved settings and recurring mistakes\n"
-            "• `/credits`: Check your usage and remaining credits\n"
-            "• `/keys`: Update your OpenRouter API key\n"
-            "• `/new`: Start a fresh conversation"
-        ),
-        "new_head": "✨ **Started a fresh conversation!**",
-        "new_topic": "📝 **Topic:** {title}",
-        "new_greet": "Welcome back, **{name}**! ",
-        "new_body": "{greeting}Your saved English choice, level, and notes are still here. Send a message or voice note whenever you're ready.",
-        "stop": "Stopped the current reply. Send a message or voice note whenever you're ready.",
-        "deflection": "I'm your English Coach, here to help you practise and improve your English.",
-        "snag": "I hit a small snag finishing that reply. Please send your message once more.",
-        "credits_out": (
-            "⚠️ **Your AI credits ran out**\n\n"
-            "Your OpenRouter balance needs a quick top-up before I can continue our lesson.\n"
-            "→ [Top up AI credits on OpenRouter](https://openrouter.ai/settings/credits)\n\n"
-            "Your saved English preference and level are safe. Just message me again once topped up!"
-        ),
-        "cb_unauthorized": "Not authorized.",
-        "cb_got_it": "Got it!",
-        "cb_undelivered": "I couldn't start that just now. Please send it as a message instead.",
-        "heartbeat_short": "just a moment",
-        "heartbeat_long": "elapsed, still working",
-        "btn_uk": "🇬🇧 British English",
-        "btn_us": "🇺🇸 American English",
-        "btn_test_level": "🎯 Test My Level",
-        "btn_practice": "🗣️ Quick Practice",
-        "btn_quiz": "📝 5-Question Quiz",
-        "btn_words": "📚 5 New Words",
-        "btn_progress": "📊 My Progress",
-    },
-    "es-ES": {
-        "welcome_fresh": (
-            "👋 **¡Te doy la bienvenida a tu English Coach!** 🌟\n\n"
-            "Escríbeme o envía una nota de voz cuando quieras. Toda la práctica, las correcciones y las lecciones se hacen en inglés claro y amable adaptado a tu nivel.\n\n"
-            "Elige inglés británico o americano abajo, o empieza directamente:"
-        ),
-        "welcome_back": (
-            "👋 ¡Qué bueno volver a verte, **{name}**! 🌟\n\n"
-            "Tienes configurado **{dialect_label}** en nivel **{level_str}**.\n"
-            "Envía un mensaje o una nota de voz cuando quieras, o elige un acceso rápido abajo:"
-        ),
-        "help": (
-            "👋 **Cómo usar tu English Coach**\n\n"
-            "Envía un texto o una nota de voz cuando quieras. Toda la práctica y las correcciones se mantienen en inglés claro adaptado a tu nivel.\n\n"
-            "**Comandos**\n"
-            "• `/level`: Ver o cambiar tu nivel (A1 a C2, o escribe \"test me\")\n"
-            "• `/dialect`: Elegir inglés británico o americano\n"
-            "• `/practice`: Practicar una conversación breve\n"
-            "• `/quiz`: Hacer un test de 5 preguntas\n"
-            "• `/words`: Aprender 5 palabras o expresiones útiles\n"
-            "• `/progress`: Ver tus ajustes y errores frecuentes\n"
-            "• `/credits`: Ver tu consumo y saldo restante\n"
-            "• `/keys`: Actualizar tu clave de OpenRouter\n"
-            "• `/new`: Empezar una conversación nueva"
-        ),
-        "new_head": "✨ **¡Empezamos una conversación nueva!**",
-        "new_topic": "📝 **Tema:** {title}",
-        "new_greet": "¡Qué bueno verte de nuevo, **{name}**! ",
-        "new_body": "{greeting}Tu variedad de inglés, tu nivel y tus notas siguen guardados. Escríbeme o envía una nota de voz cuando quieras.",
-        "stop": "He detenido la respuesta actual. Escríbeme o manda una nota de voz cuando quieras seguir.",
-        "deflection": "Soy tu English Coach, aquí para ayudarte a practicar y mejorar tu inglés.",
-        "snag": "Tuve un pequeño tropiezo al terminar la respuesta. Por favor, envíame tu mensaje otra vez.",
-        "credits_out": (
-            "⚠️ **Se han acabado tus créditos de IA**\n\n"
-            "Tu saldo de OpenRouter necesita una recarga rápida para continuar nuestra clase.\n"
-            "→ [Recargar créditos en OpenRouter](https://openrouter.ai/settings/credits)\n\n"
-            "Tu nivel y tus notas siguen a salvo. Escríbeme en cuanto recargues."
-        ),
-        "cb_unauthorized": "Sin permiso.",
-        "cb_got_it": "¡Marchando!",
-        "cb_undelivered": "No pude iniciar eso ahora mismo. Escríbeme directamente en el chat.",
-        "heartbeat_short": "un momento",
-        "heartbeat_long": "en curso, terminando",
-        "btn_uk": "🇬🇧 Inglés británico",
-        "btn_us": "🇺🇸 Inglés americano",
-        "btn_test_level": "🎯 Probar mi nivel",
-        "btn_practice": "🗣️ Práctica rápida",
-        "btn_quiz": "📝 Test de 5 preguntas",
-        "btn_words": "📚 5 palabras nuevas",
-        "btn_progress": "📊 Mi progreso",
-    },
-    "fr-FR": {
-        "welcome_fresh": (
-            "👋 **Bienvenue sur ton English Coach !** 🌟\n\n"
-            "Écris-moi ou envoie une note vocale quand tu veux. Toute la pratique, les corrections et les leçons se déroulent en anglais clair adapté à ton niveau.\n\n"
-            "Choisis l'anglais britannique ou américain ci-dessous, ou lance-toi directement :"
-        ),
-        "welcome_back": (
-            "👋 Ravi de te revoir, **{name}** ! 🌟\n\n"
-            "Ton profil est réglé sur **{dialect_label}** au niveau **{level_str}**.\n"
-            "Envoie un message ou une note vocale quand tu veux, ou choisis un raccourci ci-dessous :"
-        ),
-        "help": (
-            "👋 **Comment utiliser ton English Coach**\n\n"
-            "Envoie un texte ou une note vocale quand tu veux. Toute la pratique et les corrections restent en anglais clair adapté à ton niveau.\n\n"
-            "**Commandes**\n"
-            "• `/level` : Voir ou changer ton niveau (A1 à C2, ou écris \"test me\")\n"
-            "• `/dialect` : Choisir l'anglais britannique ou américain\n"
-            "• `/practice` : Pratiquer une courte conversation\n"
-            "• `/quiz` : Faire un quiz de 5 questions\n"
-            "• `/words` : Apprendre 5 mots ou expressions utiles\n"
-            "• `/progress` : Voir ton profil et tes erreurs récurrentes\n"
-            "• `/credits` : Vérifier ta consommation et ton solde\n"
-            "• `/keys` : Mettre à jour ta clé API OpenRouter\n"
-            "• `/new` : Démarrer une nouvelle conversation"
-        ),
-        "new_head": "✨ **Nouvelle conversation lancée !**",
-        "new_topic": "📝 **Sujet :** {title}",
-        "new_greet": "Ravi de te revoir, **{name}** ! ",
-        "new_body": "{greeting}Ton choix d'anglais, ton niveau et tes notes sont toujours enregistrés. Envoie un message ou une note vocale quand tu es prêt.",
-        "stop": "Réponse en cours arrêtée. Envoie un message ou une note vocale quand tu veux reprendre.",
-        "deflection": "Je suis ton English Coach, ici pour t'aider à pratiquer et progresser en anglais.",
-        "snag": "J'ai eu un petit souci pour terminer ma réponse. Peux-tu renvoyer ton message ?",
-        "credits_out": (
-            "⚠️ **Tes crédits IA sont épuisés**\n\n"
-            "Ton solde OpenRouter a besoin d'une petite recharge pour continuer nos séances.\n"
-            "→ [Recharger mes crédits sur OpenRouter](https://openrouter.ai/settings/credits)\n\n"
-            "Ton niveau et ton carnet restent en sécurité. Écris-moi dès que c'est rechargé !"
-        ),
-        "cb_unauthorized": "Non autorisé.",
-        "cb_got_it": "C'est parti !",
-        "cb_undelivered": "Je n'ai pas pu lancer cela à l'instant. Écris-le moi directement ici.",
-        "heartbeat_short": "un petit instant",
-        "heartbeat_long": "écoulé, toujours en cours",
-        "btn_uk": "🇬🇧 Anglais britannique",
-        "btn_us": "🇺🇸 Anglais américain",
-        "btn_test_level": "🎯 Tester mon niveau",
-        "btn_practice": "🗣️ Pratique rapide",
-        "btn_quiz": "📝 Quiz 5 questions",
-        "btn_words": "📚 5 nouveaux mots",
-        "btn_progress": "📊 Mes progrès",
-    },
-    "pt-PT": {
-        "welcome_fresh": (
-            "👋 **Bem-vindo ao teu English Coach!** 🌟\n\n"
-            "Escreve-me ou manda uma nota de voz sempre que quiseres. Toda a prática, correções e lições decorrem em inglês claro adaptado ao teu nível.\n\n"
-            "Escolhe inglês britânico ou americano abaixo, ou começa já:"
-        ),
-        "welcome_back": (
-            "👋 Que bom ver-te de volta, **{name}**! 🌟\n\n"
-            "Estás configurado em **{dialect_label}** no nível **{level_str}**.\n"
-            "Envia uma mensagem ou nota de voz quando quiseres, ou escolhe um atalho abaixo:"
-        ),
-        "help": (
-            "👋 **Como usar o teu English Coach**\n\n"
-            "Envia texto ou uma nota de voz sempre que quiseres. Toda a prática e as correções decorrem em inglês claro adaptado ao teu nível.\n\n"
-            "**Comandos**\n"
-            "• `/level`: Ver ou mudar o teu nível (A1 a C2, ou escreve \"test me\")\n"
-            "• `/dialect`: Escolher inglês britânico ou americano\n"
-            "• `/practice`: Praticar uma conversa curta\n"
-            "• `/quiz`: Fazer um teste de 5 perguntas\n"
-            "• `/words`: Aprender 5 palavras ou expressões úteis\n"
-            "• `/progress`: Ver o teu perfil e erros frequentes\n"
-            "• `/credits`: Ver o teu consumo e saldo restante\n"
-            "• `/keys`: Atualizar a tua chave API do OpenRouter\n"
-            "• `/new`: Começar uma conversa nova"
-        ),
-        "new_head": "✨ **Nova conversa iniciada!**",
-        "new_topic": "📝 **Tema:** {title}",
-        "new_greet": "Que bom ver-te de volta, **{name}**! ",
-        "new_body": "{greeting}A tua variedade de inglês, o teu nível e as tuas notas continuam guardados. Manda uma mensagem ou nota de voz quando estiveres pronto.",
-        "stop": "Resposta atual parada. Envia uma mensagem ou nota de voz sempre que quiseres continuar.",
-        "deflection": "Sou o teu English Coach, aqui para te ajudar a praticar e melhorar o teu inglês.",
-        "snag": "Tive um pequeno contratempo ao terminar essa resposta. Podes enviar a mensagem outra vez?",
-        "credits_out": (
-            "⚠️ **Os teus créditos de IA acabaram**\n\n"
-            "O teu saldo no OpenRouter precisa de um carregamento rápido para continuarmos a lição.\n"
-            "→ [Carregar créditos no OpenRouter](https://openrouter.ai/settings/credits)\n\n"
-            "O teu nível e as tuas notas continuam seguros. Manda mensagem assim que recarregares!"
-        ),
-        "cb_unauthorized": "Sem permissão.",
-        "cb_got_it": "Já vou!",
-        "cb_undelivered": "Não consegui iniciar esse pedido agora. Escreve-me diretamente no chat.",
-        "heartbeat_short": "só mais um instante",
-        "heartbeat_long": "ainda a finalizar",
-        "btn_uk": "🇬🇧 Inglês britânico",
-        "btn_us": "🇺🇸 Inglês americano",
-        "btn_test_level": "🎯 Testar o meu nível",
-        "btn_practice": "🗣️ Prática rápida",
-        "btn_quiz": "📝 Teste de 5 perguntas",
-        "btn_words": "📚 5 palavras novas",
-        "btn_progress": "📊 O meu progresso",
-    },
-}
+    def __iter__(self) -> Iterator[str]:
+        return iter(_available_locales())
+
+    def __len__(self) -> int:
+        return len(_available_locales())
+
+
+STATUS_STEPS: Mapping[str, tuple[str, ...]] = _LazySubtableProxy("_status_steps", as_tuple=True)
+TOOL_LABELS: Mapping[str, dict[str, str]] = _LazySubtableProxy("_tool_labels")
+STRINGS: Mapping[str, dict[str, Any]] = _LazyStringsProxy(exclude_private=True)
 
 
 def t(key: str, lang: str = "") -> str:
     loc = resolve_lang(lang)
-    bucket = STRINGS.get(loc) or STRINGS[DEFAULT_LOCALE]
-    return bucket.get(key) or STRINGS[DEFAULT_LOCALE].get(key, "")
+    bucket = _load_locale(loc)
+    val = bucket.get(key)
+    if isinstance(val, str) and val:
+        return val
+    base = _load_locale(DEFAULT_LOCALE).get(key, "")
+    return str(base) if base else ""
 
 
 def status_steps(lang: str = "") -> tuple[str, ...]:
     loc = resolve_lang(lang)
-    return STATUS_STEPS.get(loc) or STATUS_STEPS[DEFAULT_LOCALE]
+    steps = _load_locale(loc).get("_status_steps") or _load_locale(DEFAULT_LOCALE).get("_status_steps") or ()
+    return tuple(steps)
 
 
 def tool_phase_label(tool_name: str, lang: str = "") -> str:
     loc = resolve_lang(lang)
-    bucket = TOOL_LABELS.get(loc) or TOOL_LABELS[DEFAULT_LOCALE]
-    return bucket.get(tool_name) or TOOL_LABELS[DEFAULT_LOCALE].get(tool_name, "")
+    bucket = _load_locale(loc).get("_tool_labels") or {}
+    if tool_name in bucket:
+        return str(bucket[tool_name])
+    fallback = _load_locale(DEFAULT_LOCALE).get("_tool_labels") or {}
+    return str(fallback.get(tool_name, ""))
 
 
+@lru_cache(maxsize=256)
 def all_markers_for(key: str) -> tuple[str, ...]:
     vals: list[str] = []
-    for bucket in STRINGS.values():
-        v = bucket.get(key, "").strip().lower()
+    for loc in _available_locales():
+        raw = _load_locale(loc).get(key, "")
+        if not isinstance(raw, str):
+            continue
+        v = raw.strip().lower()
         if v:
             first_line = v.splitlines()[0].strip()
             if first_line and first_line not in vals:

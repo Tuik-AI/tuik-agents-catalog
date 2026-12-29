@@ -1,0 +1,119 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "ホロスコープ鑑定、音声メモ、オリジナルイラスト"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "G2・Google Maps・Reddit のレビューとブランドデータ",
+      "openrouter": "競合分析、Web 検索、音声メモ",
+      "treg": "競合企業データ、LinkedIn・X リサーチ"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "音声・テキストでの英語練習"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail、Outlook、CRM、Google Sheets",
+      "openrouter": "見込み客リサーチ、音声メモ、チャット",
+      "treg": "リード発掘、企業データ、検証済み連絡先",
+      "zernio": "承認済みの LinkedIn・X アプローチ"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "下書き作成、音声メモ、Web リサーチ、投稿画像",
+      "treg": "LinkedIn・X のプロフィールと投稿リサーチ",
+      "zernio": "LinkedIn の投稿公開・予約"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "チャット、音声メモ、写真、子育てガイド"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "チャット、プロダクト仕様、スクリーンショット、Notion 更新"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail、Outlook、Google Docs/Drive",
+      "openrouter": "履歴書チェック、候補者マッチング、音声メモ",
+      "treg": "LinkedIn 候補者検索と連絡先検証"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail、Calendar、Notion、Drive、Slack",
+      "openrouter": "メモ、音声メモ、写真読み取り、デイリーブリーフ",
+      "treg": "打ち合わせ前の担当者・企業リサーチ"
+    }
+  },
+  "billing_admin_only": "利用状況と請求金額はオーナーのみ確認できます。",
+  "billing_admin_only_short": "支出はオーナーのみ確認できます。",
+  "billing_all_time": "累計利用額:",
+  "billing_at_a_glance": "クイックサマリー",
+  "billing_cb_showing": "表示中: {label}",
+  "billing_chats_count": "{n} 件のチャット",
+  "billing_conversations": "会話数:",
+  "billing_est_spend": "推定利用額:",
+  "billing_footer_prefix": "詳細と領収書:",
+  "billing_limit_rem": "残り残高:",
+  "billing_link_activity": "OpenRouter アクティビティ",
+  "billing_link_credits": "クレジットと残高",
+  "billing_of_limit": "{rem} / {lim}",
+  "billing_or_header": "OpenRouter アカウント",
+  "billing_period": "期間:",
+  "billing_this_agent": "このエージェント",
+  "billing_title": "💳 利用状況と支出: {agent}",
+  "btn_open_billing": "💳 OpenRouter 請求画面を開く ↗",
+  "btn_period_daily": "📅 日次",
+  "btn_period_monthly": "🗓️ 月次",
+  "btn_period_weekly": "📆 週次",
+  "desc_composio": "Gmail、Outlook、カレンダー、業務アプリ",
+  "desc_context_dev": "G2・Google Maps・Reddit レビュー",
+  "desc_openrouter": "チャット、音声メモ、Web 検索",
+  "desc_treg": "LinkedIn、X、企業情報検索",
+  "desc_zernio": "LinkedIn 投稿・アプローチ",
+  "keys_btn_cancel": "✖️ キャンセル",
+  "keys_btn_enter_slack": "{emoji} {label} キーを入力",
+  "keys_btn_get_key": "{label} キーを取得 ↗",
+  "keys_cancelled": "キャンセルしました。API キーは変更されていません。",
+  "keys_cancelled_toast": "キャンセルしました",
+  "keys_card_footer_1": "下のボタンからキーを追加・更新するか、チャットに直接キーを貼り付けてください。",
+  "keys_card_footer_2": "キーはいつでも追加・差し替えできます（チャットからの削除には非対応です）。",
+  "keys_card_title": "🔑 API キー: {agent}",
+  "keys_delete_tip": "ヒント: キーが履歴に残らないよう、直前のご自身のメッセージを削除してください。",
+  "keys_invalid_kept": "既存の {label} 設定はそのまま保持されました。キーを再確認して貼り直すか、/keys を実行してください。",
+  "keys_invalid_slack_modal": "既存の {label} 設定はそのまま保持されました。やり直すには `/keys` を実行してください。",
+  "keys_modal_body": "*{label}* の API キーを下に貼り付けてください。{label} と直接検証し、Slack のチャット履歴に残さず安全に保存します。\nキーをお持ちでない場合: <{url}|{label} キーを取得 ↗>",
+  "keys_modal_close": "キャンセル",
+  "keys_modal_label": "{label} API キー",
+  "keys_modal_ph": "ここに API キーを貼り付け",
+  "keys_modal_submit": "検証して保存",
+  "keys_modal_title_add": "{label} を追加",
+  "keys_modal_title_update": "{label} を更新",
+  "keys_owner_only": "API キーの追加・更新はオーナーのみ行えます。",
+  "keys_owner_only_short": "キーの更新はオーナー専用です。",
+  "keys_paste_next_toast": "次のメッセージで {label} キーを貼り付けてください",
+  "keys_prompt_body_1": "次のメッセージで {label_bold} の API キーを貼り付けてください。",
+  "keys_prompt_body_2": "すぐに検証し、端末に安全に保存して通常のチャット履歴から切り離します。",
+  "keys_prompt_title_add": "{label} キーを追加",
+  "keys_prompt_title_update": "{label} キーを更新",
+  "keys_provider_not_supported": "{label} はこのエージェントでは使用されていません。管理可能なキーは以下の通りです:\n\n",
+  "keys_provider_not_supported_short": "このエージェントでは未使用です。",
+  "keys_remove_refusal": "API キーの追加・更新はいつでも可能ですが、チャットからの削除には対応していません。アカウントを切り替える場合は、新しいキーを貼り付けて上書きしてください。",
+  "keys_save_active": "すぐに有効になります。",
+  "keys_save_unreachable": "一時的にサービスへ接続できずオンライン確認ができませんでした。接続に問題があればお知らせください。",
+  "keys_save_unverified": "✅ {label_bold} キーを{action}しました（{masked}）。",
+  "keys_save_verified": "✅ {label_bold} キーを{action}し、検証を完了しました（{masked}）。",
+  "keys_status_connected": "🟢 接続済み（{masked}）",
+  "keys_status_not_set": "⚪ 未設定",
+  "keys_unknown_provider": "不明なプロバイダー '{raw}' です。以下から選択してください:\n\n",
+  "keys_verb_add": "追加",
+  "keys_verb_added": "追加",
+  "keys_verb_update": "更新",
+  "keys_verb_updated": "更新",
+  "not_authorized": "権限がありません。",
+  "period_daily": "日次（24時間）",
+  "period_monthly": "月次（30日）",
+  "period_weekly": "週次（7日）",
+  "val_bad_shape": "有効な API キーの形式ではないようです（空白は使用できず、12文字以上必要です）。",
+  "val_composio_connect_rejected": "その Connect キーは無効または期限切れとして Composio に拒否されました。",
+  "val_composio_rejected": "その API キーは無効または期限切れとして Composio に拒否されました。",
+  "val_context_rejected": "その API キーは無効または期限切れとして Context.dev に拒否されました。",
+  "val_or_rejected": "そのキーは無効または失効済みとして OpenRouter に拒否されました。",
+  "val_treg_rejected": "そのトークンは無効または期限切れとして treg.to に拒否されました。",
+  "val_unsupported": "このプロバイダーはこのエージェントでは使用されていません。",
+  "val_zernio_rejected": "その API キーは無効または期限切れとして Zernio に拒否されました。"
+}

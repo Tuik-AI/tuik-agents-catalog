@@ -27,7 +27,10 @@ FAMILY_PROFILE_SCHEMA = {
             },
             "parent_name": {"type": "string"},
             "parent_role": {"type": "string", "enum": ["mom", "dad", "parent", ""]},
-            "language": {"type": "string", "enum": ["en", "es", "pt", "pt-PT", "fr", "de", "it", "nl", ""]},
+            "language": {
+                "type": "string",
+                "description": "Preferred language code or name (e.g. en-US, pt-BR, es-MX, de-DE, ja-JP, ko-KR, or any language).",
+            },
             "timezone": {"type": "string", "description": "IANA timezone such as Europe/Madrid, America/New_York."},
             "expecting": {"type": "boolean"},
             "due_date": {"type": "string"},

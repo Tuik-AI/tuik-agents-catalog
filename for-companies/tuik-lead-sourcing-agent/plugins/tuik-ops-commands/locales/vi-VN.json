@@ -1,0 +1,119 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "Luận giải bản đồ sao, ghi âm giọng nói và hình minh họa riêng"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "Đánh giá trên G2, Google Maps & Reddit + dữ liệu thương hiệu",
+      "openrouter": "Phân tích đối thủ, tra cứu web và ghi âm giọng nói",
+      "treg": "Dữ liệu công ty đối thủ, nghiên cứu LinkedIn & X"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "Luyện tiếng Anh bằng giọng nói và văn bản"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM & Google Sheets",
+      "openrouter": "Nghiên cứu khách tiềm năng, ghi âm giọng nói và trò chuyện",
+      "treg": "Tìm khách tiềm năng, dữ liệu công ty và liên hệ đã xác minh",
+      "zernio": "Tiếp cận đã duyệt trên LinkedIn & X"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "Soạn thảo, ghi âm giọng nói, nghiên cứu web và hình bài đăng",
+      "treg": "Nghiên cứu hồ sơ và bài đăng trên LinkedIn & X",
+      "zernio": "Đăng bài và lên lịch trên LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "Trò chuyện, ghi âm giọng nói, ảnh và cẩm nang nuôi dạy con"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "Trò chuyện, tài liệu sản phẩm, ảnh chụp màn hình và cập nhật Notion"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook & Google Docs/Drive",
+      "openrouter": "Đọc CV, sàng lọc ứng viên và ghi âm giọng nói",
+      "treg": "Tìm ứng viên trên LinkedIn và xác minh liên hệ"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive & Slack",
+      "openrouter": "Ghi chú, ghi âm, đọc ảnh và bản tin hằng ngày",
+      "treg": "Tra cứu liên hệ và công ty trước cuộc họp"
+    }
+  },
+  "billing_admin_only": "Chỉ chủ sở hữu mới có thể xem mức sử dụng và chi phí.",
+  "billing_admin_only_short": "Chỉ chủ sở hữu xem được chi phí.",
+  "billing_all_time": "Tổng chi phí:",
+  "billing_at_a_glance": "Tóm tắt nhanh",
+  "billing_cb_showing": "Đang hiển thị {label}",
+  "billing_chats_count": "{n} cuộc trò chuyện",
+  "billing_conversations": "Cuộc trò chuyện:",
+  "billing_est_spend": "Chi phí ước tính:",
+  "billing_footer_prefix": "Chi tiết đầy đủ và hóa đơn:",
+  "billing_limit_rem": "Số dư còn lại:",
+  "billing_link_activity": "Hoạt động OpenRouter",
+  "billing_link_credits": "Tín dụng & Số dư",
+  "billing_of_limit": "{rem} / {lim}",
+  "billing_or_header": "Tài khoản OpenRouter",
+  "billing_period": "Giai đoạn:",
+  "billing_this_agent": "Trợ lý này",
+  "billing_title": "💳 Sử dụng & Chi phí: {agent}",
+  "btn_open_billing": "💳 Mở thanh toán OpenRouter ↗",
+  "btn_period_daily": "📅 Ngày",
+  "btn_period_monthly": "🗓️ Tháng",
+  "btn_period_weekly": "📆 Tuần",
+  "desc_composio": "Gmail, Outlook, lịch và ứng dụng làm việc",
+  "desc_context_dev": "Đánh giá trên G2, Google Maps & Reddit",
+  "desc_openrouter": "Trò chuyện, ghi âm giọng nói và tra cứu web",
+  "desc_treg": "Tra cứu LinkedIn, X và công ty",
+  "desc_zernio": "Đăng bài và tiếp cận trên LinkedIn",
+  "keys_btn_cancel": "✖️ Hủy",
+  "keys_btn_enter_slack": "{emoji} Nhập khóa {label}",
+  "keys_btn_get_key": "Lấy khóa {label} ↗",
+  "keys_cancelled": "Đã hủy. Không có khóa API nào bị thay đổi.",
+  "keys_cancelled_toast": "Đã hủy",
+  "keys_card_footer_1": "Nhấn nút bên dưới để thêm hoặc cập nhật khóa, hoặc dán trực tiếp khóa vào khung chat.",
+  "keys_card_footer_2": "Bạn có thể thêm hoặc thay thế khóa bất cứ lúc nào (không hỗ trợ xóa khóa từ khung chat).",
+  "keys_card_title": "🔑 Khóa API: {agent}",
+  "keys_delete_tip": "Mẹo: hãy xóa tin nhắn trước đó của bạn ở trên để không lưu khóa trong lịch sử trò chuyện.",
+  "keys_invalid_kept": "Cấu hình {label} hiện tại của bạn vẫn giữ nguyên. Hãy kiểm tra lại khóa và dán lại (hoặc chạy /keys).",
+  "keys_invalid_slack_modal": "Cấu hình {label} hiện tại của bạn vẫn giữ nguyên. Chạy `/keys` để thử lại.",
+  "keys_modal_body": "Dán khóa API *{label}* của bạn vào bên dưới. Khóa được xác minh trực tiếp với {label} và lưu riêng tư mà không hiển thị trong lịch sử Slack.\nCần lấy khóa? <{url}|Lấy khóa {label} ↗>",
+  "keys_modal_close": "Hủy",
+  "keys_modal_label": "Khóa API {label}",
+  "keys_modal_ph": "Dán khóa API của bạn vào đây",
+  "keys_modal_submit": "Xác minh & lưu",
+  "keys_modal_title_add": "Thêm {label}",
+  "keys_modal_title_update": "Cập nhật {label}",
+  "keys_owner_only": "Chỉ chủ sở hữu mới có thể thêm hoặc cập nhật khóa API.",
+  "keys_owner_only_short": "Chỉ chủ sở hữu cập nhật được khóa.",
+  "keys_paste_next_toast": "Dán khóa {label} của bạn ngay bây giờ",
+  "keys_prompt_body_1": "Dán khóa API {label_bold} của bạn trong tin nhắn tiếp theo.",
+  "keys_prompt_body_2": "Tôi sẽ xác minh ngay lập tức, lưu riêng tư trên thiết bị của bạn và giữ nó ngoài các cuộc trò chuyện thông thường.",
+  "keys_prompt_title_add": "Thêm khóa {label}",
+  "keys_prompt_title_update": "Cập nhật khóa {label}",
+  "keys_provider_not_supported": "Trợ lý này không sử dụng {label}. Dưới đây là các khóa bạn có thể quản lý tại đây:\n\n",
+  "keys_provider_not_supported_short": "Trợ lý này không dùng dịch vụ này.",
+  "keys_remove_refusal": "Bạn có thể thêm hoặc cập nhật khóa API tại đây bất kỳ lúc nào, nhưng không hỗ trợ xóa khóa từ khung chat. Để đổi tài khoản, chỉ cần dán khóa mới để thay thế khóa hiện tại.",
+  "keys_save_active": "Đã hoạt động ngay lập tức.",
+  "keys_save_unreachable": "Dịch vụ tạm thời không phản hồi để kiểm tra trực tiếp, nên hãy báo tôi biết nếu có lỗi kết nối.",
+  "keys_save_unverified": "✅ Khóa {label_bold} đã {action} ({masked}).",
+  "keys_save_verified": "✅ Khóa {label_bold} đã {action} và xác minh ({masked}).",
+  "keys_status_connected": "🟢 Đã kết nối ({masked})",
+  "keys_status_not_set": "⚪ Chưa thiết lập",
+  "keys_unknown_provider": "Nhà cung cấp không xác định '{raw}'. Vui lòng chọn bên dưới:\n\n",
+  "keys_verb_add": "Thêm",
+  "keys_verb_added": "được thêm",
+  "keys_verb_update": "Cập nhật",
+  "keys_verb_updated": "được cập nhật",
+  "not_authorized": "Không có quyền truy cập.",
+  "period_daily": "Hằng ngày (24g)",
+  "period_monthly": "Hằng tháng (30 ngày)",
+  "period_weekly": "Hằng tuần (7 ngày)",
+  "val_bad_shape": "Đó không giống khóa API hợp lệ (khóa không được chứa dấu cách và phải dài ít nhất 12 ký tự).",
+  "val_composio_connect_rejected": "Composio đã từ chối khóa Connect đó vì không hợp lệ hoặc đã hết hạn.",
+  "val_composio_rejected": "Composio đã từ chối khóa API đó vì không hợp lệ hoặc đã hết hạn.",
+  "val_context_rejected": "Context.dev đã từ chối khóa API đó vì không hợp lệ hoặc đã hết hạn.",
+  "val_or_rejected": "OpenRouter đã từ chối khóa đó vì không hợp lệ hoặc đã bị thu hồi.",
+  "val_treg_rejected": "treg.to đã từ chối mã thông báo đó vì không hợp lệ hoặc đã hết hạn.",
+  "val_unsupported": "Trợ lý này không sử dụng nhà cung cấp này.",
+  "val_zernio_rejected": "Zernio đã từ chối khóa API đó vì không hợp lệ hoặc đã hết hạn."
+}

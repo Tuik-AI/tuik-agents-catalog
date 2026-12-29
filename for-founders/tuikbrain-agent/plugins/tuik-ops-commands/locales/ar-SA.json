@@ -1,0 +1,119 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "قراءات الخرائط الفلكية والمذكرات الصوتية والرسومات المخصصة"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "تقييمات G2 و Google Maps و Reddit وبيانات العلامات التجارية",
+      "openrouter": "تحليل المنافسين والبحث على الويب والمذكرات الصوتية",
+      "treg": "بيانات الشركات المنافسة وبحث LinkedIn و X"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "التدرب على الإنجليزية صوتيًا ونصيًا"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail و Outlook و CRM و Google Sheets",
+      "openrouter": "بحث العملاء المحتملين والمذكرات الصوتية والدردشة",
+      "treg": "اكتشاف العملاء وبيانات الشركات وجهات الاتصال المؤكدة",
+      "zernio": "تواصل معتمد عبر LinkedIn و X"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "المسودات والمذكرات الصوتية والبحث على الويب وتصاميم المنشورات",
+      "treg": "بحث ملفات ومنشورات LinkedIn و X",
+      "zernio": "النشر والجدولة على LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "الدردشة والمذكرات الصوتية والصور وأدلة التربية"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "الدردشة ومواصفات المنتجات ولقطات الشاشة وتحديثات Notion"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail و Outlook و Google Docs/Drive",
+      "openrouter": "قراءة السير الذاتية ومطابقة المرشحين والمذكرات الصوتية",
+      "treg": "البحث عن المرشحين في LinkedIn والتحقق من جهات الاتصال"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail و Calendar و Notion و Drive و Slack",
+      "openrouter": "الملاحظات والمذكرات الصوتية وقراءة الصور والملخصات اليومية",
+      "treg": "بحث جهات الاتصال والشركات قبل المكالمات"
+    }
+  },
+  "billing_admin_only": "المالك فقط يمكنه عرض الاستخدام والإنفاق.",
+  "billing_admin_only_short": "المالك فقط يرى الإنفاق.",
+  "billing_all_time": "إجمالي الإنفاق:",
+  "billing_at_a_glance": "ملخص سريع",
+  "billing_cb_showing": "عرض: {label}",
+  "billing_chats_count": "{n} محادثة",
+  "billing_conversations": "المحادثات:",
+  "billing_est_spend": "الإنفاق التقديري:",
+  "billing_footer_prefix": "التفاصيل الكاملة والإيصالات:",
+  "billing_limit_rem": "الرصيد المتبقي:",
+  "billing_link_activity": "نشاط OpenRouter",
+  "billing_link_credits": "الأرصدة والرصيد",
+  "billing_of_limit": "{rem} من {lim}",
+  "billing_or_header": "حساب OpenRouter",
+  "billing_period": "الفترة:",
+  "billing_this_agent": "هذا الوكيل",
+  "billing_title": "💳 الاستخدام والإنفاق: {agent}",
+  "btn_open_billing": "💳 فتح فوترة OpenRouter ↗",
+  "btn_period_daily": "📅 يومي",
+  "btn_period_monthly": "🗓️ شهري",
+  "btn_period_weekly": "📆 أسبوعي",
+  "desc_composio": "Gmail و Outlook والتقويم وتطبيقات العمل",
+  "desc_context_dev": "تقييمات G2 و Google Maps و Reddit",
+  "desc_openrouter": "الدردشة والمذكرات الصوتية والبحث على الويب",
+  "desc_treg": "بحث LinkedIn و X وبيانات الشركات",
+  "desc_zernio": "النشر والتواصل على LinkedIn",
+  "keys_btn_cancel": "✖️ إلغاء",
+  "keys_btn_enter_slack": "{emoji} إدخال مفتاح {label}",
+  "keys_btn_get_key": "الحصول على مفتاح {label} ↗",
+  "keys_cancelled": "تم الإلغاء. لم يتم تغيير أي مفاتيح API.",
+  "keys_cancelled_toast": "تم الإلغاء",
+  "keys_card_footer_1": "اضغط على أحد الأزرار أدناه لإضافة مفتاح أو تحديثه، أو الصق المفتاح مباشرة في المحادثة.",
+  "keys_card_footer_2": "يمكن إضافة المفاتيح أو استبدالها في أي وقت (إزالة المفاتيح غير مدعومة من المحادثة).",
+  "keys_card_title": "🔑 مفاتيح API: {agent}",
+  "keys_delete_tip": "نصيحة: احذف رسالتك السابقة أعلاه لإبقاء المفاتيح خارج سجل المحادثة.",
+  "keys_invalid_kept": "لم يتغير إعداد {label} الحالي لديك. راجع المفتاح وألصقه مجددًا (أو استخدم /keys).",
+  "keys_invalid_slack_modal": "لم يتغير إعداد {label} الحالي لديك. شغّل `/keys` للمحاولة مجددًا.",
+  "keys_modal_body": "الصق مفتاح API الخاص بـ *{label}* أدناه. يتم التحقق منه مباشرة مع {label} وحفظه بخصوصية دون ظهوره في سجل Slack.\nهل تحتاج إلى مفتاح؟ <{url}|الحصول على مفتاح {label} ↗>",
+  "keys_modal_close": "إلغاء",
+  "keys_modal_label": "مفتاح API لـ {label}",
+  "keys_modal_ph": "الصق مفتاح API هنا",
+  "keys_modal_submit": "التحقق والحفظ",
+  "keys_modal_title_add": "إضافة {label}",
+  "keys_modal_title_update": "تحديث {label}",
+  "keys_owner_only": "المالك فقط يمكنه إضافة أو تحديث مفاتيح API.",
+  "keys_owner_only_short": "المالك فقط يحدّث المفاتيح.",
+  "keys_paste_next_toast": "الصق مفتاح {label} الآن",
+  "keys_prompt_body_1": "الصق مفتاح API الخاص بـ {label_bold} في رسالتك التالية.",
+  "keys_prompt_body_2": "سأتحقق منه فورًا وأحفظه بخصوصية على جهازك مع إبقائه خارج المحادثات العادية.",
+  "keys_prompt_title_add": "إضافة مفتاح {label}",
+  "keys_prompt_title_update": "تحديث مفتاح {label}",
+  "keys_provider_not_supported": "هذا الوكيل لا يستخدم {label}. إليك المفاتيح التي يمكنك إدارتها هنا:\n\n",
+  "keys_provider_not_supported_short": "غير مستخدم من هذا الوكيل.",
+  "keys_remove_refusal": "يمكنك إضافة أو تحديث مفاتيح API هنا في أي وقت، لكن إزالة المفاتيح من المحادثة غير مدعومة. لتبديل الحساب، ما عليك سوى لصق مفتاح جديد ليحل محل المفتاح الحالي.",
+  "keys_save_active": "أصبح نشطًا على الفور.",
+  "keys_save_unreachable": "تعذر الوصول إلى الخدمة مؤقتًا للتحقق المباشر، لذا أخبرني إذا فشل أي اتصال.",
+  "keys_save_unverified": "✅ مفتاح {label_bold}: {action} ({masked}).",
+  "keys_save_verified": "✅ مفتاح {label_bold}: {action} والتحقق منه ({masked}).",
+  "keys_status_connected": "🟢 متصل ({masked})",
+  "keys_status_not_set": "⚪ غير مضبوط",
+  "keys_unknown_provider": "مزوّد غير معروف '{raw}'. اختر واحدًا من الأسفل:\n\n",
+  "keys_verb_add": "إضافة",
+  "keys_verb_added": "تمت إضافته",
+  "keys_verb_update": "تحديث",
+  "keys_verb_updated": "تم تحديثه",
+  "not_authorized": "غير مصرح.",
+  "period_daily": "يومي (24 ساعة)",
+  "period_monthly": "شهري (30 يومًا)",
+  "period_weekly": "أسبوعي (7 أيام)",
+  "val_bad_shape": "لا يبدو هذا كمفتاح API صالح (لا يمكن أن تحتوي المفاتيح على مسافات أو تقل عن 12 حرفًا).",
+  "val_composio_connect_rejected": "رفضت Composio مفتاح Connect هذا لكونه غير صالح أو منتهي الصلاحية.",
+  "val_composio_rejected": "رفضت Composio مفتاح API هذا لكونه غير صالح أو منتهي الصلاحية.",
+  "val_context_rejected": "رفضت Context.dev مفتاح API هذا لكونه غير صالح أو منتهي الصلاحية.",
+  "val_or_rejected": "رفض OpenRouter هذا المفتاح لكونه غير صالح أو ملغى.",
+  "val_treg_rejected": "رفضت treg.to هذا الرمز لكونه غير صالح أو منتهي الصلاحية.",
+  "val_unsupported": "هذا المزوّد غير مستخدم من هذا الوكيل.",
+  "val_zernio_rejected": "رفضت Zernio مفتاح API هذا لكونه غير صالح أو منتهي الصلاحية."
+}

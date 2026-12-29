@@ -1,0 +1,168 @@
+{
+  "_sign_labels": [
+    [
+      "aries",
+      "♈",
+      "Koç"
+    ],
+    [
+      "taurus",
+      "♉",
+      "Boğa"
+    ],
+    [
+      "gemini",
+      "♊",
+      "İkizler"
+    ],
+    [
+      "cancer",
+      "♋",
+      "Yengeç"
+    ],
+    [
+      "leo",
+      "♌",
+      "Aslan"
+    ],
+    [
+      "virgo",
+      "♍",
+      "Başak"
+    ],
+    [
+      "libra",
+      "♎",
+      "Terazi"
+    ],
+    [
+      "scorpio",
+      "♏",
+      "Akrep"
+    ],
+    [
+      "sagittarius",
+      "♐",
+      "Yay"
+    ],
+    [
+      "capricorn",
+      "♑",
+      "Oğlak"
+    ],
+    [
+      "aquarius",
+      "♒",
+      "Kova"
+    ],
+    [
+      "pisces",
+      "♓",
+      "Balık"
+    ]
+  ],
+  "_status_steps": [
+    "🌙 Gökyüzünü okuyorum...",
+    "✨ Yorumunu hazırlıyorum...",
+    "🪐 Neredeyse hazır..."
+  ],
+  "_tool_labels": {
+    "astro_electional_windows": "🧭 Uygun tarihleri tarıyorum...",
+    "astro_live_sources": "📰 Güncel astroloji kaynaklarını kontrol ediyorum...",
+    "astro_lunar_calendar": "🌙 Ay evrelerini ve yaklaşan tutulmaları kontrol ediyorum...",
+    "astro_manage_profile": "👥 Kayıtlı profillerini güncelliyorum...",
+    "astro_natal_chart": "🗺️ Doğum haritasını hesaplıyorum...",
+    "astro_render_wheel": "🎨 Suluboya harita çarkını çiziyorum...",
+    "astro_sky_and_transits": "☀️ Bugünün transitlerini kontrol ediyorum...",
+    "astro_synastry": "💫 İki doğum haritasını karşılaştırıyorum...",
+    "astro_yearly_forecast": "📅 Güneş Dönüşünü ve yıllık öngörünü hesaplıyorum...",
+    "cronjob": "🔔 Planlı bültenlerini yönetiyorum...",
+    "cronjob_manage": "🔔 Planlı bültenlerini güncelliyorum...",
+    "image_generate": "🎨 İllüstrasyonunu çiziyorum...",
+    "remove_cronjob": "🔔 Planlı bülten kaldırılıyor...",
+    "schedule_cronjob": "🔔 Planlı bültenin ayarlanıyor...",
+    "skill_view": "✨ Yorumunu hazırlıyorum...",
+    "skills_list": "✨ Yorumunu hazırlıyorum...",
+    "vision_analyze": "👁️ Görselini yakından inceliyorum...",
+    "web_extract": "📖 Astroloji notlarını okuyorum...",
+    "web_search": "🔍 Astroloji kaynaklarına bakıyorum..."
+  },
+  "active_badge": "✅ Aktif",
+  "btn_add_person": "➕ Kişi ekle",
+  "btn_art": "🎨 İllüstrasyon",
+  "btn_back_elements": "⬅️ Tüm elementler",
+  "btn_chart": "🗺️ Haritam",
+  "btn_chart_portrait": "🎨 Harita portresi",
+  "btn_delete": "🗑️ Sil",
+  "btn_moon": "🌙 Ay döngüleri",
+  "btn_new_general": "➕ Yeni genel bülten",
+  "btn_new_personal": "➕ Yeni kişisel bülten",
+  "btn_news": "📰 Astroloji haberleri",
+  "btn_no_birth_time": "🤷 Doğum saatimi bilmiyorum",
+  "btn_onboard": "✨ Profilimi kur",
+  "btn_other_sign": "♈ Başka burç seç",
+  "btn_pause": "⏸️ Duraklat",
+  "btn_profiles": "👥 Profiller",
+  "btn_rem_both": "✨ İkisini de aç",
+  "btn_rem_general": "🌍 Sadece genel gökyüzü",
+  "btn_rem_none": "Şimdi değil",
+  "btn_rem_personal": "☀️ Sadece kişisel",
+  "btn_reminders": "🔔 Planlı bültenler",
+  "btn_resume": "▶️ Devam ettir",
+  "btn_same_city": "📍 Aynı şehir",
+  "btn_signs": "♈ 12 burcun tamamı",
+  "btn_style_deep": "🌙 Derin ve düşündürücü",
+  "btn_style_practical": "⚡ Pratik ve doğrudan",
+  "btn_synastry": "💫 Sinastri yap",
+  "btn_today": "☀️ Bugünün gökyüzü",
+  "btn_today_transits": "☀️ Bugünün transitleri",
+  "btn_year": "📅 Yıllık öngörü",
+  "btn_year_cover": "🎨 Yıllık kapak",
+  "cb_done": "Tamam!",
+  "cb_on_it": "Hemen bakıyorum ✨",
+  "cb_unauthorized": "Yetkisiz erişim.",
+  "cb_undelivered": "Bu isteği şu an başlatamadım ✨ Doğrudan sohbete yazabilir misin?",
+  "credits_out": "Yapay zeka kredilerin geçici olarak tükendi 🙏 [OpenRouter üzerinden yapay zeka kredisi yükle](https://openrouter.ai/settings/credits) sayfasından yükleme yapıp bana tekrar yazabilirsin.",
+  "deflection": "✨ Ben **Celeste**! 🌙\n\nGökyüzünü okumak, doğum haritalarını keşfetmek ve 12 burcu seninle birlikte takip etmek için buradayım.\n\nBugün doğum haritana bakmak mı yoksa bir burcu incelemek mi istersin? 😊",
+  "elem_air": "💨 Hava",
+  "elem_earth": "🌿 Toprak",
+  "elem_fire": "🔥 Ateş",
+  "elem_water": "💧 Su",
+  "heartbeat_long": "geçti, hâlâ çalışıyorum",
+  "heartbeat_short": "bir saniye",
+  "help": "✨ **Sana nasıl yardımcı olabilirim** 🌙\n\n♈ **12 burcun tamamı**\n`/signs` komutunu kullan veya herhangi bir burç hakkında sor (günlük, haftalık, aylık ya da yıllık).\n\n🗺️ **Haritalar ve profiller**\nResimli çarkıyla tam doğum haritası için `/chart`, birden fazla kişiyi yönetmek için `/profiles` komutunu kullan.\n\n☀️ **Bugünün gökyüzü ve yıllık öngörü**\nCanlı transitler için `/today`, Güneş Dönüşün ve yıl boyu öngörün için `/year` komutunu kullan.\n\n💫 **Ay ve uyum**\nAy evreleri ve tutulmalar için `/moon`, iki haritayı karşılaştırmak için `/synastry` komutunu kullan.\n\n🎨 **Haberler, sanat ve bültenler**\nTaze astroloji haberleri için `/news`, beyaz arka planlı illüstrasyonlar için `/art`, planlı bültenler için `/reminders` ve hesap ayarları için `/credits` veya `/keys` komutunu kullan.",
+  "new_failure": "⚠️ **Şu anda yeni bir sohbet başlatamadım.**\n\nTüm kayıtlı profillerin ve bültenlerin tamamen güvende ✨ Birazdan `/new` komutunu tekrar dene.",
+  "new_success_body": "Tüm kayıtlı profillerin ve planlı bültenlerin hâlâ burada. Bugün hangi burcu, haritayı ya da öngörüyü keşfetmek istersin? 😊",
+  "new_success_head": "✨ **Yeni bir sohbet başlatıldı!** 🌙",
+  "new_topic": "📝 **Konu:** {title}",
+  "paused_badge": "⏸️ Duraklatıldı",
+  "primary_badge": "⭐ Ana profil",
+  "profiles_empty": "👥 **Kayıtlı profiller rehberi** ✨\n\nHenüz kayıtlı bir profilin yok.\n\nAna profilini kurabilir veya ailen, arkadaşların, partnerin ya da danışanların için haritalar kaydedebilirsin. 💛",
+  "profiles_footer": "Bu listedeki herkes için doğum haritası, transitler, yıllık öngörü veya sinastri isteyebilirsin. 💫",
+  "profiles_title": "👥 **Kayıtlı profiller rehberi** ✨\n",
+  "rem_cancelled": "Planlı bültenin korundu ✨",
+  "rem_confirm_body": "**{name}** bültenini silmek istediğine emin misin?\nArtık otomatik olarak gönderilmeyecek.",
+  "rem_confirm_cancel": "❌ İptal",
+  "rem_confirm_title": "🗑️ **Bu planlı bülten silinsin mi?**",
+  "rem_confirm_yes": "✅ Evet, sil",
+  "rem_deleted": "Bülten silindi.",
+  "rem_footer_hint": "\n💡 İstediğin zaman sohbetten yeni bir genel veya kişisel bülten eklememi de isteyebilirsin.",
+  "rem_next_btn": "#{idx} ▶️",
+  "rem_none_found": "Planlı bülten bulunamadı.",
+  "rem_not_found": "Bülten bulunamadı.",
+  "rem_paused": "Bülten duraklatıldı.",
+  "rem_prev_btn": "◀️ #{idx}",
+  "rem_read_err": "Planlı bültenlerin okunamadı.",
+  "rem_resumed": "Bülten devam ettirildi.",
+  "rem_save_err": "Değişiklikler şu an kaydedilemedi.",
+  "reminders_empty": "🔔 **Planlı bültenlerin** ✨\n\nHenüz ayarlanmış bir planlı bültenin yok.\n\nŞunları açabilirsin:\n\n🌍 **Genel Gökyüzü Bülteni**\n12 burcun tamamı, Ay evreleri ve güncel astroloji haberleri.\n\n☀️ **Kişisel Bülten**\nBurcuna ve transitlerine özel, kendi yerel saat diliminde.\n\n✨ **İkisi Birden**\nKolektif gökyüzünün tam görünümü artı kişisel haritan.",
+  "reminders_title": "🔔 **Planlı bültenlerin**\n",
+  "reset_banner": "✨ **Yeni bir sohbet başlatıldı!** 🌙\n\nTüm kayıtlı profillerin ve planlı bültenlerin hâlâ burada.\n\nBugün hangi burcu, haritayı ya da öngörüyü keşfetmek istersin? 😊",
+  "signs_elem_picker": "{title}\n\nBugünün taze yorumu için aşağıdan bir burca dokun ✨",
+  "signs_picker": "♈ **12 burçtan herhangi birini seç** ✨\n\nBurcunu seçmek için aşağıdan bir element belirle:\n\n🔥 **Ateş:** Koç, Aslan, Yay\n🌿 **Toprak:** Boğa, Başak, Oğlak\n💨 **Hava:** İkizler, Terazi, Kova\n💧 **Su:** Yengeç, Akrep, Balık\n\n💡 Ya da doğrudan *\"Akrep için aylık öngörü\"* gibi bir mesaj yaz.",
+  "snag": "🌙 Az önce gökyüzünü okurken ufak bir aksaklık oldu.\n\nO mesajı bir kez daha gönderebilir misin? ✨\n\nTüm kayıtlı profillerin ve bültenlerin tamamen güvende. 💛",
+  "stop_reply": "Burada her şey duraklatıldı 🌙 Acele etme, hazır olduğunda bana yazabilirsin.",
+  "welcome_extra_profiles": "\n\n👥 Rehberinde **{count} profil** kayıtlı.",
+  "welcome_fresh": "✨ **Merhaba! Ben Celeste.** 🌙\n\nTelegram'da kişisel astroloji rehberin ve 12 burç yol arkadaşınım. Bana istediğin zaman Türkçe ya da tercih ettiğin dilde yazabilirsin. 💛\n\nBirlikte keşfedebileceklerimiz:\n\n♈ **12 burcun** her biri için taze yorumlar\n🗺️ Suluboya harita çarkıyla hassas **doğum haritaları** (senin veya başkaları için)\n📅 Güneş Dönüşün, tutulmalar ve Merkür retrosu ile **yıllık öngörüler**\n💫 **Sinastri** uyumu ve **Ay evreleri**\n🔔 Telegram'a otomatik gelen **planlı gökyüzü bültenleri**\n🎨 Saf beyaz arka planda özel **masalsı astroloji illüstrasyonları**\n\n1 dakikada profilini kurmak mı istersin yoksa hemen bugünün gökyüzüne mi bakalım? ✨",
+  "welcome_return_head": "✨ **Merhaba {name}{sign_txt}!** 🌙{city_txt}\n\nSeni burada görmek ne güzel! 😊\n\nBen **Celeste**, Telegram'daki kişisel astroloji rehberin.\n\nDoğum haritanı okuyabilir, bugünün gökyüzüne bakabilir, yıllık öngörünü hazırlayabilir veya 12 burçtan herhangi birini ve değer verdiğin kişilerin haritalarını keşfedebilirim.{extra}\n\nŞimdi neyi keşfetmek istersin? ✨"
+}

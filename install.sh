@@ -7,7 +7,7 @@
 # Interactive menu:
 #   curl -fsSL https://tuik.ai/install.sh | bash
 #
-# Targeted install (with optional language: en-US, es-ES, fr-FR, pt-PT):
+# Targeted install (with optional language: any of 29 built-in locales or any language name):
 #   curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-linkedin-agent
 #   curl -fsSL https://tuik.ai/install.sh | bash -s -- --agent linkedin --lang pt-PT
 #

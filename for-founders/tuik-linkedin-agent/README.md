@@ -97,7 +97,7 @@ Chat naturally or tap a shortcut from the Telegram menu:
 
 ## 🌍 Languages
 
-Works in **English (`en-US`)**, **Spanish (`es-ES`)**, **French (`fr-FR`)**, and **European Portuguese (`pt-PT`)**. Pick your default language during setup (defaults to English), or simply write or send voice notes in any of these 4 languages and the agent replies and drafts in that language.
+Works in any language. Pick from 29 built-in languages during setup (or type any other language), and write or send voice notes in another language anytime.
 
 ---
 

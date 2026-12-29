@@ -1,0 +1,119 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "Horoskoptolkningar, röstmeddelanden & anpassade illustrationer"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "Omdömen från G2, Google Maps & Reddit + varumärkesdata",
+      "openrouter": "Konkurrentanalys, webbsökning & röstmeddelanden",
+      "treg": "Företagsdata om konkurrenter, LinkedIn- & X-research"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "Engelskträning med röst & text"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM & Google Sheets",
+      "openrouter": "Prospektresearch, röstmeddelanden & chatt",
+      "treg": "Leadsökning, företagsdata & verifierade kontakter",
+      "zernio": "Godkänd kontakt på LinkedIn & X"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "Utkast, röstmeddelanden, webbresearch & inläggsbilder",
+      "treg": "Research av profiler och inlägg på LinkedIn & X",
+      "zernio": "Publicering & schemaläggning på LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "Chatt, röstmeddelanden, foton & föräldraguider"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "Chatt, produktspecifikationer, skärmdumpar & Notion-uppdateringar"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook & Google Docs/Drive",
+      "openrouter": "CV-granskning, kandidatmatchning & röstmeddelanden",
+      "treg": "Kandidatsökning på LinkedIn & kontaktverifiering"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive & Slack",
+      "openrouter": "Anteckningar, röstmemo, fotoläsning & dagliga sammanfattningar",
+      "treg": "Kontakt- & företagsresearch inför dina möten"
+    }
+  },
+  "billing_admin_only": "Endast ägaren kan se användning och kostnader.",
+  "billing_admin_only_short": "Endast ägaren kan se kostnader.",
+  "billing_all_time": "Total kostnad:",
+  "billing_at_a_glance": "Snabböversikt",
+  "billing_cb_showing": "Visar {label}",
+  "billing_chats_count": "{n} chattar",
+  "billing_conversations": "Konversationer:",
+  "billing_est_spend": "Beräknad kostnad:",
+  "billing_footer_prefix": "Fullständiga detaljer & kvitton:",
+  "billing_limit_rem": "Återstående saldo:",
+  "billing_link_activity": "OpenRouter-aktivitet",
+  "billing_link_credits": "Krediter & saldo",
+  "billing_of_limit": "{rem} av {lim}",
+  "billing_or_header": "OpenRouter-konto",
+  "billing_period": "Period:",
+  "billing_this_agent": "Denna agent",
+  "billing_title": "💳 Användning & kostnader: {agent}",
+  "btn_open_billing": "💳 Öppna OpenRouter-fakturering ↗",
+  "btn_period_daily": "📅 Dag",
+  "btn_period_monthly": "🗓️ Månad",
+  "btn_period_weekly": "📆 Vecka",
+  "desc_composio": "Gmail, Outlook, kalender & arbetsappar",
+  "desc_context_dev": "Omdömen från G2, Google Maps & Reddit",
+  "desc_openrouter": "Chatt, röstmeddelanden & webbsökning",
+  "desc_treg": "Sökning på LinkedIn, X & företag",
+  "desc_zernio": "Publicering & kontakt på LinkedIn",
+  "keys_btn_cancel": "✖️ Avbryt",
+  "keys_btn_enter_slack": "{emoji} Ange {label}-nyckel",
+  "keys_btn_get_key": "Hämta {label}-nyckel ↗",
+  "keys_cancelled": "Avbrutet. Inga API-nycklar ändrades.",
+  "keys_cancelled_toast": "Avbrutet",
+  "keys_card_footer_1": "Tryck på en knapp nedan för att lägga till eller uppdatera en nyckel, eller klistra in den direkt i chatten.",
+  "keys_card_footer_2": "Nycklar kan läggas till eller ersättas när som helst (borttagning stöds inte via chatten).",
+  "keys_card_title": "🔑 API-nycklar: {agent}",
+  "keys_delete_tip": "Tips: radera ditt föregående meddelande ovan så att inga nycklar ligger kvar i chatthistoriken.",
+  "keys_invalid_kept": "Din befintliga {label}-konfiguration lämnades orörd. Dubbelkolla nyckeln och klistra in den igen (eller kör /keys).",
+  "keys_invalid_slack_modal": "Din befintliga {label}-konfiguration lämnades orörd. Kör `/keys` för att försöka igen.",
+  "keys_modal_body": "Klistra in din *{label}* API-nyckel nedan. Den verifieras direkt mot {label} och sparas privat utan att synas i Slacks chatthistorik.\nBehöver du en nyckel? <{url}|Hämta {label}-nyckel ↗>",
+  "keys_modal_close": "Avbryt",
+  "keys_modal_label": "{label} API-nyckel",
+  "keys_modal_ph": "Klistra in din API-nyckel här",
+  "keys_modal_submit": "Verifiera & spara",
+  "keys_modal_title_add": "Lägg till {label}",
+  "keys_modal_title_update": "Uppdatera {label}",
+  "keys_owner_only": "Endast ägaren kan lägga till eller uppdatera API-nycklar.",
+  "keys_owner_only_short": "Endast ägaren kan uppdatera nycklar.",
+  "keys_paste_next_toast": "Klistra in din {label}-nyckel härnäst",
+  "keys_prompt_body_1": "Klistra in din {label_bold} API-nyckel som nästa meddelande.",
+  "keys_prompt_body_2": "Jag verifierar den direkt, sparar den privat på din enhet och håller den borta från vanliga chattar.",
+  "keys_prompt_title_add": "Lägg till {label}-nyckel",
+  "keys_prompt_title_update": "Uppdatera {label}-nyckel",
+  "keys_provider_not_supported": "{label} används inte av denna agent. Här är nycklarna du kan hantera här:\n\n",
+  "keys_provider_not_supported_short": "Används inte av denna agent.",
+  "keys_remove_refusal": "Du kan lägga till eller uppdatera API-nycklar här när som helst, men borttagning via chatten stöds inte. För att byta konto klistrar du bara in en ny nyckel som ersätter den gamla.",
+  "keys_save_active": "Den är aktiv direkt.",
+  "keys_save_unreachable": "Tjänsten gick tillfälligt inte att nå för direktkontroll, så säg till om något inte ansluter.",
+  "keys_save_unverified": "✅ {label_bold}-nyckel {action} ({masked}).",
+  "keys_save_verified": "✅ {label_bold}-nyckel {action} och verifierad ({masked}).",
+  "keys_status_connected": "🟢 Ansluten ({masked})",
+  "keys_status_not_set": "⚪ Inte inställd",
+  "keys_unknown_provider": "Okänd leverantör '{raw}'. Välj en nedan:\n\n",
+  "keys_verb_add": "Lägg till",
+  "keys_verb_added": "tillagd",
+  "keys_verb_update": "Uppdatera",
+  "keys_verb_updated": "uppdaterad",
+  "not_authorized": "Ej behörig.",
+  "period_daily": "Dagligen (24h)",
+  "period_monthly": "Månatligen (30d)",
+  "period_weekly": "Veckovis (7d)",
+  "val_bad_shape": "Det ser inte ut som en giltig API-nyckel (nycklar får inte innehålla mellanslag eller vara kortare än 12 tecken).",
+  "val_composio_connect_rejected": "Composio avvisade den Connect-nyckeln som ogiltig eller utgången.",
+  "val_composio_rejected": "Composio avvisade den API-nyckeln som ogiltig eller utgången.",
+  "val_context_rejected": "Context.dev avvisade den API-nyckeln som ogiltig eller utgången.",
+  "val_or_rejected": "OpenRouter avvisade den nyckeln som ogiltig eller återkallad.",
+  "val_treg_rejected": "treg.to avvisade den token som ogiltig eller utgången.",
+  "val_unsupported": "Denna leverantör används inte av denna agent.",
+  "val_zernio_rejected": "Zernio avvisade den API-nyckeln som ogiltig eller utgången."
+}

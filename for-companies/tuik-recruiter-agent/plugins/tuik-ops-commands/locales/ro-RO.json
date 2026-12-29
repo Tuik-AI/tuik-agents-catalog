@@ -1,0 +1,119 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "Interpretări astrologice, mesaje vocale și ilustrații personalizate"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "Recenzii din G2, Google Maps și Reddit + date de brand",
+      "openrouter": "Analiză de competitori, căutare web și mesaje vocale",
+      "treg": "Date despre companii concurente, cercetare LinkedIn și X"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "Exersare engleză vocal și scris"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM și Google Sheets",
+      "openrouter": "Cercetare prospecți, mesaje vocale și chat",
+      "treg": "Descoperire lead-uri, date despre companii și contacte verificate",
+      "zernio": "Outreach aprobat pe LinkedIn și X"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "Ciorne, mesaje vocale, cercetare web și imagini pentru postări",
+      "treg": "Cercetare profiluri și postări pe LinkedIn și X",
+      "zernio": "Publicare și programare pe LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "Chat, mesaje vocale, fotografii și ghiduri pentru părinți"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "Chat, specificații de produs, capturi de ecran și actualizări Notion"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook și Google Docs/Drive",
+      "openrouter": "Citire CV-uri, potrivire candidați și mesaje vocale",
+      "treg": "Căutare candidați pe LinkedIn și verificare contacte"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive și Slack",
+      "openrouter": "Notițe, mesaje vocale, citire fotografii și rezumate zilnice",
+      "treg": "Cercetare contacte și companii înainte de apeluri"
+    }
+  },
+  "billing_admin_only": "Doar proprietarul poate vedea utilizarea și cheltuielile.",
+  "billing_admin_only_short": "Doar proprietarul vede cheltuielile.",
+  "billing_all_time": "Cheltuieli totale:",
+  "billing_at_a_glance": "Rezumat rapid",
+  "billing_cb_showing": "Afișare: {label}",
+  "billing_chats_count": "{n} conversații",
+  "billing_conversations": "Conversații:",
+  "billing_est_spend": "Cheltuieli estimate:",
+  "billing_footer_prefix": "Detalii complete și chitanțe:",
+  "billing_limit_rem": "Sold rămas:",
+  "billing_link_activity": "Activitate OpenRouter",
+  "billing_link_credits": "Credite și sold",
+  "billing_of_limit": "{rem} din {lim}",
+  "billing_or_header": "Cont OpenRouter",
+  "billing_period": "Perioadă:",
+  "billing_this_agent": "Acest agent",
+  "billing_title": "💳 Utilizare și cheltuieli: {agent}",
+  "btn_open_billing": "💳 Deschide facturarea OpenRouter ↗",
+  "btn_period_daily": "📅 Zilnic",
+  "btn_period_monthly": "🗓️ Lunar",
+  "btn_period_weekly": "📆 Săptămânal",
+  "desc_composio": "Gmail, Outlook, calendar și aplicații de lucru",
+  "desc_context_dev": "Recenzii din G2, Google Maps și Reddit",
+  "desc_openrouter": "Chat, mesaje vocale și căutare web",
+  "desc_treg": "Căutare pe LinkedIn, X și companii",
+  "desc_zernio": "Publicare și outreach pe LinkedIn",
+  "keys_btn_cancel": "✖️ Anulează",
+  "keys_btn_enter_slack": "{emoji} Introdu cheia {label}",
+  "keys_btn_get_key": "Obține cheia {label} ↗",
+  "keys_cancelled": "Anulat. Nicio cheie API nu a fost modificată.",
+  "keys_cancelled_toast": "Anulat",
+  "keys_card_footer_1": "Apasă un buton de mai jos pentru a adăuga sau actualiza o cheie, ori lipește-o direct în chat.",
+  "keys_card_footer_2": "Cheile pot fi adăugate sau înlocuite oricând (eliminarea cheilor nu este disponibilă din chat).",
+  "keys_card_title": "🔑 Chei API: {agent}",
+  "keys_delete_tip": "Sfat: șterge mesajul tău anterior de mai sus pentru a nu păstra chei în istoricul chatului.",
+  "keys_invalid_kept": "Configurația ta actuală pentru {label} a rămas neschimbată. Verifică din nou cheia și lipește-o iar (sau rulează /keys).",
+  "keys_invalid_slack_modal": "Configurația ta actuală pentru {label} a rămas neschimbată. Rulează `/keys` pentru a încerca din nou.",
+  "keys_modal_body": "Lipește mai jos cheia ta API *{label}*. Este verificată direct cu {label} și salvată privat fără a apărea în istoricul Slack.\nAi nevoie de o cheie? <{url}|Obține cheia {label} ↗>",
+  "keys_modal_close": "Anulează",
+  "keys_modal_label": "Cheie API {label}",
+  "keys_modal_ph": "Lipește cheia API aici",
+  "keys_modal_submit": "Verifică și salvează",
+  "keys_modal_title_add": "Adaugă {label}",
+  "keys_modal_title_update": "Actualizează {label}",
+  "keys_owner_only": "Doar proprietarul poate adăuga sau actualiza chei API.",
+  "keys_owner_only_short": "Doar proprietarul actualizează chei.",
+  "keys_paste_next_toast": "Lipește acum cheia {label}",
+  "keys_prompt_body_1": "Lipește cheia ta API {label_bold} în mesajul următor.",
+  "keys_prompt_body_2": "O verific imediat, o salvez privat pe dispozitivul tău și o țin departe de conversațiile obișnuite.",
+  "keys_prompt_title_add": "Adaugă cheia {label}",
+  "keys_prompt_title_update": "Actualizează cheia {label}",
+  "keys_provider_not_supported": "{label} nu este folosit de acest agent. Iată cheile pe care le poți gestiona aici:\n\n",
+  "keys_provider_not_supported_short": "Nefolosit de acest agent.",
+  "keys_remove_refusal": "Poți adăuga sau actualiza chei API aici oricând, dar eliminarea cheilor din chat nu este suportată. Pentru a schimba contul, lipește pur și simplu o cheie nouă care o va înlocui pe cea actuală.",
+  "keys_save_active": "Este activă imediat.",
+  "keys_save_unreachable": "Serviciul a fost scurt indisponibil pentru verificarea în timp real, așa că anunță-mă dacă ceva nu se conectează.",
+  "keys_save_unverified": "✅ Cheia {label_bold} a fost {action} ({masked}).",
+  "keys_save_verified": "✅ Cheia {label_bold} a fost {action} și verificată ({masked}).",
+  "keys_status_connected": "🟢 Conectat ({masked})",
+  "keys_status_not_set": "⚪ Nesetată",
+  "keys_unknown_provider": "Furnizor necunoscut '{raw}'. Alege unul mai jos:\n\n",
+  "keys_verb_add": "Adaugă",
+  "keys_verb_added": "adăugată",
+  "keys_verb_update": "Actualizează",
+  "keys_verb_updated": "actualizată",
+  "not_authorized": "Neautorizat.",
+  "period_daily": "Zilnic (24h)",
+  "period_monthly": "Lunar (30z)",
+  "period_weekly": "Săptămânal (7z)",
+  "val_bad_shape": "Nu pare o cheie API validă (cheile nu pot conține spații și nu pot avea mai puțin de 12 caractere).",
+  "val_composio_connect_rejected": "Composio a respins acea cheie Connect ca fiind invalidă sau expirată.",
+  "val_composio_rejected": "Composio a respins acea cheie API ca fiind invalidă sau expirată.",
+  "val_context_rejected": "Context.dev a respins acea cheie API ca fiind invalidă sau expirată.",
+  "val_or_rejected": "OpenRouter a respins acea cheie ca fiind invalidă sau revocată.",
+  "val_treg_rejected": "treg.to a respins acel token ca fiind invalid sau expirat.",
+  "val_unsupported": "Acest furnizor nu este folosit de acest agent.",
+  "val_zernio_rejected": "Zernio a respins acea cheie API ca fiind invalidă sau expirată."
+}

@@ -23,7 +23,15 @@ MAX_LOG_ENTRIES = 500
 MAX_USER_CRONS = 5
 
 VALID_PARENT_ROLES = frozenset({"mom", "dad", "parent", ""})
-VALID_LANGUAGES = frozenset({"en", "es", "pt", "pt-PT", "fr", "de", "it", "nl", ""})
+VALID_LANGUAGES = frozenset({
+    "",
+    "en", "es", "pt", "fr", "de", "it", "nl", "sv", "nb", "no", "da", "pl", "cs", "ro",
+    "uk", "ru", "tr", "zh", "ja", "ko", "hi", "id", "vi", "th", "ar", "he",
+    "en-US", "en-GB", "es-ES", "es-MX", "pt-PT", "pt-BR", "fr-FR", "de-DE", "it-IT",
+    "nl-NL", "sv-SE", "nb-NO", "da-DK", "pl-PL", "cs-CZ", "ro-RO", "uk-UA", "ru-RU",
+    "tr-TR", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "hi-IN", "id-ID", "vi-VN", "th-TH",
+    "ar-SA", "he-IL",
+})
 VALID_LOG_CATEGORIES = frozenset({
     "feed",
     "sleep",
@@ -197,9 +205,7 @@ def update_parent_info(args: dict[str, Any], path: Path | None = None) -> dict[s
             return {"ok": False, "message": "parent_role must be 'mom', 'dad', or 'parent'."}
         parent["role"] = role
     if "language" in args and args["language"] is not None:
-        lang = _clean_str(args["language"], 12)
-        if lang not in VALID_LANGUAGES:
-            return {"ok": False, "message": "language must be one of: en, es, pt, pt-PT, fr, de, it, nl."}
+        lang = _clean_str(args["language"], 40)
         parent["language"] = lang
     if "timezone" in args and args["timezone"] is not None:
         parent["timezone"] = _clean_str(args["timezone"], 64) or "UTC"

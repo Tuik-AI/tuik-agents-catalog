@@ -132,36 +132,40 @@ def queue_pending_removal(
         return dict(entry)
 
 
-_CANCEL_LABELS: dict[str, str] = {
-    "en": "✖️ Cancel",
-    "es": "✖️ Cancelar",
-    "fr": "✖️ Annuler",
-    "pt": "✖️ Cancelar",
+_DEFAULT_RM_BUTTONS: dict[str, str] = {
+    "rm_btn_cancel": "✖️ Cancel",
+    "rm_btn_approve_rm_prefix": "🗑 Approve ",
+    "rm_btn_approve_act_prefix": "✅ Approve ",
+    "rm_btn_default_rm": "Remove",
+    "rm_btn_default_act": "Action",
 }
-_APPROVE_RM_PREFIX: dict[str, str] = {
-    "en": "🗑 Approve ",
-    "es": "🗑 Aprobar ",
-    "fr": "🗑 Approuver ",
-    "pt": "🗑 Aprovar ",
-}
-_APPROVE_ACT_PREFIX: dict[str, str] = {
-    "en": "✅ Approve ",
-    "es": "✅ Aprobar ",
-    "fr": "✅ Approuver ",
-    "pt": "✅ Aprovar ",
-}
-_DEFAULT_RM_LABEL: dict[str, str] = {
-    "en": "Remove",
-    "es": "Eliminar",
-    "fr": "Supprimer",
-    "pt": "Remover",
-}
-_DEFAULT_ACT_LABEL: dict[str, str] = {
-    "en": "Action",
-    "es": "Acción",
-    "fr": "Action",
-    "pt": "Ação",
-}
+
+_I18N_CACHE: dict[str, Any] = {}
+
+
+def _load_tb_i18n(profile_dir: Path | None) -> Any | None:
+    base = profile_dir if profile_dir is not None else Path(__file__).resolve().parents[1]
+    key = str(base)
+    if key in _I18N_CACHE:
+        return _I18N_CACHE[key]
+    i18n_path = base / "plugins" / "tuikbrain-telegram" / "_i18n.py"
+    if not i18n_path.is_file():
+        _I18N_CACHE[key] = None
+        return None
+    try:
+        import importlib.util
+
+        spec = importlib.util.spec_from_file_location("tuikbrain_rm_approval_i18n", i18n_path)
+        if spec is None or spec.loader is None:
+            _I18N_CACHE[key] = None
+            return None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _I18N_CACHE[key] = mod
+        return mod
+    except Exception:
+        _I18N_CACHE[key] = None
+        return None
 
 
 def _resolve_lang_code(profile_dir: Path | None = None, lang: str | None = None) -> str:
@@ -184,8 +188,20 @@ def _resolve_lang_code(profile_dir: Path | None = None, lang: str | None = None)
                     if s.startswith("TUIK_AGENT_LANG="):
                         raw = s.split("=", 1)[1].strip().strip("\"'")
                         break
-    prefix = raw.replace("_", "-").split("-", 1)[0].lower()
-    return prefix if prefix in _CANCEL_LABELS else "en"
+    mod = _load_tb_i18n(profile_dir)
+    if mod is not None:
+        return str(mod.normalize_lang(raw))
+    return raw or "en-US"
+
+
+def _rm_label(key: str, profile_dir: Path | None = None, lang: str | None = None) -> str:
+    mod = _load_tb_i18n(profile_dir)
+    if mod is not None:
+        resolved = _resolve_lang_code(profile_dir, lang)
+        val = mod.t(key, lang=resolved)
+        if val:
+            return val
+    return _DEFAULT_RM_BUTTONS[key]
 
 
 def consume_unattached_pending(
@@ -259,10 +275,9 @@ def build_approval_button_rows(
     lang: str | None = None,
 ) -> list[list[dict[str, str]]]:
     """Build Telegram inline rows (max 2 pairs = 4 buttons) with Cancel FIRST."""
-    code = _resolve_lang_code(profile_dir, lang)
-    cancel_lbl = _CANCEL_LABELS[code]
-    approve_prefix = _APPROVE_RM_PREFIX[code]
-    default_lbl = _DEFAULT_RM_LABEL[code]
+    cancel_lbl = _rm_label("rm_btn_cancel", profile_dir, lang)
+    approve_prefix = _rm_label("rm_btn_approve_rm_prefix", profile_dir, lang)
+    default_lbl = _rm_label("rm_btn_default_rm", profile_dir, lang)
     rows: list[list[dict[str, str]]] = []
     for item in pending_items[:2]:
         tok = str(item.get("token") or "").strip()
@@ -324,10 +339,9 @@ def build_external_action_button_rows(
     lang: str | None = None,
 ) -> list[list[dict[str, str]]]:
     """Build Telegram inline Cancel / Approve rows (max 2 pairs = 4 buttons) for staged external app writes."""
-    code = _resolve_lang_code(profile_dir, lang)
-    cancel_lbl = _CANCEL_LABELS[code]
-    approve_prefix = _APPROVE_ACT_PREFIX[code]
-    default_lbl = _DEFAULT_ACT_LABEL[code]
+    cancel_lbl = _rm_label("rm_btn_cancel", profile_dir, lang)
+    approve_prefix = _rm_label("rm_btn_approve_act_prefix", profile_dir, lang)
+    default_lbl = _rm_label("rm_btn_default_act", profile_dir, lang)
     rows: list[list[dict[str, str]]] = []
     for item in pending_items[:2]:
         tok = str(item.get("token") or "").strip()

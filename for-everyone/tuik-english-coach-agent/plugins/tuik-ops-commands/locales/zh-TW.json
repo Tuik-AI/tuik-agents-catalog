@@ -1,0 +1,119 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "星盤解析、語音訊息與客製插圖"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "G2、Google Maps 與 Reddit 評論及品牌資料",
+      "openrouter": "競品分析、網頁查詢與語音訊息",
+      "treg": "競品公司資料、LinkedIn 與 X 研究"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "語音與文字英文練習"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail、Outlook、CRM 與 Google Sheets",
+      "openrouter": "潛客研究、語音訊息與對話",
+      "treg": "潛客開發、公司資料與已驗證聯絡人",
+      "zernio": "經核准的 LinkedIn 與 X 開發聯繫"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "撰寫草稿、語音訊息、網頁研究與貼文配圖",
+      "treg": "LinkedIn 與 X 個人檔案及貼文研究",
+      "zernio": "LinkedIn 發文與排程"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "對話、語音訊息、照片判讀與育兒指南"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "對話、產品規格、螢幕截圖與 Notion 更新"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail、Outlook 與 Google Docs/Drive",
+      "openrouter": "履歷閱讀、候選人配對與語音訊息",
+      "treg": "LinkedIn 候選人搜尋與聯絡資訊驗證"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail、Calendar、Notion、Drive 與 Slack",
+      "openrouter": "筆記、語音備忘、照片讀取與每日摘要",
+      "treg": "會前聯絡人與公司背景查詢"
+    }
+  },
+  "billing_admin_only": "只有擁有者可以檢視用量與花費。",
+  "billing_admin_only_short": "只有擁有者可檢視花費。",
+  "billing_all_time": "累計花費：",
+  "billing_at_a_glance": "快速摘要",
+  "billing_cb_showing": "目前顯示：{label}",
+  "billing_chats_count": "{n} 次對話",
+  "billing_conversations": "對話數：",
+  "billing_est_spend": "預估花費：",
+  "billing_footer_prefix": "完整明細與收據：",
+  "billing_limit_rem": "剩餘額度：",
+  "billing_link_activity": "OpenRouter 活動紀錄",
+  "billing_link_credits": "點數與餘額",
+  "billing_of_limit": "{rem} / {lim}",
+  "billing_or_header": "OpenRouter 帳號",
+  "billing_period": "期間：",
+  "billing_this_agent": "此代理助理",
+  "billing_title": "💳 用量與花費：{agent}",
+  "btn_open_billing": "💳 開啟 OpenRouter 帳單 ↗",
+  "btn_period_daily": "📅 每日",
+  "btn_period_monthly": "🗓️ 每月",
+  "btn_period_weekly": "📆 每週",
+  "desc_composio": "Gmail、Outlook、行事曆與工作應用",
+  "desc_context_dev": "G2、Google Maps 與 Reddit 評論",
+  "desc_openrouter": "對話、語音訊息與網頁查詢",
+  "desc_treg": "LinkedIn、X 與公司資料查詢",
+  "desc_zernio": "LinkedIn 發文與開發聯繫",
+  "keys_btn_cancel": "✖️ 取消",
+  "keys_btn_enter_slack": "{emoji} 輸入 {label} 金鑰",
+  "keys_btn_get_key": "取得 {label} 金鑰 ↗",
+  "keys_cancelled": "已取消，未變更任何 API 金鑰。",
+  "keys_cancelled_toast": "已取消",
+  "keys_card_footer_1": "點選下方按鈕以新增或更新金鑰，或直接將金鑰貼在對話中。",
+  "keys_card_footer_2": "您可以隨時新增或取代金鑰（不支援從對話中移除金鑰）。",
+  "keys_card_title": "🔑 API 金鑰：{agent}",
+  "keys_delete_tip": "小提醒：請刪除您上方的上一則訊息，避免金鑰留在對話紀錄中。",
+  "keys_invalid_kept": "您現有的 {label} 設定保持不變。請再次確認金鑰並重新貼上（或執行 /keys）。",
+  "keys_invalid_slack_modal": "您現有的 {label} 設定保持不變。請執行 `/keys` 再試一次。",
+  "keys_modal_body": "請在下方貼上您的 *{label}* API 金鑰。系統會直接向 {label} 驗證並私密儲存，不會出現在 Slack 對話紀錄中。\n需要金鑰嗎？<{url}|取得 {label} 金鑰 ↗>",
+  "keys_modal_close": "取消",
+  "keys_modal_label": "{label} API 金鑰",
+  "keys_modal_ph": "在此貼上您的 API 金鑰",
+  "keys_modal_submit": "驗證並儲存",
+  "keys_modal_title_add": "新增 {label}",
+  "keys_modal_title_update": "更新 {label}",
+  "keys_owner_only": "只有擁有者可以新增或更新 API 金鑰。",
+  "keys_owner_only_short": "只有擁有者可更新金鑰。",
+  "keys_paste_next_toast": "請在下一則訊息貼上 {label} 金鑰",
+  "keys_prompt_body_1": "請在下一則訊息中貼上您的 {label_bold} API 金鑰。",
+  "keys_prompt_body_2": "我會立即驗證並私密儲存在您的裝置上，不會留在一般對話中。",
+  "keys_prompt_title_add": "新增 {label} 金鑰",
+  "keys_prompt_title_update": "更新 {label} 金鑰",
+  "keys_provider_not_supported": "此代理助理未使用 {label}。以下是您可在此管理的金鑰：\n\n",
+  "keys_provider_not_supported_short": "此代理助理未使用此服務。",
+  "keys_remove_refusal": "您隨時可以在這裡新增或更新 API 金鑰，但不支援從對話中移除金鑰。若要切換帳號，只要貼上新金鑰取代現有金鑰即可。",
+  "keys_save_active": "已立即生效。",
+  "keys_save_unreachable": "該服務暫時無法即時複查，若有任何連線異常請再告訴我。",
+  "keys_save_unverified": "✅ 已{action} {label_bold} 金鑰（{masked}）。",
+  "keys_save_verified": "✅ 已{action}並驗證 {label_bold} 金鑰（{masked}）。",
+  "keys_status_connected": "🟢 已連結（{masked}）",
+  "keys_status_not_set": "⚪ 未設定",
+  "keys_unknown_provider": "未知的服務商 '{raw}'。請從下方選擇：\n\n",
+  "keys_verb_add": "新增",
+  "keys_verb_added": "新增",
+  "keys_verb_update": "更新",
+  "keys_verb_updated": "更新",
+  "not_authorized": "沒有權限。",
+  "period_daily": "每日（24小時）",
+  "period_monthly": "每月（30天）",
+  "period_weekly": "每週（7天）",
+  "val_bad_shape": "這看起來不像有效的 API 金鑰（金鑰不可包含空白，且長度不能少於 12 個字元）。",
+  "val_composio_connect_rejected": "Composio 拒絕了這組 Connect 金鑰，可能無效或已過期。",
+  "val_composio_rejected": "Composio 拒絕了這組 API 金鑰，可能無效或已過期。",
+  "val_context_rejected": "Context.dev 拒絕了這組 API 金鑰，可能無效或已過期。",
+  "val_or_rejected": "OpenRouter 拒絕了這組金鑰，可能無效或已撤銷。",
+  "val_treg_rejected": "treg.to 拒絕了這組權杖，可能無效或已過期。",
+  "val_unsupported": "此代理助理未使用該服務商。",
+  "val_zernio_rejected": "Zernio 拒絕了這組 API 金鑰，可能無效或已過期。"
+}

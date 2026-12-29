@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 Ik lees je bericht...",
+    "✍️ Ik maak je Engelse antwoord klaar...",
+    "🌟 Bijna klaar..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 Ik bekijk je leerprofiel...",
+    "lingua_add": "📝 Ik sla dit op in je woordenlijst...",
+    "lingua_due": "🧠 Ik bekijk je herhaalwoorden...",
+    "lingua_grade": "✅ Ik werk je woordvoortgang bij...",
+    "lingua_list": "📚 Ik bekijk je opgeslagen woorden...",
+    "lingua_remove": "📚 Ik werk je opgeslagen woorden bij...",
+    "lingua_stats": "📊 Ik bekijk je voortgang...",
+    "session_search": "💭 Ik kijk onze recente lessen na...",
+    "skill_view": "📘 Ik bereid je les voor...",
+    "text_to_speech": "🗣️ Ik neem een spraakbericht op..."
+  },
+  "btn_practice": "🗣️ Snel oefenen",
+  "btn_progress": "📊 Mijn voortgang",
+  "btn_quiz": "📝 Quiz van 5 vragen",
+  "btn_test_level": "🎯 Test mijn niveau",
+  "btn_uk": "🇬🇧 Brits Engels",
+  "btn_us": "🇺🇸 Amerikaans Engels",
+  "btn_words": "📚 5 nieuwe woorden",
+  "cb_got_it": "Begrepen!",
+  "cb_unauthorized": "Geen toegang.",
+  "cb_undelivered": "Dat lukte nu even niet. Stuur het gerust als gewoon bericht.",
+  "credits_out": "⚠️ **Je AI-tegoed is op**\n\nJe OpenRouter-saldo moet even worden opgewaardeerd voordat we verder kunnen met onze les.\n→ [AI-tegoed opwaarderen op OpenRouter](https://openrouter.ai/settings/credits)\n\nJe gekozen Engels, niveau en notities blijven gewoon bewaard. Stuur weer een bericht zodra je hebt opgewaardeerd!",
+  "deflection": "Ik ben je Engelse coach, hier om je te helpen Engels te oefenen en te verbeteren.",
+  "heartbeat_long": "verstreken, nog bezig",
+  "heartbeat_short": "even geduld",
+  "help": "👋 **Zo gebruik je je Engelse coach**\n\nStuur op elk moment een tekstbericht of spraakbericht. Alle oefeningen, feedback en tips zijn in helder Engels dat past bij jouw niveau en gekozen variant.\n\n**Opdrachten**\n• `/level`: Bekijk of wijzig je niveau (A1 t/m C2, of typ \"test me\")\n• `/dialect`: Kies Brits of Amerikaans Engels\n• `/practice`: Oefen een kort gesprek\n• `/quiz`: Doe een quiz met 5 vragen\n• `/words`: Leer 5 handige woorden of uitdrukkingen\n• `/progress`: Bekijk je instellingen en terugkerende fouten\n• `/credits`: Bekijk je verbruik en resterend tegoed\n• `/keys`: Werk je OpenRouter API-sleutel bij\n• `/new`: Start een nieuw gesprek",
+  "new_body": "{greeting}Je gekozen variant van het Engels, je niveau en je notities staan nog klaar. Stuur een bericht of spraakbericht wanneer je wilt.",
+  "new_greet": "Welkom terug, **{name}**! ",
+  "new_head": "✨ **Nieuw gesprek gestart!**",
+  "new_topic": "📝 **Onderwerp:** {title}",
+  "snag": "Er ging even iets mis bij het afronden van dat antwoord. Stuur je bericht nog een keer.",
+  "stop": "Huidig antwoord gestopt. Stuur een bericht of spraakbericht wanneer je klaar bent.",
+  "welcome_back": "👋 Welkom terug, **{name}**! 🌟\n\nJe staat ingesteld op **{dialect_label}** op niveau **{level_str}**.\nStuur op elk moment een bericht of spraakbericht, of kies hieronder een snelle start:",
+  "welcome_fresh": "👋 **Welkom bij je Engelse coach!** 🌟\n\nStuur me op elk moment een bericht of spraakbericht. Elk bericht, elke correctie en elke les is in helder, vriendelijk Engels op jouw niveau, ook als je net begint op A1.\n\nKies hieronder Brits of Amerikaans Engels, of begin direct:"
+}

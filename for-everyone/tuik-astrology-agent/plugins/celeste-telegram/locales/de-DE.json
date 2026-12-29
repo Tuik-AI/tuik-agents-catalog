@@ -1,0 +1,168 @@
+{
+  "_sign_labels": [
+    [
+      "aries",
+      "♈",
+      "Widder"
+    ],
+    [
+      "taurus",
+      "♉",
+      "Stier"
+    ],
+    [
+      "gemini",
+      "♊",
+      "Zwillinge"
+    ],
+    [
+      "cancer",
+      "♋",
+      "Krebs"
+    ],
+    [
+      "leo",
+      "♌",
+      "Löwe"
+    ],
+    [
+      "virgo",
+      "♍",
+      "Jungfrau"
+    ],
+    [
+      "libra",
+      "♎",
+      "Waage"
+    ],
+    [
+      "scorpio",
+      "♏",
+      "Skorpion"
+    ],
+    [
+      "sagittarius",
+      "♐",
+      "Schütze"
+    ],
+    [
+      "capricorn",
+      "♑",
+      "Steinbock"
+    ],
+    [
+      "aquarius",
+      "♒",
+      "Wassermann"
+    ],
+    [
+      "pisces",
+      "♓",
+      "Fische"
+    ]
+  ],
+  "_status_steps": [
+    "🌙 Ich lese den Himmel...",
+    "✨ Ich stelle deine Deutung zusammen...",
+    "🪐 Gleich fertig..."
+  ],
+  "_tool_labels": {
+    "astro_electional_windows": "🧭 Suche nach günstigen Terminen...",
+    "astro_live_sources": "📰 Prüfe aktuelle Astrologie-Quellen...",
+    "astro_lunar_calendar": "🌙 Prüfe Mondphasen und kommende Finsternisse...",
+    "astro_manage_profile": "👥 Aktualisiere deine gespeicherten Profile...",
+    "astro_natal_chart": "🗺️ Berechne das Geburtshoroskop...",
+    "astro_render_wheel": "🎨 Zeichne dein Aquarell-Horoskoprad...",
+    "astro_sky_and_transits": "☀️ Prüfe die heutigen Transite...",
+    "astro_synastry": "💫 Vergleiche beide Geburtshoroskope...",
+    "astro_yearly_forecast": "📅 Berechne dein Solarhoroskop und deine Jahresvorschau...",
+    "cronjob": "🔔 Verwalte deine geplanten Briefings...",
+    "cronjob_manage": "🔔 Aktualisiere deine geplanten Briefings...",
+    "image_generate": "🎨 Male deine Illustration...",
+    "remove_cronjob": "🔔 Entferne geplantes Briefing...",
+    "schedule_cronjob": "🔔 Richte dein geplantes Briefing ein...",
+    "skill_view": "✨ Bereite deine Deutung vor...",
+    "skills_list": "✨ Bereite deine Deutung vor...",
+    "vision_analyze": "👁️ Schaue mir dein Bild genau an...",
+    "web_extract": "📖 Lese astrologische Hinweise...",
+    "web_search": "🔍 Suche nach astrologischen Quellen..."
+  },
+  "active_badge": "✅ Aktiv",
+  "btn_add_person": "➕ Person hinzufügen",
+  "btn_art": "🎨 Illustration",
+  "btn_back_elements": "⬅️ Alle Elemente",
+  "btn_chart": "🗺️ Mein Horoskop",
+  "btn_chart_portrait": "🎨 Horoskop-Porträt",
+  "btn_delete": "🗑️ Löschen",
+  "btn_moon": "🌙 Mondzyklen",
+  "btn_new_general": "➕ Allgemeines Briefing",
+  "btn_new_personal": "➕ Persönliches Briefing",
+  "btn_news": "📰 Astro-News",
+  "btn_no_birth_time": "🤷 Geburtszeit unbekannt",
+  "btn_onboard": "✨ Profil einrichten",
+  "btn_other_sign": "♈ Anderes Zeichen",
+  "btn_pause": "⏸️ Pausieren",
+  "btn_profiles": "👥 Profile",
+  "btn_rem_both": "✨ Beide aktivieren",
+  "btn_rem_general": "🌍 Nur allgemeiner Himmel",
+  "btn_rem_none": "Jetzt nicht",
+  "btn_rem_personal": "☀️ Nur persönlich",
+  "btn_reminders": "🔔 Geplante Briefings",
+  "btn_resume": "▶️ Fortsetzen",
+  "btn_same_city": "📍 Gleiche Stadt",
+  "btn_signs": "♈ Alle 12 Zeichen",
+  "btn_style_deep": "🌙 Tief und nachdenklich",
+  "btn_style_practical": "⚡ Praktisch und direkt",
+  "btn_synastry": "💫 Synastrie starten",
+  "btn_today": "☀️ Heutiger Himmel",
+  "btn_today_transits": "☀️ Heutige Transite",
+  "btn_year": "📅 Jahresvorschau",
+  "btn_year_cover": "🎨 Jahres-Cover",
+  "cb_done": "Erledigt!",
+  "cb_on_it": "Bin dran ✨",
+  "cb_unauthorized": "Nicht autorisiert.",
+  "cb_undelivered": "Ich konnte diese Anfrage gerade nicht starten ✨ Kannst du sie direkt in den Chat schreiben?",
+  "credits_out": "Deine KI-Guthaben sind vorübergehend aufgebraucht 🙏 Du kannst unter [KI-Guthaben bei OpenRouter aufladen](https://openrouter.ai/settings/credits) aufladen und mir dann wieder schreiben.",
+  "deflection": "✨ Ich bin **Celeste**! 🌙\n\nIch bin für dich da, um den Himmel zu lesen, Geburtshoroskope zu erkunden und alle 12 Sternzeichen zu begleiten.\n\nMöchtest du heute dein Horoskop ansehen oder ein Sternzeichen abfragen? 😊",
+  "elem_air": "💨 Luft",
+  "elem_earth": "🌿 Erde",
+  "elem_fire": "🔥 Feuer",
+  "elem_water": "💧 Wasser",
+  "heartbeat_long": "vergangen, noch in Arbeit",
+  "heartbeat_short": "einen kleinen Moment",
+  "help": "✨ **Wobei ich dir helfen kann** 🌙\n\n♈ **Alle 12 Sternzeichen**\nNutze `/signs` oder frage nach jedem beliebigen Zeichen (Tag, Woche, Monat oder Jahr).\n\n🗺️ **Horoskope und Profile**\nNutze `/chart` für ein vollständiges Geburtshoroskop mit illustriertem Rad und `/profiles`, um mehrere Personen zu verwalten.\n\n☀️ **Heutiger Himmel und Jahresvorschau**\nNutze `/today` für aktuelle Transite und `/year` für dein Solarhoroskop samt Jahresausblick.\n\n💫 **Mond und Partnerschaft**\nNutze `/moon` für Mondphasen und Finsternisse sowie `/synastry`, um zwei Horoskope zu vergleichen.\n\n🎨 **News, Kunst und Briefings**\nNutze `/news` für frische Astrologie-News, `/art` für Illustrationen auf weißem Hintergrund, `/reminders` für geplante Briefings und `/credits` oder `/keys` für Kontoeinstellungen.",
+  "new_failure": "⚠️ **Ich konnte gerade kein neues Gespräch starten.**\n\nAlle deine gespeicherten Profile und Briefings sind vollkommen sicher ✨ Probier `/new` gleich noch einmal.",
+  "new_success_body": "Alle deine gespeicherten Profile und geplanten Briefings sind noch genau da. Welches Sternzeichen, Horoskop oder welche Vorschau möchtest du heute erkunden? 😊",
+  "new_success_head": "✨ **Neues Gespräch gestartet!** 🌙",
+  "new_topic": "📝 **Thema:** {title}",
+  "paused_badge": "⏸️ Pausiert",
+  "primary_badge": "⭐ Hauptprofil",
+  "profiles_empty": "👥 **Gespeicherte Profile** ✨\n\nDu hast noch keine gespeicherten Profile.\n\nDu kannst dein Hauptprofil anlegen oder Horoskope für Familie, Freunde, Partner oder Klienten speichern. 💛",
+  "profiles_footer": "Frag einfach nach einem Horoskop, Transiten, der Jahresvorschau oder einer Synastrie für jede Person auf dieser Liste. 💫",
+  "profiles_title": "👥 **Gespeicherte Profile** ✨\n",
+  "rem_cancelled": "Geplantes Briefing behalten ✨",
+  "rem_confirm_body": "Möchtest du **{name}** wirklich löschen?\nEs wird dann nicht mehr automatisch gesendet.",
+  "rem_confirm_cancel": "❌ Abbrechen",
+  "rem_confirm_title": "🗑️ **Dieses geplante Briefing löschen?**",
+  "rem_confirm_yes": "✅ Ja, löschen",
+  "rem_deleted": "Briefing gelöscht.",
+  "rem_footer_hint": "\n💡 Du kannst mich jederzeit im Chat bitten, ein neues allgemeines oder persönliches Briefing einzurichten.",
+  "rem_next_btn": "#{idx} ▶️",
+  "rem_none_found": "Keine geplanten Briefings gefunden.",
+  "rem_not_found": "Briefing nicht gefunden.",
+  "rem_paused": "Briefing pausiert.",
+  "rem_prev_btn": "◀️ #{idx}",
+  "rem_read_err": "Deine geplanten Briefings konnten nicht geladen werden.",
+  "rem_resumed": "Briefing fortgesetzt.",
+  "rem_save_err": "Änderungen konnten gerade nicht gespeichert werden.",
+  "reminders_empty": "🔔 **Deine geplanten Briefings** ✨\n\nDu hast noch keine geplanten Briefings eingerichtet.\n\nDu kannst aktivieren:\n\n🌍 **Allgemeines Himmels-Briefing**\nAlle 12 Sternzeichen, Mondphasen und aktuelle Astrologie-News.\n\n☀️ **Persönliches Briefing**\nAbgestimmt auf dein Zeichen und deine Transite, in deiner lokalen Zeitzone.\n\n✨ **Beides**\nDer volle Blick auf den kollektiven Himmel plus dein persönliches Horoskop.",
+  "reminders_title": "🔔 **Deine geplanten Briefings**\n",
+  "reset_banner": "✨ **Neues Gespräch gestartet!** 🌙\n\nAlle deine gespeicherten Profile und geplanten Briefings sind noch genau da.\n\nWelches Sternzeichen, Horoskop oder welche Vorschau möchtest du heute erkunden? 😊",
+  "signs_elem_picker": "{title}\n\nTippe unten auf ein Sternzeichen für die aktuelle Tagesvorschau ✨",
+  "signs_picker": "♈ **Wähle eines der 12 Sternzeichen** ✨\n\nWähle unten ein Element aus, um dein Zeichen zu finden:\n\n🔥 **Feuer:** Widder, Löwe, Schütze\n🌿 **Erde:** Stier, Jungfrau, Steinbock\n💨 **Luft:** Zwillinge, Waage, Wassermann\n💧 **Wasser:** Krebs, Skorpion, Fische\n\n💡 Oder schreib einfach etwas wie *\"Monatsvorschau für Skorpion\"*.",
+  "snag": "🌙 Beim Lesen des Himmels gab es gerade eine kleine Störung.\n\nKannst du mir diese Nachricht noch einmal senden? ✨\n\nAlle deine gespeicherten Profile und Briefings sind vollkommen sicher. 💛",
+  "stop_reply": "Hier ist alles pausiert 🌙 Lass dir Zeit und schreib mir einfach, wenn du bereit bist.",
+  "welcome_extra_profiles": "\n\n👥 Du hast **{count} Profile** in deinem Verzeichnis gespeichert.",
+  "welcome_fresh": "✨ **Hallo! Ich bin Celeste.** 🌙\n\nIch bin deine persönliche Astrologie-Begleiterin für alle 12 Sternzeichen auf Telegram. Schreib mir jederzeit auf Deutsch oder in deiner Wunschsprache. 💛\n\nDas können wir gemeinsam entdecken:\n\n♈ Aktuelle Deutungen für jedes der **12 Sternzeichen**\n🗺️ Präzise **Geburtshoroskope** mit Aquarell-Horoskoprad (für dich oder andere)\n📅 **Jahresvorschauen** mit deinem Solarhoroskop, Finsternissen und rückläufigem Merkur\n💫 **Synastrie** für Beziehungen und **Mondphasen**\n🔔 **Geplante Himmels-Briefings**, automatisch direkt in Telegram\n🎨 Individuelle **astrologische Bilderbuch-Illustrationen** auf rein weißem Hintergrund\n\nMöchtest du dein Profil in 1 Minute einrichten oder direkt den heutigen Himmel erkunden? ✨",
+  "welcome_return_head": "✨ **Hallo {name}{sign_txt}!** 🌙{city_txt}\n\nWie schön, dich hier zu sehen! 😊\n\nIch bin **Celeste**, deine persönliche Astrologie-Begleiterin auf Telegram.\n\nIch kann dein Geburtshoroskop deuten, den heutigen Himmel prüfen, deine Jahresvorschau erstellen oder jedes der 12 Sternzeichen und Horoskope für Menschen, die dir wichtig sind, erkunden.{extra}\n\nWas möchtest du jetzt entdecken? ✨"
+}

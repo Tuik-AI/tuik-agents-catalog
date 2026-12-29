@@ -17,7 +17,7 @@
 
 Most horoscope apps recycle vague one-liners, hide your birth chart behind pricey subscriptions, and never let you save charts for your partner, kids, or close friends in one private place.
 
-**Astrology Agent** is a private astrology companion on Telegram built at [tuik.ai](https://tuik.ai). It supports **English, Spanish, French, and European Portuguese** out of the box (and switches automatically when you write or send a voice note in your preferred language). Every planetary degree, Rising sign, eclipse, and Solar Return is calculated with real astronomical precision, paired with watercolor chart wheels and storybook illustrations on a pure white background. Everything runs on your own server with **just one OpenRouter key**.
+**Astrology Agent** is a private astrology companion on Telegram built at [tuik.ai](https://tuik.ai). It works in any language (pick from 29 built-in languages during setup or type any other language, and switch anytime by text or voice note). Every planetary degree, Rising sign, eclipse, and Solar Return is calculated with real astronomical precision, paired with watercolor chart wheels and storybook illustrations on a pure white background. Everything runs on your own server with **just one OpenRouter key**.
 
 ---
 

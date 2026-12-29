@@ -1,0 +1,168 @@
+{
+  "_sign_labels": [
+    [
+      "aries",
+      "♈",
+      "Bélier"
+    ],
+    [
+      "taurus",
+      "♉",
+      "Taureau"
+    ],
+    [
+      "gemini",
+      "♊",
+      "Gémeaux"
+    ],
+    [
+      "cancer",
+      "♋",
+      "Cancer"
+    ],
+    [
+      "leo",
+      "♌",
+      "Lion"
+    ],
+    [
+      "virgo",
+      "♍",
+      "Vierge"
+    ],
+    [
+      "libra",
+      "♎",
+      "Balance"
+    ],
+    [
+      "scorpio",
+      "♏",
+      "Scorpion"
+    ],
+    [
+      "sagittarius",
+      "♐",
+      "Sagittaire"
+    ],
+    [
+      "capricorn",
+      "♑",
+      "Capricorne"
+    ],
+    [
+      "aquarius",
+      "♒",
+      "Verseau"
+    ],
+    [
+      "pisces",
+      "♓",
+      "Poissons"
+    ]
+  ],
+  "_status_steps": [
+    "🌙 Lecture du ciel en cours...",
+    "✨ Je prépare ta lecture...",
+    "🪐 Presque prêt..."
+  ],
+  "_tool_labels": {
+    "astro_electional_windows": "🧭 Recherche des meilleurs créneaux...",
+    "astro_live_sources": "📰 Consultation des sources astrologiques...",
+    "astro_lunar_calendar": "🌙 Vérification des phases lunaires et éclipses...",
+    "astro_manage_profile": "👥 Mise à jour de tes profils...",
+    "astro_natal_chart": "🗺️ Calcul du thème natal...",
+    "astro_render_wheel": "🎨 Dessin de ta roue aquarelle...",
+    "astro_sky_and_transits": "☀️ Lecture des transits du jour...",
+    "astro_synastry": "💫 Comparaison des deux thèmes...",
+    "astro_yearly_forecast": "📅 Calcul de ta Révolution Solaire et de l'année...",
+    "cronjob": "🔔 Gestion de tes résumés programmés...",
+    "cronjob_manage": "🔔 Mise à jour de tes résumés programmés...",
+    "image_generate": "🎨 Création de ton illustration...",
+    "remove_cronjob": "🔔 Suppression du résumé programmé...",
+    "schedule_cronjob": "🔔 Mise en place de ton résumé programmé...",
+    "skill_view": "✨ Préparation de ta lecture...",
+    "skills_list": "✨ Préparation de ta lecture...",
+    "vision_analyze": "👁️ Examen de ton image...",
+    "web_extract": "📖 Lecture des notes astrologiques...",
+    "web_search": "🔍 Recherche de repères astrologiques..."
+  },
+  "active_badge": "✅ Actif",
+  "btn_add_person": "➕ Ajouter une personne",
+  "btn_art": "🎨 Illustration",
+  "btn_back_elements": "⬅️ Tous les éléments",
+  "btn_chart": "🗺️ Mon thème",
+  "btn_chart_portrait": "🎨 Portrait du thème",
+  "btn_delete": "🗑️ Supprimer",
+  "btn_moon": "🌙 Cycles lunaires",
+  "btn_new_general": "➕ Nouveau résumé général",
+  "btn_new_personal": "➕ Nouveau résumé perso",
+  "btn_news": "📰 Actus astro",
+  "btn_no_birth_time": "🤷 Je ne connais pas mon heure",
+  "btn_onboard": "✨ Configurer mon profil",
+  "btn_other_sign": "♈ Choisir un autre signe",
+  "btn_pause": "⏸️ Pause",
+  "btn_profiles": "👥 Profils",
+  "btn_rem_both": "✨ Activer les deux",
+  "btn_rem_general": "🌍 Ciel général seul",
+  "btn_rem_none": "Pas maintenant",
+  "btn_rem_personal": "☀️ Personnel seul",
+  "btn_reminders": "🔔 Résumés programmés",
+  "btn_resume": "▶️ Reprendre",
+  "btn_same_city": "📍 Même ville",
+  "btn_signs": "♈ Les 12 signes",
+  "btn_style_deep": "🌙 Profond et réflexif",
+  "btn_style_practical": "⚡ Pratique et direct",
+  "btn_synastry": "💫 Faire une synastrie",
+  "btn_today": "☀️ Ciel du jour",
+  "btn_today_transits": "☀️ Transits du jour",
+  "btn_year": "📅 Prévisions annuelles",
+  "btn_year_cover": "🎨 Couverture de l'année",
+  "cb_done": "C'est fait !",
+  "cb_on_it": "Je regarde ✨",
+  "cb_unauthorized": "Non autorisé.",
+  "cb_undelivered": "Je n'ai pas pu lancer cette demande à l'instant ✨ Peux-tu me l'écrire directement ici ?",
+  "credits_out": "Tes crédits IA sont temporairement épuisés 🙏 Tu peux recharger sur [Recharger mes crédits OpenRouter](https://openrouter.ai/settings/credits) puis m'écrire à nouveau.",
+  "deflection": "✨ Je suis **Céleste** ! 🌙\n\nJe suis là pour lire le ciel, explorer les thèmes natals et suivre les 12 signes avec toi.\n\nTu veux voir ton thème ou consulter un signe aujourd'hui ? 😊",
+  "elem_air": "💨 Air",
+  "elem_earth": "🌿 Terre",
+  "elem_fire": "🔥 Feu",
+  "elem_water": "💧 Eau",
+  "heartbeat_long": "écoulé, toujours en cours",
+  "heartbeat_short": "un petit instant",
+  "help": "✨ **Comment je peux t'aider** 🌙\n\n♈ **Les 12 signes**\nUtilise `/signs` ou demande n'importe quel signe (jour, semaine, mois ou année).\n\n🗺️ **Thèmes et profils**\nUtilise `/chart` pour un thème natal complet avec roue illustrée et `/profiles` pour gérer plusieurs personnes.\n\n☀️ **Ciel du jour et année à venir**\nUtilise `/today` pour tes transits du moment et `/year` pour ta Révolution Solaire et tes prévisions annuelles.\n\n💫 **Lune et compatibilité**\nUtilise `/moon` pour les phases lunaires et éclipses, et `/synastry` pour comparer deux thèmes.\n\n🎨 **Actus, art et résumés**\nUtilise `/news` pour l'actualité astrologique, `/art` pour une illustration sur fond blanc, `/reminders` pour tes résumés programmés et `/credits` ou `/keys` pour ton compte.",
+  "new_failure": "⚠️ **Je n'ai pas pu lancer une nouvelle conversation à l'instant.**\n\nTous tes profils et résumés restent en sécurité ✨ Réessaie `/new` dans un moment.",
+  "new_success_body": "Tous tes profils enregistrés et résumés programmés restent bien en place. Quel signe, thème ou prévision veux-tu explorer aujourd'hui ? 😊",
+  "new_success_head": "✨ **Nouvelle conversation lancée !** 🌙",
+  "new_topic": "📝 **Sujet :** {title}",
+  "paused_badge": "⏸️ En pause",
+  "primary_badge": "⭐ Principal",
+  "profiles_empty": "👥 **Répertoire des profils enregistrés** ✨\n\nTu n'as encore aucun profil enregistré.\n\nTu peux configurer ton profil principal ou enregistrer les thèmes de ta famille, ton partenaire, tes amis ou tes clients. 💛",
+  "profiles_footer": "Demande un thème natal, les transits, les prévisions de l'année ou une synastrie pour n'importe qui sur cette liste. 💫",
+  "profiles_title": "👥 **Répertoire des profils enregistrés** ✨\n",
+  "rem_cancelled": "Résumé conservé ✨",
+  "rem_confirm_body": "Tu confirmes vouloir supprimer **{name}** ?\nIl ne sera plus envoyé automatiquement.",
+  "rem_confirm_cancel": "❌ Annuler",
+  "rem_confirm_title": "🗑️ **Supprimer ce résumé programmé ?**",
+  "rem_confirm_yes": "✅ Oui, supprimer",
+  "rem_deleted": "Résumé supprimé.",
+  "rem_footer_hint": "\n💡 Tu peux aussi me demander directement dans le chat d'ajouter un nouveau résumé général ou personnel.",
+  "rem_next_btn": "#{idx} ▶️",
+  "rem_none_found": "Aucun résumé programmé trouvé.",
+  "rem_not_found": "Résumé introuvable.",
+  "rem_paused": "Résumé mis en pause.",
+  "rem_prev_btn": "◀️ #{idx}",
+  "rem_read_err": "Impossible de lire tes résumés programmés.",
+  "rem_resumed": "Résumé réactivé.",
+  "rem_save_err": "Impossible d'enregistrer les changements pour l'instant.",
+  "reminders_empty": "🔔 **Tes résumés programmés** ✨\n\nTu n'as encore aucun résumé programmé.\n\nTu peux activer :\n\n🌍 **Résumé Général du Ciel**\nLes 12 signes, les phases de la Lune et les actus astrologiques.\n\n☀️ **Résumé Personnel**\nAxé sur ton signe et tes transits, dans ton fuseau horaire.\n\n✨ **Les deux**\nUne vue complète du ciel collectif et de ton thème personnel.",
+  "reminders_title": "🔔 **Tes résumés programmés**\n",
+  "reset_banner": "✨ **Nouvelle conversation lancée !** 🌙\n\nTous tes profils enregistrés et résumés programmés restent bien en place.\n\nQuel signe, thème ou prévision veux-tu explorer aujourd'hui ? 😊",
+  "signs_elem_picker": "{title}\n\nAppuie sur un signe ci-dessous pour voir les prévisions du jour ✨",
+  "signs_picker": "♈ **Choisis n'importe lequel des 12 signes** ✨\n\nChoisis un élément ci-dessous pour sélectionner ton signe :\n\n🔥 **Feu :** Bélier, Lion, Sagittaire\n🌿 **Terre :** Taureau, Vierge, Capricorne\n💨 **Air :** Gémeaux, Balance, Verseau\n💧 **Eau :** Cancer, Scorpion, Poissons\n\n💡 Ou écris par exemple *\"prévisions du mois pour le Scorpion\"*.",
+  "snag": "🌙 J'ai eu un petit contretemps en lisant le ciel à l'instant.\n\nPeux-tu me renvoyer ce message ? ✨\n\nTous tes profils et résumés enregistrés sont bien en sécurité. 💛",
+  "stop_reply": "C'est en pause ici 🌙 Prends ton temps et écris-moi quand tu veux.",
+  "welcome_extra_profiles": "\n\n👥 Tu as **{count} profils** enregistrés dans ton répertoire.",
+  "welcome_fresh": "✨ **Salut ! Je suis Céleste.** 🌙\n\nJe suis ton guide d'astrologie personnel et des 12 signes sur Telegram. Écris-moi en français, anglais, espagnol ou portugais quand tu veux. 💛\n\nVoici ce que nous pouvons explorer ensemble :\n\n♈ Prévisions fraîches pour chacun des **12 signes du zodiaque**\n🗺️ **Thèmes natals** précis avec roue aquarelle (pour toi ou tes proches)\n📅 **Prévisions annuelles** avec Révolution Solaire, éclipses et Mercure rétrograde\n💫 **Synastrie** de compatibilité et **phases de la Lune**\n🔔 **Résumés programmés du ciel** envoyés directement sur Telegram\n🎨 **Illustrations astrologiques** style album sur fond blanc pur\n\nVeux-tu configurer ton profil en 1 minute ou regarder le ciel d'aujourd'hui tout de suite ? ✨",
+  "welcome_return_head": "✨ **Salut {name}{sign_txt} !** 🌙{city_txt}\n\nRavi de te revoir ici ! 😊\n\nJe suis **Céleste**, ton guide d'astrologie sur Telegram.\n\nJe peux lire ton thème natal, regarder le ciel du jour, préparer ton année ou explorer n'importe lequel des 12 signes et les thèmes de tes proches.{extra}\n\nQu'est-ce qui te ferait envie maintenant ? ✨"
+}

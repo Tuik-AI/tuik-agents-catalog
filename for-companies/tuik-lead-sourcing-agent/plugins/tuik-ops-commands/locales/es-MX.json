@@ -1,0 +1,119 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "Lecturas astrales, notas de voz e ilustraciones personalizadas"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "Reseñas de G2, Google Maps y Reddit + datos de marca",
+      "openrouter": "Análisis de competencia, búsqueda web y notas de voz",
+      "treg": "Datos de empresas competidoras e investigación en LinkedIn y X"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "Práctica de inglés por voz y texto"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM y Google Sheets",
+      "openrouter": "Investigación de prospectos, notas de voz y chat",
+      "treg": "Búsqueda de leads, datos de empresas y contactos verificados",
+      "zernio": "Prospección aprobada en LinkedIn y X"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "Borradores, notas de voz, búsqueda web e imágenes para posts",
+      "treg": "Investigación de perfiles y publicaciones en LinkedIn y X",
+      "zernio": "Publicación y programación en LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "Chat, notas de voz, fotos y guías de crianza"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "Chat, especificaciones, capturas de pantalla y cambios en Notion"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook y Google Docs/Drive",
+      "openrouter": "Lectura de CVs, perfilamiento de candidatos y notas de voz",
+      "treg": "Búsqueda de candidatos en LinkedIn y verificación de contactos"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive y Slack",
+      "openrouter": "Notas, audios, lectura de fotos y resúmenes diarios",
+      "treg": "Investigación de contactos y empresas antes de tus llamadas"
+    }
+  },
+  "billing_admin_only": "Solo el propietario puede ver el uso y los gastos.",
+  "billing_admin_only_short": "Solo el propietario puede ver los gastos.",
+  "billing_all_time": "Gasto total:",
+  "billing_at_a_glance": "Resumen rápido",
+  "billing_cb_showing": "Mostrando {label}",
+  "billing_chats_count": "{n} chats",
+  "billing_conversations": "Conversaciones:",
+  "billing_est_spend": "Gasto estimado:",
+  "billing_footer_prefix": "Detalles completos y recibos:",
+  "billing_limit_rem": "Saldo disponible:",
+  "billing_link_activity": "Actividad en OpenRouter",
+  "billing_link_credits": "Créditos y saldo",
+  "billing_of_limit": "{rem} de {lim}",
+  "billing_or_header": "Cuenta de OpenRouter",
+  "billing_period": "Período:",
+  "billing_this_agent": "Este agente",
+  "billing_title": "💳 Uso y gastos: {agent}",
+  "btn_open_billing": "💳 Abrir facturación de OpenRouter ↗",
+  "btn_period_daily": "📅 Diario",
+  "btn_period_monthly": "🗓️ Mensual",
+  "btn_period_weekly": "📆 Semanal",
+  "desc_composio": "Gmail, Outlook, calendario y apps de trabajo",
+  "desc_context_dev": "Reseñas de G2, Google Maps y Reddit",
+  "desc_openrouter": "Chat, notas de voz y búsquedas web",
+  "desc_treg": "Búsqueda en LinkedIn, X y empresas",
+  "desc_zernio": "Publicación y mensajes en LinkedIn",
+  "keys_btn_cancel": "✖️ Cancelar",
+  "keys_btn_enter_slack": "{emoji} Ingresar clave de {label}",
+  "keys_btn_get_key": "Obtener clave de {label} ↗",
+  "keys_cancelled": "Cancelado. No se modificó ninguna clave de API.",
+  "keys_cancelled_toast": "Cancelado",
+  "keys_card_footer_1": "Toca un botón abajo para agregar o actualizar una clave, o pégala directo en el chat.",
+  "keys_card_footer_2": "Puedes agregar o reemplazar claves cuando quieras (eliminar claves no está disponible desde el chat).",
+  "keys_card_title": "🔑 Claves de API: {agent}",
+  "keys_delete_tip": "Tip: borra tu mensaje anterior para no dejar claves en el historial del chat.",
+  "keys_invalid_kept": "Tu configuración actual de {label} quedó intacta. Revisa bien la clave y vuelve a pegarla (o usa /keys).",
+  "keys_invalid_slack_modal": "Tu configuración actual de {label} quedó intacta. Usa `/keys` para intentar de nuevo.",
+  "keys_modal_body": "Pega abajo tu clave de API de *{label}*. Se valida directo con {label} y se guarda en privado sin aparecer en el historial de Slack.\n¿Necesitas una clave? <{url}|Obtener clave de {label} ↗>",
+  "keys_modal_close": "Cancelar",
+  "keys_modal_label": "Clave de API de {label}",
+  "keys_modal_ph": "Pega tu clave de API aquí",
+  "keys_modal_submit": "Verificar y guardar",
+  "keys_modal_title_add": "Agregar {label}",
+  "keys_modal_title_update": "Actualizar {label}",
+  "keys_owner_only": "Solo el propietario puede agregar o actualizar claves de API.",
+  "keys_owner_only_short": "Solo el propietario puede actualizar claves.",
+  "keys_paste_next_toast": "Pega ahora tu clave de {label}",
+  "keys_prompt_body_1": "Pega tu clave de API de {label_bold} en el siguiente mensaje.",
+  "keys_prompt_body_2": "La valido al momento, la guardo en privado en tu dispositivo y la mantengo fuera de tus chats normales.",
+  "keys_prompt_title_add": "Agregar clave de {label}",
+  "keys_prompt_title_update": "Actualizar clave de {label}",
+  "keys_provider_not_supported": "Este agente no usa {label}. Estas son las claves que puedes administrar aquí:\n\n",
+  "keys_provider_not_supported_short": "Este agente no usa este servicio.",
+  "keys_remove_refusal": "Puedes agregar o actualizar claves de API aquí cuando quieras, pero eliminar claves no está disponible desde el chat. Para cambiar de cuenta, solo pega una clave nueva para reemplazar la actual.",
+  "keys_save_active": "Ya quedó activa.",
+  "keys_save_unreachable": "El servicio estuvo brevemente sin respuesta para validarla en vivo, avísame si algo falla al conectar.",
+  "keys_save_unverified": "✅ Clave de {label_bold} {action} ({masked}).",
+  "keys_save_verified": "✅ Clave de {label_bold} {action} y verificada ({masked}).",
+  "keys_status_connected": "🟢 Conectado ({masked})",
+  "keys_status_not_set": "⚪ Sin configurar",
+  "keys_unknown_provider": "Proveedor desconocido '{raw}'. Elige uno abajo:\n\n",
+  "keys_verb_add": "Agregar",
+  "keys_verb_added": "agregada",
+  "keys_verb_update": "Actualizar",
+  "keys_verb_updated": "actualizada",
+  "not_authorized": "Sin autorización.",
+  "period_daily": "Diario (24h)",
+  "period_monthly": "Mensual (30d)",
+  "period_weekly": "Semanal (7d)",
+  "val_bad_shape": "No parece una clave de API válida (no puede tener espacios ni medir menos de 12 caracteres).",
+  "val_composio_connect_rejected": "Composio rechazó esa clave Connect por inválida o expirada.",
+  "val_composio_rejected": "Composio rechazó esa clave de API por inválida o expirada.",
+  "val_context_rejected": "Context.dev rechazó esa clave de API por inválida o expirada.",
+  "val_or_rejected": "OpenRouter rechazó esa clave por inválida o revocada.",
+  "val_treg_rejected": "treg.to rechazó ese token por inválido o expirado.",
+  "val_unsupported": "Este agente no usa este proveedor.",
+  "val_zernio_rejected": "Zernio rechazó esa clave de API por inválida o expirada."
+}

@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 正在閱讀你的訊息...",
+    "✍️ 正在準備英文回覆...",
+    "🌟 馬上就好..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 正在查看你的學習檔案...",
+    "lingua_add": "📝 正在存進你的單字庫...",
+    "lingua_due": "🧠 正在檢查待複習的單字...",
+    "lingua_grade": "✅ 正在更新單字進度...",
+    "lingua_list": "📚 正在查看已儲存的單字...",
+    "lingua_remove": "📚 正在更新已儲存的單字...",
+    "lingua_stats": "📊 正在查看你的學習進度...",
+    "session_search": "💭 正在回顧最近的課程...",
+    "skill_view": "📘 正在準備你的課程...",
+    "text_to_speech": "🗣️ 正在錄製語音訊息..."
+  },
+  "btn_practice": "🗣️ 快速練習",
+  "btn_progress": "📊 我的進度",
+  "btn_quiz": "📝 5題小測驗",
+  "btn_test_level": "🎯 測試程度",
+  "btn_uk": "🇬🇧 英式英文",
+  "btn_us": "🇺🇸 美式英文",
+  "btn_words": "📚 5個新單字",
+  "cb_got_it": "沒問題！",
+  "cb_unauthorized": "未獲授權。",
+  "cb_undelivered": "剛剛沒辦法啟動這項操作，請直接傳訊息給我。",
+  "credits_out": "⚠️ **你的 AI 額度已用完**\n\n需要先幫 OpenRouter 餘額儲值一下，我們才能繼續上課。\n→ [前往 OpenRouter 儲值 AI 額度](https://openrouter.ai/settings/credits)\n\n你儲存的英文腔調偏好和程度紀錄都安全保留著，儲值完再傳訊息給我就好！",
+  "deflection": "我是你的英文教練，專門陪你練習並提升英文實力。",
+  "heartbeat_long": "已進行，仍在處理中",
+  "heartbeat_short": "請稍等一下",
+  "help": "👋 **如何使用你的英文教練**\n\n隨時傳文字或語音訊息都可以。所有練習、回饋與小撇步都會依照你的程度與所選腔調，以自然清楚的英文進行。\n\n**常用指令**\n• `/level`：查看或調整程度（A1 到 C2，或直接輸入 \"test me\"）\n• `/dialect`：選擇英式英文或美式英文\n• `/practice`：練習一段簡短對話\n• `/quiz`：進行 5 題小測驗\n• `/words`：學習 5 個實用單字或片語\n• `/progress`：查看你的設定與常見錯誤\n• `/credits`：查看使用量與剩餘額度\n• `/keys`：更新你的 OpenRouter API 金鑰\n• `/new`：開啟全新對話",
+  "new_body": "{greeting}你儲存的英文腔調、程度和筆記都還留著。準備好隨時傳文字或語音訊息給我。",
+  "new_greet": "歡迎回來，**{name}**！",
+  "new_head": "✨ **已開啟全新對話！**",
+  "new_topic": "📝 **主題：**{title}",
+  "snag": "完成這則回覆時遇到一點小狀況，請再傳一次你的訊息。",
+  "stop": "已停止目前的回覆。隨時傳訊息或語音就能繼續。",
+  "welcome_back": "👋 歡迎回來，**{name}**！🌟\n\n你目前設定的是 **{dialect_label}**，程度為 **{level_str}**。\n隨時傳訊息或語音過來，也可以點下方快速開始：",
+  "welcome_fresh": "👋 **歡迎來到你的英文教練！** 🌟\n\n隨時寫訊息或傳語音給我都行。就算你是從 A1 剛起步，每一則回覆、修正和課程都會用符合你程度的自然親切英文呈現。\n\n在下方選擇英式英文或美式英文，或直接開始聊天吧："
+}

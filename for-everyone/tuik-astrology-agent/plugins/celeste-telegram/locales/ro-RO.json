@@ -1,0 +1,168 @@
+{
+  "_sign_labels": [
+    [
+      "aries",
+      "♈",
+      "Berbec"
+    ],
+    [
+      "taurus",
+      "♉",
+      "Taur"
+    ],
+    [
+      "gemini",
+      "♊",
+      "Gemeni"
+    ],
+    [
+      "cancer",
+      "♋",
+      "Rac"
+    ],
+    [
+      "leo",
+      "♌",
+      "Leu"
+    ],
+    [
+      "virgo",
+      "♍",
+      "Fecioară"
+    ],
+    [
+      "libra",
+      "♎",
+      "Balanță"
+    ],
+    [
+      "scorpio",
+      "♏",
+      "Scorpion"
+    ],
+    [
+      "sagittarius",
+      "♐",
+      "Săgetător"
+    ],
+    [
+      "capricorn",
+      "♑",
+      "Capricorn"
+    ],
+    [
+      "aquarius",
+      "♒",
+      "Vărsător"
+    ],
+    [
+      "pisces",
+      "♓",
+      "Pești"
+    ]
+  ],
+  "_status_steps": [
+    "🌙 Citesc cerul...",
+    "✨ Pregătesc interpretarea ta...",
+    "🪐 Aproape gata..."
+  ],
+  "_tool_labels": {
+    "astro_electional_windows": "🧭 Caut datele favorabile...",
+    "astro_live_sources": "📰 Verific sursele astrologice actuale...",
+    "astro_lunar_calendar": "🌙 Verific fazele Lunii și eclipsele următoare...",
+    "astro_manage_profile": "👥 Actualizez profilurile tale salvate...",
+    "astro_natal_chart": "🗺️ Calculez harta natală...",
+    "astro_render_wheel": "🎨 Desenez roata astrogramei în acuarelă...",
+    "astro_sky_and_transits": "☀️ Verific tranzitele de azi...",
+    "astro_synastry": "💫 Compar cele două hărți natale...",
+    "astro_yearly_forecast": "📅 Calculez Revoluția Solară și prognoza anuală...",
+    "cronjob": "🔔 Gestionez rezumatele tale programate...",
+    "cronjob_manage": "🔔 Actualizez rezumatele tale programate...",
+    "image_generate": "🎨 Pictez ilustrația ta...",
+    "remove_cronjob": "🔔 Șterg rezumatul programat...",
+    "schedule_cronjob": "🔔 Configurez rezumatul tău programat...",
+    "skill_view": "✨ Pregătesc interpretarea ta...",
+    "skills_list": "✨ Pregătesc interpretarea ta...",
+    "vision_analyze": "👁️ Privesc cu atenție imaginea ta...",
+    "web_extract": "📖 Citesc notițele astrologice...",
+    "web_search": "🔍 Caut referințe astrologice..."
+  },
+  "active_badge": "✅ Activ",
+  "btn_add_person": "➕ Adaugă persoană",
+  "btn_art": "🎨 Ilustrație",
+  "btn_back_elements": "⬅️ Toate elementele",
+  "btn_chart": "🗺️ Harta mea",
+  "btn_chart_portrait": "🎨 Portret astrogramă",
+  "btn_delete": "🗑️ Șterge",
+  "btn_moon": "🌙 Ciclurile Lunii",
+  "btn_new_general": "➕ Nou rezumat general",
+  "btn_new_personal": "➕ Nou rezumat personal",
+  "btn_news": "📰 Știri astrologice",
+  "btn_no_birth_time": "🤷 Nu știu ora nașterii",
+  "btn_onboard": "✨ Configurează profilul",
+  "btn_other_sign": "♈ Alege altă zodie",
+  "btn_pause": "⏸️ Pune pe pauză",
+  "btn_profiles": "👥 Profiluri",
+  "btn_rem_both": "✨ Activează ambele",
+  "btn_rem_general": "🌍 Doar cerul general",
+  "btn_rem_none": "Nu acum",
+  "btn_rem_personal": "☀️ Doar personal",
+  "btn_reminders": "🔔 Rezumate programate",
+  "btn_resume": "▶️ Reia",
+  "btn_same_city": "📍 Același oraș",
+  "btn_signs": "♈ Toate cele 12 zodii",
+  "btn_style_deep": "🌙 Profund și reflexiv",
+  "btn_style_practical": "⚡ Practic și direct",
+  "btn_synastry": "💫 Fă sinastria",
+  "btn_today": "☀️ Cerul de azi",
+  "btn_today_transits": "☀️ Tranzitele de azi",
+  "btn_year": "📅 Prognoza anuală",
+  "btn_year_cover": "🎨 Coperta anului",
+  "cb_done": "Gata!",
+  "cb_on_it": "Mă ocup ✨",
+  "cb_unauthorized": "Neautorizat.",
+  "cb_undelivered": "Nu am putut porni cererea chiar acum ✨ Poți să o scrii direct în chat?",
+  "credits_out": "Creditele tale AI s-au epuizat temporar 🙏 Poți reîncărca la [Reîncarcă credite AI pe OpenRouter](https://openrouter.ai/settings/credits) și să îmi scrii din nou.",
+  "deflection": "✨ Sunt **Celeste**! 🌙\n\nSunt aici ca să citesc cerul, să explorez hărți natale și să urmăresc toate cele 12 zodii împreună cu tine.\n\nVrei să vedem harta ta natală sau să verificăm o zodie azi? 😊",
+  "elem_air": "💨 Aer",
+  "elem_earth": "🌿 Pământ",
+  "elem_fire": "🔥 Foc",
+  "elem_water": "💧 Apă",
+  "heartbeat_long": "scurse, încă lucrez",
+  "heartbeat_short": "doar o clipă",
+  "help": "✨ **Cu ce te pot ajuta** 🌙\n\n♈ **Toate cele 12 zodii**\nFolosește `/signs` sau întreabă despre orice zodie (zilnic, săptămânal, lunar sau anual).\n\n🗺️ **Hărți și profiluri**\nFolosește `/chart` pentru o hartă natală completă cu roată ilustrată și `/profiles` ca să gestionezi mai multe persoane.\n\n☀️ **Cerul de azi și prognoza anuală**\nFolosește `/today` pentru tranzitele actuale și `/year` pentru Revoluția Solară și prognoza anului următor.\n\n💫 **Luna și compatibilitatea**\nFolosește `/moon` pentru fazele Lunii și eclipse, și `/synastry` ca să compari două hărți.\n\n🎨 **Știri, artă și rezumate**\nFolosește `/news` pentru noutăți astrologice, `/art` pentru ilustrații pe fundal alb, `/reminders` pentru rezumate programate și `/credits` sau `/keys` pentru setările contului.",
+  "new_failure": "⚠️ **Nu am putut porni o conversație nouă chiar acum.**\n\nToate profilurile tale salvate și rezumatele sunt în deplină siguranță ✨ Încearcă `/new` din nou într-o clipă.",
+  "new_success_body": "Toate profilurile tale salvate și rezumatele programate sunt tot aici. Ce zodie, hartă sau prognoză vrei să explorezi azi? 😊",
+  "new_success_head": "✨ **Am început o conversație nouă!** 🌙",
+  "new_topic": "📝 **Subiect:** {title}",
+  "paused_badge": "⏸️ Pe pauză",
+  "primary_badge": "⭐ Principal",
+  "profiles_empty": "👥 **Lista de profiluri salvate** ✨\n\nNu ai încă niciun profil salvat.\n\nÎți poți configura profilul principal sau poți salva hărți pentru familie, prieteni, partener sau clienți. 💛",
+  "profiles_footer": "Cere o hartă natală, tranzite, prognoză anuală sau sinastrie pentru oricine din această listă. 💫",
+  "profiles_title": "👥 **Lista de profiluri salvate** ✨\n",
+  "rem_cancelled": "Rezumatul programat a fost păstrat ✨",
+  "rem_confirm_body": "Sigur vrei să ștergi **{name}**?\nNu se va mai trimite automat.",
+  "rem_confirm_cancel": "❌ Anulează",
+  "rem_confirm_title": "🗑️ **Ștergi acest rezumat programat?**",
+  "rem_confirm_yes": "✅ Da, șterge",
+  "rem_deleted": "Rezumat șters.",
+  "rem_footer_hint": "\n💡 Îmi poți cere oricând și în chat să adaug un nou rezumat general sau personal.",
+  "rem_next_btn": "#{idx} ▶️",
+  "rem_none_found": "Nu s-au găsit rezumate programate.",
+  "rem_not_found": "Rezumatul nu a fost găsit.",
+  "rem_paused": "Rezumat pus pe pauză.",
+  "rem_prev_btn": "◀️ #{idx}",
+  "rem_read_err": "Nu am putut citi rezumatele tale programate.",
+  "rem_resumed": "Rezumat reluat.",
+  "rem_save_err": "Nu am putut salva modificările acum.",
+  "reminders_empty": "🔔 **Rezumatele tale programate** ✨\n\nNu ai configurat încă niciun rezumat programat.\n\nPoți activa:\n\n🌍 **Rezumatul General al Cerului**\nToate cele 12 zodii, fazele Lunii și noutăți astrologice proaspete.\n\n☀️ **Rezumatul Personal**\nAdaptat zodiei și tranzitelor tale, în fusul tău orar local.\n\n✨ **Ambele**\nVedere completă asupra cerului colectiv plus harta ta personală.",
+  "reminders_title": "🔔 **Rezumatele tale programate**\n",
+  "reset_banner": "✨ **Am început o conversație nouă!** 🌙\n\nToate profilurile tale salvate și rezumatele programate sunt tot aici.\n\nCe zodie, hartă sau prognoză vrei să explorezi azi? 😊",
+  "signs_elem_picker": "{title}\n\nApasă pe o zodie mai jos pentru prognoza proaspătă de azi ✨",
+  "signs_picker": "♈ **Alege oricare dintre cele 12 zodii** ✨\n\nAlege un element mai jos pentru a selecta zodia ta:\n\n🔥 **Foc:** Berbec, Leu, Săgetător\n🌿 **Pământ:** Taur, Fecioară, Capricorn\n💨 **Aer:** Gemeni, Balanță, Vărsător\n💧 **Apă:** Rac, Scorpion, Pești\n\n💡 Sau scrie pur și simplu ceva precum *\"prognoza lunară pentru Scorpion\"*.",
+  "snag": "🌙 Am întâmpinat un mic obstacol citind cerul chiar acum.\n\nPoți să mai trimiți mesajul o dată? ✨\n\nToate profilurile tale salvate și rezumatele sunt în deplină siguranță. 💛",
+  "stop_reply": "Totul este pe pauză aici 🌙 Ia-ți timpul necesar și scrie-mi ori de câte ori ești pregătit.",
+  "welcome_extra_profiles": "\n\n👥 Profiluri salvate în lista ta: **{count}**.",
+  "welcome_fresh": "✨ **Bună! Sunt Celeste.** 🌙\n\nSunt ghidul tău personal de astrologie și partenerul tău pentru toate cele 12 zodii pe Telegram. Scrie-mi în română sau în orice limbă preferi, oricând. 💛\n\nIată ce putem explora împreună:\n\n♈ Interpretări proaspete pentru fiecare dintre cele **12 zodii**\n🗺️ **Hărți natale** exacte cu roată în acuarelă (pentru tine sau pentru oricine altcineva)\n📅 **Prognoze anuale** cu Revoluția Solară, eclipse și Mercur retrograd\n💫 Compatibilitate prin **sinastrie** și **fazele Lunii**\n🔔 **Rezumate programate ale cerului** livrate automat pe Telegram\n🎨 **Ilustrații astrologice** de poveste pe fundal alb pur\n\nVrei să îți configurezi profilul în 1 minut sau să explorezi direct cerul de azi? ✨",
+  "welcome_return_head": "✨ **Bună, {name}{sign_txt}!** 🌙{city_txt}\n\nCe bucurie să te văd aici! 😊\n\nSunt **Celeste**, ghidul tău personal de astrologie pe Telegram.\n\nÎți pot citi harta natală, verifica cerul de azi, construi prognoza anuală sau explora oricare dintre cele 12 zodii și hărțile celor dragi.{extra}\n\nCe ai vrea să explorezi chiar acum? ✨"
+}

@@ -1,0 +1,119 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "星盘解读、语音消息与定制配图"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "G2、Google Maps 与 Reddit 评价及品牌数据",
+      "openrouter": "竞品分析、网页检索与语音消息",
+      "treg": "竞品公司数据、LinkedIn 与 X 调研"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "语音与文字英语练习"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail、Outlook、CRM 与 Google Sheets",
+      "openrouter": "潜在客户调研、语音消息与对话",
+      "treg": "线索发掘、公司数据与已验证联系人",
+      "zernio": "经批准的 LinkedIn 与 X 触达"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "起草文案、语音消息、网页调研与帖子配图",
+      "treg": "LinkedIn 与 X 个人主页及动态调研",
+      "zernio": "LinkedIn 发布与定时排期"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "对话、语音消息、照片识别与育儿指南"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "对话、产品需求文档、截图分析与 Notion 更新"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail、Outlook 与 Google Docs/Drive",
+      "openrouter": "简历解析、候选人匹配与语音消息",
+      "treg": "LinkedIn 候选人搜索与联系方式验证"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail、Calendar、Notion、Drive 与 Slack",
+      "openrouter": "笔记、语音备忘、识图与每日简报",
+      "treg": "会前联系人与公司背景调研"
+    }
+  },
+  "billing_admin_only": "仅所有者可以查看用量与费用。",
+  "billing_admin_only_short": "仅所有者可查看费用。",
+  "billing_all_time": "累计消费：",
+  "billing_at_a_glance": "快速概览",
+  "billing_cb_showing": "当前显示：{label}",
+  "billing_chats_count": "{n} 次对话",
+  "billing_conversations": "对话数：",
+  "billing_est_spend": "预估消费：",
+  "billing_footer_prefix": "完整明细与账单：",
+  "billing_limit_rem": "剩余余额：",
+  "billing_link_activity": "OpenRouter 使用记录",
+  "billing_link_credits": "额度与余额",
+  "billing_of_limit": "{rem} / {lim}",
+  "billing_or_header": "OpenRouter 账号",
+  "billing_period": "统计周期：",
+  "billing_this_agent": "当前助手",
+  "billing_title": "💳 用量与费用：{agent}",
+  "btn_open_billing": "💳 打开 OpenRouter 账单 ↗",
+  "btn_period_daily": "📅 按日",
+  "btn_period_monthly": "🗓️ 按月",
+  "btn_period_weekly": "📆 按周",
+  "desc_composio": "Gmail、Outlook、日历与办公应用",
+  "desc_context_dev": "G2、Google Maps 与 Reddit 评价",
+  "desc_openrouter": "对话、语音消息与网页搜索",
+  "desc_treg": "LinkedIn、X 与公司信息检索",
+  "desc_zernio": "LinkedIn 发布与触达",
+  "keys_btn_cancel": "✖️ 取消",
+  "keys_btn_enter_slack": "{emoji} 输入 {label} 密钥",
+  "keys_btn_get_key": "获取 {label} 密钥 ↗",
+  "keys_cancelled": "已取消，未更改任何 API 密钥。",
+  "keys_cancelled_toast": "已取消",
+  "keys_card_footer_1": "点击下方按钮添加或更新密钥，或直接在聊天中粘贴密钥。",
+  "keys_card_footer_2": "您可随时添加或替换密钥（聊天中不支持移除密钥）。",
+  "keys_card_title": "🔑 API 密钥：{agent}",
+  "keys_delete_tip": "提示：请删除上方您刚才发送的消息，以免密钥留在聊天记录中。",
+  "keys_invalid_kept": "您现有的 {label} 配置保持不变。请仔细核对密钥后重新粘贴（或运行 /keys）。",
+  "keys_invalid_slack_modal": "您现有的 {label} 配置保持不变。请运行 `/keys` 重试。",
+  "keys_modal_body": "请在下方粘贴您的 *{label}* API 密钥。系统会直接向 {label} 验证并私密保存，不会出现在 Slack 聊天记录中。\n需要密钥？<{url}|获取 {label} 密钥 ↗>",
+  "keys_modal_close": "取消",
+  "keys_modal_label": "{label} API 密钥",
+  "keys_modal_ph": "在此粘贴您的 API 密钥",
+  "keys_modal_submit": "验证并保存",
+  "keys_modal_title_add": "添加 {label}",
+  "keys_modal_title_update": "更新 {label}",
+  "keys_owner_only": "仅所有者可以添加或更新 API 密钥。",
+  "keys_owner_only_short": "仅所有者可更新密钥。",
+  "keys_paste_next_toast": "请在下一条消息粘贴 {label} 密钥",
+  "keys_prompt_body_1": "请在下一条消息中粘贴您的 {label_bold} API 密钥。",
+  "keys_prompt_body_2": "我会立即验证，私密保存在您的设备上，并避免其留在常规对话中。",
+  "keys_prompt_title_add": "添加 {label} 密钥",
+  "keys_prompt_title_update": "更新 {label} 密钥",
+  "keys_provider_not_supported": "此助手不使用 {label}。以下是您可在此管理的密钥：\n\n",
+  "keys_provider_not_supported_short": "此助手不使用该服务。",
+  "keys_remove_refusal": "您可随时在此添加或更新 API 密钥，但聊天中不支持移除密钥。如需切换账号，只需粘贴新密钥替换当前密钥即可。",
+  "keys_save_active": "已立即生效。",
+  "keys_save_unreachable": "该服务暂时无法在线复核，若后续连接失败请告诉我。",
+  "keys_save_unverified": "✅ 已{action} {label_bold} 密钥（{masked}）。",
+  "keys_save_verified": "✅ 已{action}并验证 {label_bold} 密钥（{masked}）。",
+  "keys_status_connected": "🟢 已连接（{masked}）",
+  "keys_status_not_set": "⚪ 未设置",
+  "keys_unknown_provider": "未知服务商 '{raw}'。请从下方选择：\n\n",
+  "keys_verb_add": "添加",
+  "keys_verb_added": "添加",
+  "keys_verb_update": "更新",
+  "keys_verb_updated": "更新",
+  "not_authorized": "无访问权限。",
+  "period_daily": "每日（24小时）",
+  "period_monthly": "每月（30天）",
+  "period_weekly": "每周（7天）",
+  "val_bad_shape": "这看起来不像有效的 API 密钥（密钥不能包含空格，且长度不得少于 12 个字符）。",
+  "val_composio_connect_rejected": "Composio 拒绝了该 Connect 密钥，可能无效或已过期。",
+  "val_composio_rejected": "Composio 拒绝了该 API 密钥，可能无效或已过期。",
+  "val_context_rejected": "Context.dev 拒绝了该 API 密钥，可能无效或已过期。",
+  "val_or_rejected": "OpenRouter 拒绝了该密钥，可能无效或已被吊销。",
+  "val_treg_rejected": "treg.to 拒绝了该令牌，可能无效或已过期。",
+  "val_unsupported": "此助手不使用该服务商。",
+  "val_zernio_rejected": "Zernio 拒绝了该 API 密钥，可能无效或已过期。"
+}

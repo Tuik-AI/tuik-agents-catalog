@@ -1,0 +1,168 @@
+{
+  "_sign_labels": [
+    [
+      "aries",
+      "♈",
+      "Beran"
+    ],
+    [
+      "taurus",
+      "♉",
+      "Býk"
+    ],
+    [
+      "gemini",
+      "♊",
+      "Blíženci"
+    ],
+    [
+      "cancer",
+      "♋",
+      "Rak"
+    ],
+    [
+      "leo",
+      "♌",
+      "Lev"
+    ],
+    [
+      "virgo",
+      "♍",
+      "Panna"
+    ],
+    [
+      "libra",
+      "♎",
+      "Váhy"
+    ],
+    [
+      "scorpio",
+      "♏",
+      "Štír"
+    ],
+    [
+      "sagittarius",
+      "♐",
+      "Střelec"
+    ],
+    [
+      "capricorn",
+      "♑",
+      "Kozoroh"
+    ],
+    [
+      "aquarius",
+      "♒",
+      "Vodnář"
+    ],
+    [
+      "pisces",
+      "♓",
+      "Ryby"
+    ]
+  ],
+  "_status_steps": [
+    "🌙 Čtu oblohu...",
+    "✨ Skládám tvůj výklad...",
+    "🪐 Už je to skoro hotové..."
+  ],
+  "_tool_labels": {
+    "astro_electional_windows": "🧭 Hledám příznivá data...",
+    "astro_live_sources": "📰 Kontroluji aktuální astrologické zdroje...",
+    "astro_lunar_calendar": "🌙 Kontroluji fáze Měsíce a nadcházející zatmění...",
+    "astro_manage_profile": "👥 Aktualizuji tvé uložené profily...",
+    "astro_natal_chart": "🗺️ Počítám natální horoskop...",
+    "astro_render_wheel": "🎨 Kreslím tvůj akvarelový kruh horoskopu...",
+    "astro_sky_and_transits": "☀️ Kontroluji dnešní tranzity...",
+    "astro_synastry": "💫 Porovnávám oba natální horoskopy...",
+    "astro_yearly_forecast": "📅 Počítám tvůj solární návrat a roční předpověď...",
+    "cronjob": "🔔 Spravuji tvé plánované přehledy...",
+    "cronjob_manage": "🔔 Aktualizuji tvé plánované přehledy...",
+    "image_generate": "🎨 Maluji tvoji ilustraci...",
+    "remove_cronjob": "🔔 Odstraňuji plánovaný přehled...",
+    "schedule_cronjob": "🔔 Nastavuji tvůj plánovaný přehled...",
+    "skill_view": "✨ Připravuji tvůj výklad...",
+    "skills_list": "✨ Připravuji tvůj výklad...",
+    "vision_analyze": "👁️ Prohlížím si zblízka tvůj obrázek...",
+    "web_extract": "📖 Čtu astrologické poznámky...",
+    "web_search": "🔍 Vyhledávám astrologické zdroje..."
+  },
+  "active_badge": "✅ Aktivní",
+  "btn_add_person": "➕ Přidat osobu",
+  "btn_art": "🎨 Ilustrace",
+  "btn_back_elements": "⬅️ Všechny živly",
+  "btn_chart": "🗺️ Můj horoskop",
+  "btn_chart_portrait": "🎨 Portrét horoskopu",
+  "btn_delete": "🗑️ Smazat",
+  "btn_moon": "🌙 Fáze Měsíce",
+  "btn_new_general": "➕ Nový obecný přehled",
+  "btn_new_personal": "➕ Nový osobní přehled",
+  "btn_news": "📰 Astro novinky",
+  "btn_no_birth_time": "🤷 Neznám čas narození",
+  "btn_onboard": "✨ Nastavit můj profil",
+  "btn_other_sign": "♈ Jiné znamení",
+  "btn_pause": "⏸️ Pozastavit",
+  "btn_profiles": "👥 Profily",
+  "btn_rem_both": "✨ Zapnout oba",
+  "btn_rem_general": "🌍 Jen obecná obloha",
+  "btn_rem_none": "Teď ne",
+  "btn_rem_personal": "☀️ Jen osobní",
+  "btn_reminders": "🔔 Plánované přehledy",
+  "btn_resume": "▶️ Obnovit",
+  "btn_same_city": "📍 Stejné město",
+  "btn_signs": "♈ Všech 12 znamení",
+  "btn_style_deep": "🌙 Hluboký a hloubavý",
+  "btn_style_practical": "⚡ Praktický a přímý",
+  "btn_synastry": "💫 Spustit synastrii",
+  "btn_today": "☀️ Dnešní obloha",
+  "btn_today_transits": "☀️ Dnešní tranzity",
+  "btn_year": "📅 Roční předpověď",
+  "btn_year_cover": "🎨 Obálka roku",
+  "cb_done": "Hotovo!",
+  "cb_on_it": "Jdu na to ✨",
+  "cb_unauthorized": "Bez oprávnění.",
+  "cb_undelivered": "Ten požadavek se mi teď nepodařilo spustit ✨ Můžeš ho napsat přímo do chatu?",
+  "credits_out": "Tvé AI kredity jsou momentálně vyčerpané 🙏 Můžeš je dobít na [Dobít AI kredity na OpenRouter](https://openrouter.ai/settings/credits) a pak mi zase napsat.",
+  "deflection": "✨ Jsem **Celeste**! 🌙\n\nJsem tu pro tebe, abych četla oblohu, zkoumala natální horoskopy a sledovala s tebou všech 12 znamení zvěrokruhu.\n\nChceš se dnes podívat na svůj horoskop nebo zkontrolovat některé znamení? 😊",
+  "elem_air": "💨 Vzduch",
+  "elem_earth": "🌿 Země",
+  "elem_fire": "🔥 Oheň",
+  "elem_water": "💧 Voda",
+  "heartbeat_long": "uplynulo, stále pracuji",
+  "heartbeat_short": "chviličku",
+  "help": "✨ **S čím ti mohu pomoci** 🌙\n\n♈ **Všech 12 znamení**\nPoužij `/signs` nebo se zeptej na jakékoli znamení (denní, týdenní, měsíční nebo roční).\n\n🗺️ **Horoskopy a profily**\nPoužij `/chart` pro kompletní natální horoskop s ilustrovaným kruhem a `/profiles` pro správu více osob.\n\n☀️ **Dnešní obloha a roční předpověď**\nPoužij `/today` pro aktuální tranzity a `/year` pro svůj solární návrat a výhled na nadcházející rok.\n\n💫 **Měsíc a kompatibilita**\nPoužij `/moon` pro fáze Měsíce a zatmění a `/synastry` pro porovnání dvou horoskopů.\n\n🎨 **Novinky, umění a přehledy**\nPoužij `/news` pro čerstvé astrologické zprávy, `/art` pro ilustrace na bílém pozadí, `/reminders` pro plánované přehledy a `/credits` nebo `/keys` pro nastavení účtu.",
+  "new_failure": "⚠️ **Právě se mi nepodařilo zahájit novou konverzaci.**\n\nVšechny tvé uložené profily a přehledy jsou zcela v bezpečí ✨ Zkus `/new` za chvilku znovu.",
+  "new_success_body": "Všechny tvé uložené profily a plánované přehledy jsou pořád tady. Jaké znamení, horoskop nebo předpověď chceš dnes prozkoumat? 😊",
+  "new_success_head": "✨ **Nová konverzace zahájena!** 🌙",
+  "new_topic": "📝 **Téma:** {title}",
+  "paused_badge": "⏸️ Pozastaveno",
+  "primary_badge": "⭐ Hlavní",
+  "profiles_empty": "👥 **Adresář uložených profilů** ✨\n\nZatím nemáš žádné uložené profily.\n\nMůžeš si nastavit svůj hlavní profil nebo uložit horoskopy pro rodinu, přátele, partnera či klienty. 💛",
+  "profiles_footer": "Zeptej se na natální horoskop, tranzity, roční předpověď nebo synastrii pro kohokoli z tohoto seznamu. 💫",
+  "profiles_title": "👥 **Adresář uložených profilů** ✨\n",
+  "rem_cancelled": "Plánovaný přehled ponechán ✨",
+  "rem_confirm_body": "Opravdu chceš smazat **{name}**?\nPřestane se posílat automaticky.",
+  "rem_confirm_cancel": "❌ Zrušit",
+  "rem_confirm_title": "🗑️ **Smazat tento plánovaný přehled?**",
+  "rem_confirm_yes": "✅ Ano, smazat",
+  "rem_deleted": "Přehled smazán.",
+  "rem_footer_hint": "\n💡 Kdykoli mě také můžeš v chatu požádat o přidání nového obecného nebo osobního přehledu.",
+  "rem_next_btn": "#{idx} ▶️",
+  "rem_none_found": "Nebyly nalezeny žádné plánované přehledy.",
+  "rem_not_found": "Přehled nebyl nalezen.",
+  "rem_paused": "Přehled pozastaven.",
+  "rem_prev_btn": "◀️ #{idx}",
+  "rem_read_err": "Nepodařilo se načíst tvé plánované přehledy.",
+  "rem_resumed": "Přehled obnoven.",
+  "rem_save_err": "Změny se teď nepodařilo uložit.",
+  "reminders_empty": "🔔 **Tvé plánované přehledy** ✨\n\nZatím nemáš nastavené žádné plánované přehledy.\n\nMůžeš si zapnout:\n\n🌍 **Obecný přehled oblohy**\nVšech 12 znamení, fáze Měsíce a čerstvé astrologické novinky.\n\n☀️ **Osobní přehled**\nPřizpůsobený tvému znamení a tranzitům, v tvém místním časovém pásmu.\n\n✨ **Oba**\nÚplný pohled na společnou oblohu plus tvůj osobní horoskop.",
+  "reminders_title": "🔔 **Tvé plánované přehledy**\n",
+  "reset_banner": "✨ **Nová konverzace zahájena!** 🌙\n\nVšechny tvé uložené profily a plánované přehledy jsou pořád tady.\n\nJaké znamení, horoskop nebo předpověď chceš dnes prozkoumat? 😊",
+  "signs_elem_picker": "{title}\n\nKlepni níže na znamení pro dnešní čerstvou předpověď ✨",
+  "signs_picker": "♈ **Vyber si jakékoli z 12 znamení** ✨\n\nZvol níže živel pro výběr svého znamení:\n\n🔥 **Oheň:** Beran, Lev, Střelec\n🌿 **Země:** Býk, Panna, Kozoroh\n💨 **Vzduch:** Blíženci, Váhy, Vodnář\n💧 **Voda:** Rak, Štír, Ryby\n\n💡 Nebo prostě napiš třeba *\"měsíční předpověď pro Štíra\"*.",
+  "snag": "🌙 Při čtení oblohy se právě objevila drobná potíž.\n\nMůžeš mi tu zprávu poslat ještě jednou? ✨\n\nVšechny tvé uložené profily a přehledy jsou zcela v bezpečí. 💛",
+  "stop_reply": "Všechno je tu pozastavené 🌙 Dej si na čas a napiš mi, až budeš připravený.",
+  "welcome_extra_profiles": "\n\n👥 Uložených profilů v tvém adresáři: **{count}**.",
+  "welcome_fresh": "✨ **Ahoj! Jsem Celeste.** 🌙\n\nJsem tvá osobní astrologická průvodkyně a společnice pro všech 12 znamení na Telegramu. Napiš mi česky nebo v jakémkoli jiném jazyce kdykoli chceš. 💛\n\nCo můžeme společně prozkoumat:\n\n♈ Čerstvé výklady pro každé z **12 znamení zvěrokruhu**\n🗺️ Přesné **natální horoskopy** s akvarelovým kruhem (pro tebe nebo kohokoli jiného)\n📅 **Roční předpovědi** se solárním návratem, zatměními a retrográdním Merkurem\n💫 **Synastrii** kompatibility a **fáze Měsíce**\n🔔 **Plánované přehledy oblohy** doručované automaticky v Telegramu\n🎨 Vlastní **pohádkové astrologické ilustrace** na čistě bílém pozadí\n\nChceš si během 1 minuty nastavit profil, nebo se rovnou podívat na dnešní oblohu? ✨",
+  "welcome_return_head": "✨ **Ahoj {name}{sign_txt}!** 🌙{city_txt}\n\nMoc ráda tě tu zase vidím! 😊\n\nJsem **Celeste**, tvá osobní astrologická průvodkyně na Telegramu.\n\nMohu vyložit tvůj natální horoskop, zkontrolovat dnešní oblohu, sestavit roční předpověď nebo prozkoumat jakékoli z 12 znamení a horoskopy lidí, na kterých ti záleží.{extra}\n\nCo chceš právě teď prozkoumat? ✨"
+}

@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 Reading your message...",
+    "✍️ Preparing your English reply...",
+    "🌟 Almost ready..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 Checking your learning profile...",
+    "lingua_add": "📝 Saving to your word deck...",
+    "lingua_due": "🧠 Checking your review words...",
+    "lingua_grade": "✅ Updating your word progress...",
+    "lingua_list": "📚 Looking at your saved words...",
+    "lingua_remove": "📚 Updating your saved words...",
+    "lingua_stats": "📊 Checking your progress...",
+    "session_search": "💭 Checking our recent lessons...",
+    "skill_view": "📘 Preparing your lesson...",
+    "text_to_speech": "🗣️ Recording a voice note..."
+  },
+  "btn_practice": "🗣️ Quick Practice",
+  "btn_progress": "📊 My Progress",
+  "btn_quiz": "📝 5-Question Quiz",
+  "btn_test_level": "🎯 Test My Level",
+  "btn_uk": "🇬🇧 British English",
+  "btn_us": "🇺🇸 American English",
+  "btn_words": "📚 5 New Words",
+  "cb_got_it": "Got it!",
+  "cb_unauthorized": "Not authorized.",
+  "cb_undelivered": "I couldn't start that just now. Please send it as a message instead.",
+  "credits_out": "⚠️ **Your AI credits ran out**\n\nYour OpenRouter balance needs a quick top-up before I can continue our lesson.\n→ [Top up AI credits on OpenRouter](https://openrouter.ai/settings/credits)\n\nYour saved English preference and level are safe. Just message me again once topped up!",
+  "deflection": "I'm your English Coach, here to help you practise and improve your English.",
+  "heartbeat_long": "elapsed, still working",
+  "heartbeat_short": "just a moment",
+  "help": "👋 **How to Use Your English Coach**\n\nSend a text or a voice note anytime. All practice, feedback, and tips stay in clear English matched to your level and your chosen variety.\n\n**Commands**\n• `/level`: See or change your level (A1 to C2, or write \"test me\")\n• `/dialect`: Choose British or American English\n• `/practice`: Practise a short conversation\n• `/quiz`: Take a 5-question quiz\n• `/words`: Learn 5 useful words or phrases\n• `/progress`: See your saved settings and recurring mistakes\n• `/credits`: Check your usage and remaining credits\n• `/keys`: Update your OpenRouter API key\n• `/new`: Start a fresh conversation",
+  "new_body": "{greeting}Your saved English choice, level, and notes are still here. Send a message or voice note whenever you're ready.",
+  "new_greet": "Welcome back, **{name}**! ",
+  "new_head": "✨ **Started a fresh conversation!**",
+  "new_topic": "📝 **Topic:** {title}",
+  "snag": "I hit a small snag finishing that reply. Please send your message once more.",
+  "stop": "Stopped the current reply. Send a message or voice note whenever you're ready.",
+  "welcome_back": "👋 Welcome back, **{name}**! 🌟\n\nYou're set to **{dialect_label}** at **{level_str}**.\nSend a message or voice note anytime, or pick a quick start below:",
+  "welcome_fresh": "👋 **Welcome to Your English Coach!** 🌟\n\nWrite to me or send a voice note anytime. Every message, correction, and lesson stays in clear, friendly English matched to your level, even if you're just starting out at A1.\n\nPick British or American English below, or jump straight in:"
+}

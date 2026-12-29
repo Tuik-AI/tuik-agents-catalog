@@ -1,0 +1,119 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "Horoscoopduidingen, spraakberichten en eigen illustraties"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "Reviews van G2, Google Maps en Reddit + merkdata",
+      "openrouter": "Concurrentieanalyse, webonderzoek en spraakberichten",
+      "treg": "Bedrijfsdata van concurrenten, LinkedIn- en X-onderzoek"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "Engels oefenen via spraak en tekst"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM en Google Sheets",
+      "openrouter": "Prospectonderzoek, spraakberichten en chat",
+      "treg": "Leads vinden, bedrijfsdata en geverifieerde contacten",
+      "zernio": "Goedgekeurde outreach op LinkedIn en X"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "Concepten, spraakberichten, webonderzoek en postbeelden",
+      "treg": "Onderzoek naar profielen en berichten op LinkedIn en X",
+      "zernio": "Publiceren en inplannen op LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "Chat, spraakberichten, foto's en opvoedgidsen"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "Chat, productspecificaties, screenshots en Notion-updates"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook en Google Docs/Drive",
+      "openrouter": "CV-analyse, kandidaten matchen en spraakberichten",
+      "treg": "Kandidaten zoeken op LinkedIn en contacten verifiëren"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive en Slack",
+      "openrouter": "Notities, spraakmemo's, foto's lezen en dagoverzichten",
+      "treg": "Contact- en bedrijfsonderzoek voor gespreksbriefings"
+    }
+  },
+  "billing_admin_only": "Alleen de eigenaar kan gebruik en uitgaven bekijken.",
+  "billing_admin_only_short": "Alleen de eigenaar ziet uitgaven.",
+  "billing_all_time": "Totale uitgaven:",
+  "billing_at_a_glance": "Snel overzicht",
+  "billing_cb_showing": "Weergave: {label}",
+  "billing_chats_count": "{n} chats",
+  "billing_conversations": "Gesprekken:",
+  "billing_est_spend": "Geschatte uitgaven:",
+  "billing_footer_prefix": "Volledige details en bonnen:",
+  "billing_limit_rem": "Resterend saldo:",
+  "billing_link_activity": "OpenRouter-activiteit",
+  "billing_link_credits": "Tegoed en saldo",
+  "billing_of_limit": "{rem} van {lim}",
+  "billing_or_header": "OpenRouter-account",
+  "billing_period": "Periode:",
+  "billing_this_agent": "Deze agent",
+  "billing_title": "💳 Gebruik en uitgaven: {agent}",
+  "btn_open_billing": "💳 OpenRouter-facturatie openen ↗",
+  "btn_period_daily": "📅 Dagelijks",
+  "btn_period_monthly": "🗓️ Maandelijks",
+  "btn_period_weekly": "📆 Wekelijks",
+  "desc_composio": "Gmail, Outlook, agenda en werk-apps",
+  "desc_context_dev": "Reviews van G2, Google Maps en Reddit",
+  "desc_openrouter": "Chat, spraakberichten en webonderzoek",
+  "desc_treg": "LinkedIn-, X- en bedrijfsonderzoek",
+  "desc_zernio": "Publiceren en outreach op LinkedIn",
+  "keys_btn_cancel": "✖️ Annuleren",
+  "keys_btn_enter_slack": "{emoji} {label}-sleutel invullen",
+  "keys_btn_get_key": "{label}-sleutel ophalen ↗",
+  "keys_cancelled": "Geannuleerd. Er zijn geen API-sleutels gewijzigd.",
+  "keys_cancelled_toast": "Geannuleerd",
+  "keys_card_footer_1": "Tik op een knop hieronder om een sleutel toe te voegen of bij te werken, of plak de sleutel direct in de chat.",
+  "keys_card_footer_2": "Sleutels kunnen altijd worden toegevoegd of vervangen (verwijderen via de chat wordt niet ondersteund).",
+  "keys_card_title": "🔑 API-sleutels: {agent}",
+  "keys_delete_tip": "Tip: verwijder je vorige bericht hierboven zodat er geen sleutels in de chatgeschiedenis blijven staan.",
+  "keys_invalid_kept": "Je bestaande {label}-instelling is ongewijzigd gebleven. Controleer de sleutel en plak deze opnieuw (of gebruik /keys).",
+  "keys_invalid_slack_modal": "Je bestaande {label}-instelling is ongewijzigd gebleven. Gebruik `/keys` om het opnieuw te proberen.",
+  "keys_modal_body": "Plak hieronder je *{label}*-API-sleutel. Deze wordt direct bij {label} geverifieerd en privé opgeslagen zonder in de Slack-geschiedenis te verschijnen.\nSleutel nodig? <{url}|{label}-sleutel ophalen ↗>",
+  "keys_modal_close": "Annuleren",
+  "keys_modal_label": "{label}-API-sleutel",
+  "keys_modal_ph": "Plak je API-sleutel hier",
+  "keys_modal_submit": "Controleren & opslaan",
+  "keys_modal_title_add": "{label} toevoegen",
+  "keys_modal_title_update": "{label} bijwerken",
+  "keys_owner_only": "Alleen de eigenaar kan API-sleutels toevoegen of bijwerken.",
+  "keys_owner_only_short": "Alleen de eigenaar werkt sleutels bij.",
+  "keys_paste_next_toast": "Plak nu je {label}-sleutel",
+  "keys_prompt_body_1": "Plak je {label_bold}-API-sleutel in je volgende bericht.",
+  "keys_prompt_body_2": "Ik verifieer deze direct, sla hem privé op je apparaat op en houd hem buiten normale chats.",
+  "keys_prompt_title_add": "{label}-sleutel toevoegen",
+  "keys_prompt_title_update": "{label}-sleutel bijwerken",
+  "keys_provider_not_supported": "{label} wordt niet gebruikt door deze agent. Dit zijn de sleutels die je hier kunt beheren:\n\n",
+  "keys_provider_not_supported_short": "Niet gebruikt door deze agent.",
+  "keys_remove_refusal": "Je kunt hier op elk moment API-sleutels toevoegen of bijwerken, maar verwijderen via de chat wordt niet ondersteund. Om van account te wisselen plak je gewoon een nieuwe sleutel ter vervanging.",
+  "keys_save_active": "Direct actief.",
+  "keys_save_unreachable": "De dienst was heel even onbereikbaar voor een live controle, laat het weten als er iets niet verbindt.",
+  "keys_save_unverified": "✅ {label_bold}-sleutel {action} ({masked}).",
+  "keys_save_verified": "✅ {label_bold}-sleutel {action} en geverifieerd ({masked}).",
+  "keys_status_connected": "🟢 Verbonden ({masked})",
+  "keys_status_not_set": "⚪ Niet ingesteld",
+  "keys_unknown_provider": "Onbekende provider '{raw}'. Kies er hieronder een:\n\n",
+  "keys_verb_add": "Toevoegen",
+  "keys_verb_added": "toegevoegd",
+  "keys_verb_update": "Bijwerken",
+  "keys_verb_updated": "bijgewerkt",
+  "not_authorized": "Niet geautoriseerd.",
+  "period_daily": "Dagelijks (24u)",
+  "period_monthly": "Maandelijks (30d)",
+  "period_weekly": "Wekelijks (7d)",
+  "val_bad_shape": "Dat lijkt geen geldige API-sleutel (sleutels mogen geen spaties bevatten en moeten minstens 12 tekens lang zijn).",
+  "val_composio_connect_rejected": "Composio heeft deze Connect-sleutel geweigerd als ongeldig of verlopen.",
+  "val_composio_rejected": "Composio heeft deze API-sleutel geweigerd als ongeldig of verlopen.",
+  "val_context_rejected": "Context.dev heeft deze API-sleutel geweigerd als ongeldig of verlopen.",
+  "val_or_rejected": "OpenRouter heeft deze sleutel geweigerd als ongeldig of ingetrokken.",
+  "val_treg_rejected": "treg.to heeft dit token geweigerd als ongeldig of verlopen.",
+  "val_unsupported": "Deze provider wordt niet gebruikt door deze agent.",
+  "val_zernio_rejected": "Zernio heeft deze API-sleutel geweigerd als ongeldig of verlopen."
+}

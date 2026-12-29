@@ -111,7 +111,7 @@ The agent runs **8 quiet background checks** so you get helpful nudges without n
 
 ## 🌍 Languages
 
-Works in **English**, **Spanish**, **French**, and **European Portuguese**. Pick your preferred default language during setup, or write and send voice notes in any of these 4 languages and the assistant replies in that language.
+Works in any language. Pick from 29 built-in languages during setup (or type any other language), and write or send voice notes in another language anytime.
 
 ---
 

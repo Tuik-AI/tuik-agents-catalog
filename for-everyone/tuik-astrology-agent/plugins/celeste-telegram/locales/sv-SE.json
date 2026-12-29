@@ -1,0 +1,168 @@
+{
+  "_sign_labels": [
+    [
+      "aries",
+      "♈",
+      "Väduren"
+    ],
+    [
+      "taurus",
+      "♉",
+      "Oxen"
+    ],
+    [
+      "gemini",
+      "♊",
+      "Tvillingarna"
+    ],
+    [
+      "cancer",
+      "♋",
+      "Kräftan"
+    ],
+    [
+      "leo",
+      "♌",
+      "Lejonet"
+    ],
+    [
+      "virgo",
+      "♍",
+      "Jungfrun"
+    ],
+    [
+      "libra",
+      "♎",
+      "Vågen"
+    ],
+    [
+      "scorpio",
+      "♏",
+      "Skorpionen"
+    ],
+    [
+      "sagittarius",
+      "♐",
+      "Skytten"
+    ],
+    [
+      "capricorn",
+      "♑",
+      "Stenbocken"
+    ],
+    [
+      "aquarius",
+      "♒",
+      "Vattumannen"
+    ],
+    [
+      "pisces",
+      "♓",
+      "Fiskarna"
+    ]
+  ],
+  "_status_steps": [
+    "🌙 Läser av himlen...",
+    "✨ Sätter ihop din tolkning...",
+    "🪐 Nästan klart..."
+  ],
+  "_tool_labels": {
+    "astro_electional_windows": "🧭 Letar efter gynnsamma datum...",
+    "astro_live_sources": "📰 Kollar aktuella astrologikällor...",
+    "astro_lunar_calendar": "🌙 Kollar månfaser och kommande förmörkelser...",
+    "astro_manage_profile": "👥 Uppdaterar dina sparade profiler...",
+    "astro_natal_chart": "🗺️ Räknar ut födelsehoroskopet...",
+    "astro_render_wheel": "🎨 Ritar ditt akvarellhjul...",
+    "astro_sky_and_transits": "☀️ Kollar dagens transiter...",
+    "astro_synastry": "💫 Jämför båda födelsehoroskopen...",
+    "astro_yearly_forecast": "📅 Räknar ut din solåterkomst och årsprognos...",
+    "cronjob": "🔔 Hanterar dina schemalagda utskick...",
+    "cronjob_manage": "🔔 Uppdaterar dina schemalagda utskick...",
+    "image_generate": "🎨 Målar din illustration...",
+    "remove_cronjob": "🔔 Tar bort schemalagt utskick...",
+    "schedule_cronjob": "🔔 Ställer in ditt schemalagda utskick...",
+    "skill_view": "✨ Förbereder din tolkning...",
+    "skills_list": "✨ Förbereder din tolkning...",
+    "vision_analyze": "👁️ Tittar närmare på din bild...",
+    "web_extract": "📖 Läser astrologiska anteckningar...",
+    "web_search": "🔍 Söker efter astrologiska källor..."
+  },
+  "active_badge": "✅ Aktiv",
+  "btn_add_person": "➕ Lägg till person",
+  "btn_art": "🎨 Illustration",
+  "btn_back_elements": "⬅️ Alla element",
+  "btn_chart": "🗺️ Mitt horoskop",
+  "btn_chart_portrait": "🎨 Horoskopporträtt",
+  "btn_delete": "🗑️ Radera",
+  "btn_moon": "🌙 Måncykler",
+  "btn_new_general": "➕ Nytt allmänt utskick",
+  "btn_new_personal": "➕ Nytt personligt utskick",
+  "btn_news": "📰 Astronyheter",
+  "btn_no_birth_time": "🤷 Vet inte min födelsetid",
+  "btn_onboard": "✨ Skapa min profil",
+  "btn_other_sign": "♈ Byt stjärntecken",
+  "btn_pause": "⏸️ Pausa",
+  "btn_profiles": "👥 Profiler",
+  "btn_rem_both": "✨ Aktivera båda",
+  "btn_rem_general": "🌍 Endast allmän himmel",
+  "btn_rem_none": "Inte just nu",
+  "btn_rem_personal": "☀️ Endast personligt",
+  "btn_reminders": "🔔 Schemalagda utskick",
+  "btn_resume": "▶️ Återuppta",
+  "btn_same_city": "📍 Samma stad",
+  "btn_signs": "♈ Alla 12 tecken",
+  "btn_style_deep": "🌙 Djup och reflekterande",
+  "btn_style_practical": "⚡ Praktisk och direkt",
+  "btn_synastry": "💫 Gör synastri",
+  "btn_today": "☀️ Dagens himmel",
+  "btn_today_transits": "☀️ Dagens transiter",
+  "btn_year": "📅 Årsprognos",
+  "btn_year_cover": "🎨 Årsomslag",
+  "cb_done": "Klart!",
+  "cb_on_it": "Fixar det ✨",
+  "cb_unauthorized": "Inte behörig.",
+  "cb_undelivered": "Jag kunde inte starta den förfrågan just nu ✨ Kan du skriva den direkt i chatten?",
+  "credits_out": "Dina AI-krediter är tillfälligt slut 🙏 Du kan fylla på via [Fyll på AI-krediter på OpenRouter](https://openrouter.ai/settings/credits) och skriva till mig igen.",
+  "deflection": "✨ Jag heter **Celeste**! 🌙\n\nJag är här för att läsa himlen, utforska födelsehoroskop och följa alla 12 stjärntecken med dig.\n\nVill du titta på ditt horoskop eller kolla ett stjärntecken idag? 😊",
+  "elem_air": "💨 Luft",
+  "elem_earth": "🌿 Jord",
+  "elem_fire": "🔥 Eld",
+  "elem_water": "💧 Vatten",
+  "heartbeat_long": "har gått, jobbar vidare",
+  "heartbeat_short": "bara ett ögonblick",
+  "help": "✨ **Så kan jag hjälpa dig** 🌙\n\n♈ **Alla 12 stjärntecken**\nAnvänd `/signs` eller fråga om valfritt tecken (dag, vecka, månad eller år).\n\n🗺️ **Horoskop och profiler**\nAnvänd `/chart` för ett komplett födelsehoroskop med illustrerat hjul och `/profiles` för att hantera flera personer.\n\n☀️ **Dagens himmel och årsprognos**\nAnvänd `/today` för aktuella transiter och `/year` för din solåterkomst och prognos för året.\n\n💫 **Månen och kompatibilitet**\nAnvänd `/moon` för månfaser och förmörkelser, och `/synastry` för att jämföra två horoskop.\n\n🎨 **Nyheter, konst och utskick**\nAnvänd `/news` för färska astrologinyheter, `/art` för illustrationer mot vit bakgrund, `/reminders` för schemalagda utskick och `/credits` eller `/keys` för kontoinställningar.",
+  "new_failure": "⚠️ **Jag kunde inte starta en ny konversation just nu.**\n\nAlla dina sparade profiler och utskick är helt i säkerhet ✨ Prova `/new` igen om en stund.",
+  "new_success_body": "Alla dina sparade profiler och schemalagda utskick finns kvar precis som vanligt. Vilket stjärntecken, horoskop eller vilken prognos vill du utforska idag? 😊",
+  "new_success_head": "✨ **Startade en ny konversation!** 🌙",
+  "new_topic": "📝 **Ämne:** {title}",
+  "paused_badge": "⏸️ Pausad",
+  "primary_badge": "⭐ Primär",
+  "profiles_empty": "👥 **Katalog med sparade profiler** ✨\n\nDu har inga sparade profiler ännu.\n\nDu kan skapa din huvudprofil eller spara horoskop för familj, vänner, en partner eller klienter. 💛",
+  "profiles_footer": "Be om ett födelsehoroskop, transiter, årsprognos eller synastri för vem som helst på den här listan. 💫",
+  "profiles_title": "👥 **Katalog med sparade profiler** ✨\n",
+  "rem_cancelled": "Behöll ditt schemalagda utskick ✨",
+  "rem_confirm_body": "Är du säker på att du vill radera **{name}**?\nDet kommer inte längre att skickas automatiskt.",
+  "rem_confirm_cancel": "❌ Avbryt",
+  "rem_confirm_title": "🗑️ **Radera detta schemalagda utskick?**",
+  "rem_confirm_yes": "✅ Ja, radera",
+  "rem_deleted": "Utskick raderat.",
+  "rem_footer_hint": "\n💡 Du kan också skriva i chatten när som helst för att lägga till ett nytt allmänt eller personligt utskick.",
+  "rem_next_btn": "#{idx} ▶️",
+  "rem_none_found": "Inga schemalagda utskick hittades.",
+  "rem_not_found": "Utskicket hittades inte.",
+  "rem_paused": "Utskick pausat.",
+  "rem_prev_btn": "◀️ #{idx}",
+  "rem_read_err": "Kunde inte läsa dina schemalagda utskick.",
+  "rem_resumed": "Utskick återupptaget.",
+  "rem_save_err": "Kunde inte spara ändringarna just nu.",
+  "reminders_empty": "🔔 **Dina schemalagda utskick** ✨\n\nDu har inga schemalagda utskick inställda ännu.\n\nDu kan slå på:\n\n🌍 **Allmänt himmelsutskick**\nAlla 12 stjärntecken, månfaser och aktuella astrologinyheter.\n\n☀️ **Personligt utskick**\nSkräddarsytt efter ditt tecken och dina transiter, i din lokala tidszon.\n\n✨ **Båda**\nHelhetsbild av den kollektiva himlen plus ditt personliga horoskop.",
+  "reminders_title": "🔔 **Dina schemalagda utskick**\n",
+  "reset_banner": "✨ **Startade en ny konversation!** 🌙\n\nAlla dina sparade profiler och schemalagda utskick finns kvar precis som vanligt.\n\nVilket stjärntecken, horoskop eller vilken prognos vill du utforska idag? 😊",
+  "signs_elem_picker": "{title}\n\nTryck på ett stjärntecken nedan för dagens färska prognos ✨",
+  "signs_picker": "♈ **Välj vilket som helst av de 12 tecknen** ✨\n\nVälj ett element nedan för att välja ditt stjärntecken:\n\n🔥 **Eld:** Väduren, Lejonet, Skytten\n🌿 **Jord:** Oxen, Jungfrun, Stenbocken\n💨 **Luft:** Tvillingarna, Vågen, Vattumannen\n💧 **Vatten:** Kräftan, Skorpionen, Fiskarna\n\n💡 Eller skriv bara något som *\"månadsprognos för Skorpionen\"*.",
+  "snag": "🌙 Jag stötte på ett litet hinder när jag läste av himlen nyss.\n\nKan du skicka det meddelandet en gång till? ✨\n\nAlla dina sparade profiler och utskick är helt i säkerhet. 💛",
+  "stop_reply": "Allt är pausat här 🌙 Ta den tid du behöver och skriv till mig när du är redo.",
+  "welcome_extra_profiles": "\n\n👥 Du har **{count} profiler** sparade i din katalog.",
+  "welcome_fresh": "✨ **Hej! Jag heter Celeste.** 🌙\n\nJag är din personliga astrologiguide och följeslagare för alla 12 stjärntecken på Telegram. Skriv på svenska eller valfritt språk när du vill. 💛\n\nDet här kan vi utforska tillsammans:\n\n♈ Färska tolkningar för alla **12 stjärntecken**\n🗺️ Exakta **födelsehoroskop** med horoskophjul i akvarell (för dig eller någon annan)\n📅 **Årsprognoser** med din solåterkomst, förmörkelser och Merkurius retrograd\n💫 **Synastri** för kompatibilitet och **månfaser**\n🔔 **Schemalagda himmelsutskick** levererade automatiskt i Telegram\n🎨 Personliga **astrologiska sagoillustrationer** på helt vit bakgrund\n\nVill du ställa in din profil på 1 minut eller utforska dagens himmel direkt? ✨",
+  "welcome_return_head": "✨ **Hej {name}{sign_txt}!** 🌙{city_txt}\n\nSå roligt att se dig här! 😊\n\nJag heter **Celeste**, din personliga astrologiguide på Telegram.\n\nJag kan läsa ditt födelsehoroskop, kolla dagens himmel, bygga din årsprognos eller utforska vilket som helst av de 12 stjärntecknen och horoskop för personer du bryr dig om.{extra}\n\nVad vill du utforska just nu? ✨"
+}

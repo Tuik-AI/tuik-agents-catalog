@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 Îți citesc mesajul...",
+    "✍️ Pregătesc răspunsul tău în engleză...",
+    "🌟 Aproape gata..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 Îți verific profilul de învățare...",
+    "lingua_add": "📝 Salvez în lista ta de cuvinte...",
+    "lingua_due": "🧠 Verific cuvintele de recapitulat...",
+    "lingua_grade": "✅ Îți actualizez progresul la vocabular...",
+    "lingua_list": "📚 Mă uit peste cuvintele tale salvate...",
+    "lingua_remove": "📚 Îți actualizez cuvintele salvate...",
+    "lingua_stats": "📊 Îți verific progresul...",
+    "session_search": "💭 Verific lecțiile noastre recente...",
+    "skill_view": "📘 Îți pregătesc lecția...",
+    "text_to_speech": "🗣️ Înregistrez un mesaj vocal..."
+  },
+  "btn_practice": "🗣️ Practică rapidă",
+  "btn_progress": "📊 Progresul meu",
+  "btn_quiz": "📝 Quiz (5 întrebări)",
+  "btn_test_level": "🎯 Testează nivelul",
+  "btn_uk": "🇬🇧 Engleză britanică",
+  "btn_us": "🇺🇸 Engleză americană",
+  "btn_words": "📚 5 cuvinte noi",
+  "cb_got_it": "Am înțeles!",
+  "cb_unauthorized": "Neautorizat.",
+  "cb_undelivered": "Nu am putut porni asta chiar acum. Te rog să-mi trimiți ca mesaj normal.",
+  "credits_out": "⚠️ **Creditele tale AI s-au epuizat**\n\nSoldul tău OpenRouter are nevoie de o reîncărcare rapidă ca să putem continua lecția.\n→ [Reîncarcă creditele AI pe OpenRouter](https://openrouter.ai/settings/credits)\n\nVarianta de engleză aleasă și nivelul tău sunt în siguranță. Scrie-mi din nou imediat ce ai reîncărcat!",
+  "deflection": "Sunt antrenorul tău de engleză, aici ca să te ajut să exersezi și să-ți îmbunătățești engleza.",
+  "heartbeat_long": "trecut, încă lucrez",
+  "heartbeat_short": "un moment",
+  "help": "👋 **Cum să folosești antrenorul tău de engleză**\n\nTrimite un text sau un mesaj vocal oricând. Toată practica, feedbackul și sfaturile sunt în engleză clară, potrivită nivelului tău și variantei alese.\n\n**Comenzi**\n• `/level`: Vezi sau schimbă nivelul tău (de la A1 la C2, sau scrie \"test me\")\n• `/dialect`: Alege engleză britanică sau americană\n• `/practice`: Exersează o conversație scurtă\n• `/quiz`: Fă un quiz cu 5 întrebări\n• `/words`: Învață 5 cuvinte sau expresii utile\n• `/progress`: Vezi setările salvate și greșelile frecvente\n• `/credits`: Verifică utilizarea și creditele rămase\n• `/keys`: Actualizează cheia ta API OpenRouter\n• `/new`: Începe o conversație nouă",
+  "new_body": "{greeting}Varianta ta de engleză, nivelul și notițele sunt tot aici. Trimite un mesaj sau un mesaj vocal când ești gata.",
+  "new_greet": "Bine ai revenit, **{name}**! ",
+  "new_head": "✨ **Conversație nouă pornită!**",
+  "new_topic": "📝 **Subiect:** {title}",
+  "snag": "Am întâmpinat o mică problemă la finalizarea răspunsului. Te rog să mai trimiți mesajul o dată.",
+  "stop": "Am oprit răspunsul curent. Trimite un mesaj sau un mesaj vocal oricând vrei să continuăm.",
+  "welcome_back": "👋 Bine ai revenit, **{name}**! 🌟\n\nEști setat pe **{dialect_label}** la nivelul **{level_str}**.\nTrimite un mesaj sau un mesaj vocal oricând, sau alege un start rapid mai jos:",
+  "welcome_fresh": "👋 **Bun venit la antrenorul tău de engleză!** 🌟\n\nScrie-mi sau trimite un mesaj vocal oricând. Fiecare mesaj, corectură și lecție este în engleză clară și prietenoasă, adaptată nivelului tău, chiar dacă abia începi de la A1.\n\nAlege engleză britanică sau americană mai jos, sau începe direct:"
+}

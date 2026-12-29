@@ -61,8 +61,8 @@ We built the **Recruiter Agent** at [tuik.ai](https://tuik.ai) so solo recruiter
 - **In-chat browsing:** Clean candidate cards for smaller lists (up to 20) and easy page-by-page navigation for bigger shortlists (21 to 100).
 - **One-click exports:** Automatically builds a CSV for lists over 100 candidates, syncs to Google Sheets or Google Docs, and generates polished **Word (`.docx`)** and **PDF Hiring Manager Briefs** delivered straight in chat.
 
-### 🌍 Works in 4 languages
-- Chat or send voice notes in **English**, **Spanish**, **French**, or **Portuguese**. The agent switches automatically to match your message, and you pick your default language right during setup.
+### 🌍 Works in any language
+- Pick from 29 built-in languages during setup (or type any other language), and chat or send voice notes in another language anytime.
 
 ---
 

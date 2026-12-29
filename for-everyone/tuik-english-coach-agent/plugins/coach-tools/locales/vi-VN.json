@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 Đang đọc tin nhắn của bạn...",
+    "✍️ Đang chuẩn bị câu trả lời bằng tiếng Anh...",
+    "🌟 Sắp xong rồi..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 Đang xem hồ sơ học tập của bạn...",
+    "lingua_add": "📝 Đang lưu vào bộ từ vựng của bạn...",
+    "lingua_due": "🧠 Đang kiểm tra từ cần ôn tập...",
+    "lingua_grade": "✅ Đang cập nhật tiến độ từ vựng...",
+    "lingua_list": "📚 Đang xem danh sách từ đã lưu...",
+    "lingua_remove": "📚 Đang cập nhật từ đã lưu...",
+    "lingua_stats": "📊 Đang kiểm tra tiến độ của bạn...",
+    "session_search": "💭 Đang xem lại các buổi học gần đây...",
+    "skill_view": "📘 Đang chuẩn bị bài học cho bạn...",
+    "text_to_speech": "🗣️ Đang ghi âm tin nhắn thoại..."
+  },
+  "btn_practice": "🗣️ Luyện nhanh",
+  "btn_progress": "📊 Tiến độ của tôi",
+  "btn_quiz": "📝 Trắc nghiệm 5 câu",
+  "btn_test_level": "🎯 Kiểm tra trình độ",
+  "btn_uk": "🇬🇧 Tiếng Anh Anh",
+  "btn_us": "🇺🇸 Tiếng Anh Mỹ",
+  "btn_words": "📚 5 từ mới",
+  "cb_got_it": "Đã rõ!",
+  "cb_unauthorized": "Không có quyền truy cập.",
+  "cb_undelivered": "Mình chưa khởi động được thao tác đó lúc này. Bạn nhắn trực tiếp vào khung chat nhé.",
+  "credits_out": "⚠️ **Bạn đã hết tín dụng AI**\n\nSố dư OpenRouter của bạn cần được nạp thêm để chúng ta tiếp tục buổi học.\n→ [Nạp tín dụng AI trên OpenRouter](https://openrouter.ai/settings/credits)\n\nLựa chọn tiếng Anh và trình độ của bạn vẫn được giữ nguyên. Nạp xong cứ nhắn lại cho mình nhé!",
+  "deflection": "Mình là gia sư tiếng Anh của bạn, luôn sẵn sàng giúp bạn luyện tập và cải thiện tiếng Anh.",
+  "heartbeat_long": "đã trôi qua, vẫn đang xử lý",
+  "heartbeat_short": "chờ chút nhé",
+  "help": "👋 **Cách sử dụng Gia sư Tiếng Anh của bạn**\n\nGửi tin nhắn văn bản hoặc tin nhắn thoại bất cứ lúc nào. Mọi phần luyện tập, góp ý và mẹo học đều bằng tiếng Anh rõ ràng, phù hợp với trình độ và giọng tiếng Anh bạn chọn.\n\n**Các lệnh**\n• `/level`: Xem hoặc đổi trình độ (từ A1 đến C2, hoặc nhắn \"test me\")\n• `/dialect`: Chọn tiếng Anh Anh hoặc tiếng Anh Mỹ\n• `/practice`: Luyện một đoạn hội thoại ngắn\n• `/quiz`: Làm bài trắc nghiệm 5 câu hỏi\n• `/words`: Học 5 từ hoặc cụm từ hữu ích\n• `/progress`: Xem cài đặt đã lưu và lỗi hay gặp\n• `/credits`: Kiểm tra mức dùng và số dư còn lại\n• `/keys`: Cập nhật khóa API OpenRouter của bạn\n• `/new`: Bắt đầu cuộc trò chuyện mới",
+  "new_body": "{greeting}Lựa chọn tiếng Anh, trình độ và ghi chú của bạn vẫn còn nguyên. Gửi tin nhắn hoặc tin nhắn thoại bất cứ khi nào bạn sẵn sàng.",
+  "new_greet": "Chào mừng bạn quay lại, **{name}**! ",
+  "new_head": "✨ **Đã bắt đầu cuộc trò chuyện mới!**",
+  "new_topic": "📝 **Chủ đề:** {title}",
+  "snag": "Mình gặp chút trục trặc nhỏ khi hoàn tất câu trả lời. Bạn gửi lại tin nhắn một lần nữa nhé.",
+  "stop": "Đã dừng câu trả lời hiện tại. Gửi tin nhắn hoặc tin nhắn thoại khi nào bạn muốn tiếp tục.",
+  "welcome_back": "👋 Chào mừng bạn quay lại, **{name}**! 🌟\n\nBạn đang học **{dialect_label}** ở trình độ **{level_str}**.\nGửi tin nhắn hoặc tin nhắn thoại bất cứ lúc nào, hoặc chọn nhanh bên dưới:",
+  "welcome_fresh": "👋 **Chào mừng bạn đến với Gia sư Tiếng Anh!** 🌟\n\nNhắn tin hoặc gửi tin nhắn thoại cho mình bất cứ lúc nào. Mọi phản hồi, chỉnh sửa và bài học đều dùng tiếng Anh rõ ràng, thân thiện theo đúng trình độ của bạn, ngay cả khi bạn mới bắt đầu từ A1.\n\nChọn tiếng Anh Anh hoặc tiếng Anh Mỹ bên dưới, hoặc bắt đầu trò chuyện ngay:"
+}

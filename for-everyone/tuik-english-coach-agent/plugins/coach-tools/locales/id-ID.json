@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 Membaca pesanmu...",
+    "✍️ Menyiapkan balasan bahasa Inggris...",
+    "🌟 Hampir siap..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 Mengecek profil belajarmu...",
+    "lingua_add": "📝 Menyimpan ke daftar kosakatamu...",
+    "lingua_due": "🧠 Mengecek kata untuk diulas...",
+    "lingua_grade": "✅ Memperbarui progres kosakatamu...",
+    "lingua_list": "📚 Melihat kata-kata tersimpanmu...",
+    "lingua_remove": "📚 Memperbarui kata-kata tersimpanmu...",
+    "lingua_stats": "📊 Mengecek progresmu...",
+    "session_search": "💭 Mengecek pelajaran kita sebelumnya...",
+    "skill_view": "📘 Menyiapkan pelajaranmu...",
+    "text_to_speech": "🗣️ Merekam pesan suara..."
+  },
+  "btn_practice": "🗣️ Latihan Cepat",
+  "btn_progress": "📊 Progres Saya",
+  "btn_quiz": "📝 Kuis 5 Soal",
+  "btn_test_level": "🎯 Tes Level",
+  "btn_uk": "🇬🇧 Inggris British",
+  "btn_us": "🇺🇸 Inggris Amerika",
+  "btn_words": "📚 5 Kata Baru",
+  "cb_got_it": "Siap!",
+  "cb_unauthorized": "Tidak memiliki izin.",
+  "cb_undelivered": "Gagal memulai itu barusan. Silakan kirim sebagai pesan biasa saja.",
+  "credits_out": "⚠️ **Kredit AI kamu sudah habis**\n\nSaldo OpenRouter kamu perlu diisi ulang sebentar agar kita bisa lanjut belajar.\n→ [Isi ulang kredit AI di OpenRouter](https://openrouter.ai/settings/credits)\n\nPilihan bahasa Inggris dan levelmu tetap aman tersimpan. Kirim pesan lagi saja setelah diisi ulang!",
+  "deflection": "Saya pelatih bahasa Inggrismu, siap membantumu berlatih dan meningkatkan kemampuan bahasa Inggris.",
+  "heartbeat_long": "berlalu, masih memproses",
+  "heartbeat_short": "sebentar ya",
+  "help": "👋 **Cara Menggunakan Pelatih Bahasa Inggrismu**\n\nKirim teks atau pesan suara kapan saja. Semua latihan, koreksi, dan tips menggunakan bahasa Inggris yang jelas sesuai level dan variasi yang kamu pilih.\n\n**Perintah**\n• `/level`: Lihat atau ubah levelmu (A1 sampai C2, atau ketik \"test me\")\n• `/dialect`: Pilih bahasa Inggris British atau Amerika\n• `/practice`: Latihan percakapan singkat\n• `/quiz`: Ikuti kuis 5 pertanyaan\n• `/words`: Pelajari 5 kata atau frasa berguna\n• `/progress`: Lihat pengaturan tersimpan dan kesalahan yang sering muncul\n• `/credits`: Cek pemakaian dan sisa kredit\n• `/keys`: Perbarui kunci API OpenRouter kamu\n• `/new`: Mulai obrolan baru",
+  "new_body": "{greeting}Pilihan bahasa Inggris, level, dan catatanmu masih tersimpan rapi. Kirim pesan atau pesan suara kapan saja kamu siap.",
+  "new_greet": "Selamat datang kembali, **{name}**! ",
+  "new_head": "✨ **Obrolan baru dimulai!**",
+  "new_topic": "📝 **Topik:** {title}",
+  "snag": "Ada kendala kecil saat menyelesaikan balasan itu. Tolong kirim ulang pesanmu sekali lagi ya.",
+  "stop": "Balasan saat ini dihentikan. Kirim pesan atau pesan suara kapan saja kamu siap lanjut.",
+  "welcome_back": "👋 Selamat datang kembali, **{name}**! 🌟\n\nPengaturanmu saat ini **{dialect_label}** di level **{level_str}**.\nKirim pesan atau pesan suara kapan saja, atau pilih pintasan cepat di bawah:",
+  "welcome_fresh": "👋 **Selamat Datang di Pelatih Bahasa Inggrismu!** 🌟\n\nTulis pesan atau kirim pesan suara kapan saja. Setiap balasan, koreksi, dan pelajaran disampaikan dalam bahasa Inggris yang jelas dan ramah sesuai levelmu, bahkan kalau kamu baru mulai dari A1.\n\nPilih bahasa Inggris British atau Amerika di bawah, atau langsung mulai saja:"
+}

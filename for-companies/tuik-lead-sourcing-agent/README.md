@@ -68,8 +68,8 @@ Connect **HubSpot, Pipedrive, Attio, Google Sheets, Google Docs, Gmail, Microsof
 - **Clean exports:** Push approved leads to your CRM, Google Sheets, or Google Docs, or download a clean CSV right in chat.
 - **Confirm-first email and social outreach:** Draft or send emails through Gmail or Outlook, and send LinkedIn or X DMs, comments, or posts through Zernio, always showing you a full preview to approve first.
 
-### 🌍 Works in 4 languages
-- Chat or send voice notes in **English**, **Spanish**, **French**, or **Portuguese**. The agent automatically replies in whichever language you use and switches immediately if you change languages mid-chat.
+### 🌍 Works in any language
+- Pick from 29 built-in languages during setup (or type any other language), and chat or send voice notes in another language anytime.
 
 ---
 

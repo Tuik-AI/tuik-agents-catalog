@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 正在阅读你的消息...",
+    "✍️ 正在准备英语回复...",
+    "🌟 马上就好..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 正在查看你的学习档案...",
+    "lingua_add": "📝 正在保存到你的词汇本...",
+    "lingua_due": "🧠 正在查看待复习词汇...",
+    "lingua_grade": "✅ 正在更新词汇掌握进度...",
+    "lingua_list": "📚 正在查看你保存的词汇...",
+    "lingua_remove": "📚 正在更新你保存的词汇...",
+    "lingua_stats": "📊 正在查看你的学习进度...",
+    "session_search": "💭 正在回顾我们最近的课程...",
+    "skill_view": "📘 正在准备你的课程...",
+    "text_to_speech": "🗣️ 正在录制语音消息..."
+  },
+  "btn_practice": "🗣️ 快速练习",
+  "btn_progress": "📊 我的进度",
+  "btn_quiz": "📝 5题小测",
+  "btn_test_level": "🎯 测测水平",
+  "btn_uk": "🇬🇧 英式英语",
+  "btn_us": "🇺🇸 美式英语",
+  "btn_words": "📚 5个新词",
+  "cb_got_it": "好的！",
+  "cb_unauthorized": "暂无权限。",
+  "cb_undelivered": "刚才没能启动该操作，请直接发消息告诉我。",
+  "credits_out": "⚠️ **你的 AI 额度已用完**\n\n需要给 OpenRouter 余额快速充值后，我们才能继续上课。\n→ [前往 OpenRouter 充值 AI 额度](https://openrouter.ai/settings/credits)\n\n你保存的英语口音偏好和水平记录都完好无损。充值后直接给我发消息就行！",
+  "deflection": "我是你的英语教练，专门帮你练习和提升英语能力。",
+  "heartbeat_long": "已耗时，仍在处理中",
+  "heartbeat_short": "请稍候",
+  "help": "👋 **如何使用你的英语教练**\n\n随时发送文字或语音消息。所有练习、反馈和提示都会用符合你水平和所选口音的地道清晰英语进行。\n\n**常用指令**\n• `/level`：查看或调整你的水平（A1 到 C2，或直接发 \"test me\"）\n• `/dialect`：选择英式英语或美式英语\n• `/practice`：练习一段简短对话\n• `/quiz`：做一次 5 道题的小测\n• `/words`：学习 5 个实用单词或短语\n• `/progress`：查看你的学习设置和常见错误\n• `/credits`：查看额度使用情况和余额\n• `/keys`：更新你的 OpenRouter API 密钥\n• `/new`：开启全新对话",
+  "new_body": "{greeting}你保存的英语口音选择、水平和学习笔记都在。准备好随时发消息或语音给我。",
+  "new_greet": "欢迎回来，**{name}**！",
+  "new_head": "✨ **已开启全新对话！**",
+  "new_topic": "📝 **主题：**{title}",
+  "snag": "生成这条回复时遇到了一个小问题，请再发送一次你的消息。",
+  "stop": "已停止当前回复。准备好随时发文字或语音继续。",
+  "welcome_back": "👋 欢迎回来，**{name}**！🌟\n\n你当前的设置是 **{dialect_label}**，水平为 **{level_str}**。\n随时发文字或语音消息，也可以点下方快捷按钮开始：",
+  "welcome_fresh": "👋 **欢迎来到你的英语教练！** 🌟\n\n随时给我发文字或语音消息。哪怕你刚从 A1 起步，每一条回复、纠错和课程都会用贴合你水平的清晰友好英语呈现。\n\n在下方选择英式英语或美式英语，或者直接开始聊天吧："
+}

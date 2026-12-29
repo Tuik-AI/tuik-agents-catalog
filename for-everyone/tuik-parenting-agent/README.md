@@ -17,7 +17,7 @@
 
 At 2 a.m. with a crying baby, the last thing any parent wants is five different tracking apps, conflicting forum posts, or a cold robotic answer.
 
-**Parenting Agent** is a warm, private parenting companion on Telegram built at [tuik.ai](https://tuik.ai) alongside [BLW Solids Tracker](https://blw.kareninatech.com/) and [MilkDrop Planner](https://drop.kareninatech.com/). It talks like a thoughtful, supportive parent friend, speaks **8 languages** naturally (including both European Portuguese and Brazilian Portuguese), remembers your children's ages and allergies, tracks your pumped milk stash and first foods, and sends printable PDF sheets straight into chat. Everything runs on your own server with **just one OpenRouter key**.
+**Parenting Agent** is a warm, private parenting companion on Telegram built at [tuik.ai](https://tuik.ai) alongside [BLW Solids Tracker](https://blw.kareninatech.com/) and [MilkDrop Planner](https://drop.kareninatech.com/). It talks like a thoughtful, supportive parent friend, works in any language (including regional variants like European Portuguese and Brazilian Portuguese), remembers your children's ages and allergies, tracks your pumped milk stash and first foods, and sends printable PDF sheets straight into chat. Everything runs on your own server with **just one OpenRouter key**.
 
 ---
 
@@ -54,9 +54,9 @@ At 2 a.m. with a crying baby, the last thing any parent wants is five different 
 - Log feeds, naps, diapers, symptoms, and sweet milestones by typing or sending a voice note while holding your baby.
 - Export clean, printable **Caregiver / Sitter Handoff PDFs** and **Pediatrician Visit Prep PDFs** whenever you need them.
 
-### 👨‍👩‍👧 Family memory across 4 core languages (and more) (`/family`)
+### 👨‍👩‍👧 Family memory in any language (`/family`)
 - Remembers your role (mom, dad, caregiver), preferred language, local time of day, kids' ages, allergies, and sleep routines automatically.
-- Ready out of the box in **English (`en-US`), Spanish (`es-ES`), French (`fr-FR`), and European Portuguese (`pt-PT`)**, and also speaks Brazilian Portuguese, German, Italian, and Dutch naturally (including voice notes).
+- Works in any language (pick from 29 built-in languages during setup or type any other language, including voice notes).
 - Backed by **25 structured parenting guides** covering newborns, breastfeeding, sleep, discipline, co-parenting, childcare, blended families, and toddler life.
 
 ---

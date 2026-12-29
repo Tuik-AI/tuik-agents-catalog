@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 Leser meldingen din...",
+    "✍️ Forbereder svaret ditt på engelsk...",
+    "🌟 Nesten klar..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 Sjekker læringsprofilen din...",
+    "lingua_add": "📝 Lagrer i ordlisten din...",
+    "lingua_due": "🧠 Sjekker ord til repetisjon...",
+    "lingua_grade": "✅ Oppdaterer ordfremgangen din...",
+    "lingua_list": "📚 Ser på de lagrede ordene dine...",
+    "lingua_remove": "📚 Oppdaterer de lagrede ordene dine...",
+    "lingua_stats": "📊 Sjekker fremgangen din...",
+    "session_search": "💭 Ser over de siste leksjonene våre...",
+    "skill_view": "📘 Forbereder leksjonen din...",
+    "text_to_speech": "🗣️ Tar opp en talemelding..."
+  },
+  "btn_practice": "🗣️ Rask øvelse",
+  "btn_progress": "📊 Min fremgang",
+  "btn_quiz": "📝 Quiz (5 spørsmål)",
+  "btn_test_level": "🎯 Test nivået mitt",
+  "btn_uk": "🇬🇧 Britisk engelsk",
+  "btn_us": "🇺🇸 Amerikansk engelsk",
+  "btn_words": "📚 5 nye ord",
+  "cb_got_it": "Den er grei!",
+  "cb_unauthorized": "Ikke autorisert.",
+  "cb_undelivered": "Jeg fikk ikke startet det akkurat nå. Send det gjerne som en vanlig melding i stedet.",
+  "credits_out": "⚠️ **AI-kredittene dine er tomme**\n\nSaldoen din hos OpenRouter trenger en rask påfylling før vi kan fortsette leksjonen.\n→ [Fyll på AI-kreditter på OpenRouter](https://openrouter.ai/settings/credits)\n\nDitt valg av engelsk og nivået ditt er helt trygt lagret. Send meg en melding igjen når du har fylt på!",
+  "deflection": "Jeg er engelskcoachen din, her for å hjelpe deg å øve og bli bedre i engelsk.",
+  "heartbeat_long": "har gått, jobber fortsatt",
+  "heartbeat_short": "et lite øyeblikk",
+  "help": "👋 **Slik bruker du engelskcoachen din**\n\nSend en tekst eller talemelding når som helst. All øving, tilbakemelding og alle tips gis på tydelig engelsk tilpasset nivået ditt og den varianten du har valgt.\n\n**Kommandoer**\n• `/level`: Se eller endre nivået ditt (A1 til C2, eller skriv \"test me\")\n• `/dialect`: Velg britisk eller amerikansk engelsk\n• `/practice`: Øv på en kort samtale\n• `/quiz`: Ta en quiz med 5 spørsmål\n• `/words`: Lær 5 nyttige ord eller uttrykk\n• `/progress`: Se lagrede innstillinger og vanlige feil\n• `/credits`: Sjekk forbruk og gjenværende kreditter\n• `/keys`: Oppdater OpenRouter API-nøkkelen din\n• `/new`: Start en ny samtale",
+  "new_body": "{greeting}Valget ditt av engelsk, nivået ditt og notatene dine er fortsatt lagret. Send en melding eller talemelding når du er klar.",
+  "new_greet": "Velkommen tilbake, **{name}**! ",
+  "new_head": "✨ **Startet en ny samtale!**",
+  "new_topic": "📝 **Tema:** {title}",
+  "snag": "Det oppsto et lite problem da jeg skulle fullføre svaret. Kan du sende meldingen din en gang til?",
+  "stop": "Stoppet det pågående svaret. Send en melding eller talemelding når du vil fortsette.",
+  "welcome_back": "👋 Velkommen tilbake, **{name}**! 🌟\n\nDu er satt opp med **{dialect_label}** på nivå **{level_str}**.\nSend en melding eller talemelding når som helst, eller velg en snarvei nedenfor:",
+  "welcome_fresh": "👋 **Velkommen til engelskcoachen din!** 🌟\n\nSkriv til meg eller send en talemelding når som helst. Hver melding, rettelse og leksjon er på tydelig og vennlig engelsk tilpasset nivået ditt, selv om du nettopp har startet på A1.\n\nVelg britisk eller amerikansk engelsk nedenfor, eller hopp rett i det:"
+}

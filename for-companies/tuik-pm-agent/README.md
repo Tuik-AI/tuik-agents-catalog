@@ -55,8 +55,8 @@ We built the **Project Manager Agent** at [tuik.ai](https://tuik.ai) to close th
 ### 🎙️ Handles text, screenshots, and voice notes
 - Send a quick voice note or screenshot in Slack, and the agent understands it cleanly using the same single OpenRouter key.
 
-### 🌍 Works in 4 languages
-- Chat or send voice notes in **English**, **Spanish**, **French**, or **Portuguese**. The agent switches automatically to match your message, and you pick your default language right during setup.
+### 🌍 Works in any language
+- Pick from 29 built-in languages during setup (or type any other language), and chat or send voice notes in another language anytime.
 
 ---
 

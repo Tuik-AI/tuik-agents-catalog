@@ -1,0 +1,168 @@
+{
+  "_sign_labels": [
+    [
+      "aries",
+      "♈",
+      "Aries"
+    ],
+    [
+      "taurus",
+      "♉",
+      "Taurus"
+    ],
+    [
+      "gemini",
+      "♊",
+      "Gemini"
+    ],
+    [
+      "cancer",
+      "♋",
+      "Cancer"
+    ],
+    [
+      "leo",
+      "♌",
+      "Leo"
+    ],
+    [
+      "virgo",
+      "♍",
+      "Virgo"
+    ],
+    [
+      "libra",
+      "♎",
+      "Libra"
+    ],
+    [
+      "scorpio",
+      "♏",
+      "Scorpio"
+    ],
+    [
+      "sagittarius",
+      "♐",
+      "Sagitarius"
+    ],
+    [
+      "capricorn",
+      "♑",
+      "Capricorn"
+    ],
+    [
+      "aquarius",
+      "♒",
+      "Aquarius"
+    ],
+    [
+      "pisces",
+      "♓",
+      "Pisces"
+    ]
+  ],
+  "_status_steps": [
+    "🌙 Sedang membaca langit...",
+    "✨ Sedang menyusun bacaanmu...",
+    "🪐 Hampir siap..."
+  ],
+  "_tool_labels": {
+    "astro_electional_windows": "🧭 Sedang mencari tanggal yang baik...",
+    "astro_live_sources": "📰 Sedang memeriksa sumber astrologi terkini...",
+    "astro_lunar_calendar": "🌙 Sedang memeriksa fase Bulan dan gerhana mendatang...",
+    "astro_manage_profile": "👥 Sedang memperbarui profil tersimpanmu...",
+    "astro_natal_chart": "🗺️ Sedang menghitung peta kelahiran...",
+    "astro_render_wheel": "🎨 Sedang menggambar roda peta cat airmu...",
+    "astro_sky_and_transits": "☀️ Sedang memeriksa transit hari ini...",
+    "astro_synastry": "💫 Sedang membandingkan kedua peta kelahiran...",
+    "astro_yearly_forecast": "📅 Sedang menghitung Revolusi Matahari dan ramalan tahunanmu...",
+    "cronjob": "🔔 Sedang mengelola ringkasan terjadwalmu...",
+    "cronjob_manage": "🔔 Sedang memperbarui ringkasan terjadwalmu...",
+    "image_generate": "🎨 Sedang melukis ilustrasimu...",
+    "remove_cronjob": "🔔 Sedang menghapus ringkasan terjadwal...",
+    "schedule_cronjob": "🔔 Sedang menyiapkan ringkasan terjadwalmu...",
+    "skill_view": "✨ Sedang menyiapkan bacaanmu...",
+    "skills_list": "✨ Sedang menyiapkan bacaanmu...",
+    "vision_analyze": "👁️ Sedang mengamati gambarmu dengan saksama...",
+    "web_extract": "📖 Sedang membaca catatan astrologi...",
+    "web_search": "🔍 Sedang mencari referensi astrologi..."
+  },
+  "active_badge": "✅ Aktif",
+  "btn_add_person": "➕ Tambah orang",
+  "btn_art": "🎨 Ilustrasi",
+  "btn_back_elements": "⬅️ Semua elemen",
+  "btn_chart": "🗺️ Petaku",
+  "btn_chart_portrait": "🎨 Potret peta",
+  "btn_delete": "🗑️ Hapus",
+  "btn_moon": "🌙 Siklus Bulan",
+  "btn_new_general": "➕ Ringkasan umum baru",
+  "btn_new_personal": "➕ Ringkasan pribadi baru",
+  "btn_news": "📰 Berita astrologi",
+  "btn_no_birth_time": "🤷 Tidak tahu jam lahir",
+  "btn_onboard": "✨ Atur profilku",
+  "btn_other_sign": "♈ Pilih zodiak lain",
+  "btn_pause": "⏸️ Jeda",
+  "btn_profiles": "👥 Profil",
+  "btn_rem_both": "✨ Aktifkan keduanya",
+  "btn_rem_general": "🌍 Langit umum saja",
+  "btn_rem_none": "Nanti saja",
+  "btn_rem_personal": "☀️ Pribadi saja",
+  "btn_reminders": "🔔 Ringkasan terjadwal",
+  "btn_resume": "▶️ Lanjutkan",
+  "btn_same_city": "📍 Kota yang sama",
+  "btn_signs": "♈ Semua 12 zodiak",
+  "btn_style_deep": "🌙 Mendalam dan reflektif",
+  "btn_style_practical": "⚡ Praktis dan langsung",
+  "btn_synastry": "💫 Cek sinastri",
+  "btn_today": "☀️ Langit hari ini",
+  "btn_today_transits": "☀️ Transit hari ini",
+  "btn_year": "📅 Ramalan tahunan",
+  "btn_year_cover": "🎨 Sampul tahunan",
+  "cb_done": "Selesai!",
+  "cb_on_it": "Segera diproses ✨",
+  "cb_unauthorized": "Tidak diizinkan.",
+  "cb_undelivered": "Aku belum bisa memulai permintaan itu barusan ✨ Bisa ketik langsung di chat?",
+  "credits_out": "Kredit AI kamu sedang habis sementara 🙏 Kamu bisa isi ulang di [Isi ulang kredit AI di OpenRouter](https://openrouter.ai/settings/credits) lalu kirim pesan lagi ke aku.",
+  "deflection": "✨ Aku **Celeste**! 🌙\n\nAku di sini untuk membaca langit, menjelajahi peta kelahiran, dan mengikuti ke-12 zodiak bersamamu.\n\nMau lihat peta kelahiranmu atau cek ramalan zodiak hari ini? 😊",
+  "elem_air": "💨 Udara",
+  "elem_earth": "🌿 Tanah",
+  "elem_fire": "🔥 Api",
+  "elem_water": "💧 Air",
+  "heartbeat_long": "berlalu, masih memproses",
+  "heartbeat_short": "sebentar ya",
+  "help": "✨ **Yang bisa aku bantu** 🌙\n\n♈ **Semua 12 zodiak**\nGunakan `/signs` atau tanyakan zodiak apa pun (harian, mingguan, bulanan, atau tahunan).\n\n🗺️ **Peta kelahiran dan profil**\nGunakan `/chart` untuk peta kelahiran lengkap dengan roda bergambar, dan `/profiles` untuk mengelola beberapa orang.\n\n☀️ **Langit hari ini dan ramalan tahunan**\nGunakan `/today` untuk transit terkini dan `/year` untuk Revolusi Matahari serta ramalan setahun ke depan.\n\n💫 **Bulan dan kecocokan**\nGunakan `/moon` untuk fase Bulan dan gerhana, serta `/synastry` untuk membandingkan dua peta kelahiran.\n\n🎨 **Berita, ilustrasi, dan ringkasan**\nGunakan `/news` untuk kabar astrologi terbaru, `/art` untuk ilustrasi berlatar putih, `/reminders` untuk ringkasan terjadwal, serta `/credits` atau `/keys` untuk pengaturan akun.",
+  "new_failure": "⚠️ **Aku belum bisa memulai percakapan baru sekarang.**\n\nSemua profil tersimpan dan ringkasanmu tetap aman ✨ Coba `/new` lagi sebentar lagi ya.",
+  "new_success_body": "Semua profil tersimpan dan ringkasan terjadwalmu masih ada di sini. Zodiak, peta kelahiran, atau ramalan apa yang ingin kamu jelajahi hari ini? 😊",
+  "new_success_head": "✨ **Percakapan baru dimulai!** 🌙",
+  "new_topic": "📝 **Topik:** {title}",
+  "paused_badge": "⏸️ Dijeda",
+  "primary_badge": "⭐ Utama",
+  "profiles_empty": "👥 **Daftar profil tersimpan** ✨\n\nKamu belum punya profil tersimpan.\n\nKamu bisa mengatur profil utamamu atau menyimpan peta kelahiran untuk keluarga, teman, pasangan, atau klien. 💛",
+  "profiles_footer": "Minta peta kelahiran, transit, ramalan tahunan, atau sinastri untuk siapa saja di daftar ini. 💫",
+  "profiles_title": "👥 **Daftar profil tersimpan** ✨\n",
+  "rem_cancelled": "Ringkasan terjadwal tetap disimpan ✨",
+  "rem_confirm_body": "Yakin ingin menghapus **{name}**?\nPengiriman otomatisnya akan berhenti.",
+  "rem_confirm_cancel": "❌ Batal",
+  "rem_confirm_title": "🗑️ **Hapus ringkasan terjadwal ini?**",
+  "rem_confirm_yes": "✅ Ya, hapus",
+  "rem_deleted": "Ringkasan dihapus.",
+  "rem_footer_hint": "\n💡 Kamu juga bisa minta langsung di chat untuk menambahkan ringkasan umum atau pribadi baru kapan saja.",
+  "rem_next_btn": "#{idx} ▶️",
+  "rem_none_found": "Tidak ada ringkasan terjadwal yang ditemukan.",
+  "rem_not_found": "Ringkasan tidak ditemukan.",
+  "rem_paused": "Ringkasan dijeda.",
+  "rem_prev_btn": "◀️ #{idx}",
+  "rem_read_err": "Tidak bisa membaca ringkasan terjadwalmu.",
+  "rem_resumed": "Ringkasan dilanjutkan.",
+  "rem_save_err": "Belum bisa menyimpan perubahan sekarang.",
+  "reminders_empty": "🔔 **Ringkasan terjadwalmu** ✨\n\nKamu belum mengatur ringkasan terjadwal apa pun.\n\nKamu bisa mengaktifkan:\n\n🌍 **Ringkasan Langit Umum**\nSemua 12 zodiak, fase Bulan, dan berita astrologi terbaru.\n\n☀️ **Ringkasan Pribadi**\nDisesuaikan dengan zodiak dan transitmu, mengikuti zona waktu lokalmu.\n\n✨ **Keduanya**\nGambaran lengkap langit kolektif ditambah peta kelahiran pribadimu.",
+  "reminders_title": "🔔 **Ringkasan terjadwalmu**\n",
+  "reset_banner": "✨ **Percakapan baru dimulai!** 🌙\n\nSemua profil tersimpan dan ringkasan terjadwalmu masih ada di sini.\n\nZodiak, peta kelahiran, atau ramalan apa yang ingin kamu jelajahi hari ini? 😊",
+  "signs_elem_picker": "{title}\n\nKetuk salah satu zodiak di bawah untuk ramalan terbaru hari ini ✨",
+  "signs_picker": "♈ **Pilih salah satu dari 12 zodiak** ✨\n\nPilih elemen di bawah untuk menemukan zodiakmu:\n\n🔥 **Api:** Aries, Leo, Sagitarius\n🌿 **Tanah:** Taurus, Virgo, Capricorn\n💨 **Udara:** Gemini, Libra, Aquarius\n💧 **Air:** Cancer, Scorpio, Pisces\n\n💡 Atau ketik langsung seperti *\"ramalan bulanan untuk Scorpio\"*.",
+  "snag": "🌙 Aku sempat mengalami sedikit kendala saat membaca langit barusan.\n\nBisa kirim pesan itu sekali lagi? ✨\n\nSemua profil tersimpan dan ringkasanmu sepenuhnya aman. 💛",
+  "stop_reply": "Semuanya dijeda di sini 🌙 Santai saja dan kirim pesan kapan pun kamu siap.",
+  "welcome_extra_profiles": "\n\n👥 Kamu punya **{count} profil** tersimpan di daftarmu.",
+  "welcome_fresh": "✨ **Hai! Aku Celeste.** 🌙\n\nAku pemandu astrologi pribadimu dan teman 12 zodiak di Telegram. Kamu bisa menulis dalam bahasa Indonesia atau bahasa pilihanmu kapan saja. 💛\n\nIni yang bisa kita jelajahi bersama:\n\n♈ Bacaan terbaru untuk ke-**12 zodiak**\n🗺️ **Peta kelahiran** akurat dengan roda cat air (untukmu atau orang lain)\n📅 **Ramalan tahunan** lengkap dengan Revolusi Matahari, gerhana, dan Merkurius retrograde\n💫 Kecocokan **sinastri** dan **fase Bulan**\n🔔 **Ringkasan langit terjadwal** yang dikirim otomatis ke Telegram\n🎨 **Ilustrasi astrologi** bergaya buku cerita di atas latar putih bersih\n\nMau atur profilmu dalam 1 menit atau langsung cek langit hari ini? ✨",
+  "welcome_return_head": "✨ **Hai {name}{sign_txt}!** 🌙{city_txt}\n\nSenang sekali melihatmu di sini! 😊\n\nAku **Celeste**, pemandu astrologi pribadimu di Telegram.\n\nAku bisa membaca peta kelahiranmu, mengecek langit hari ini, menyusun ramalan tahunanmu, atau menjelajahi ke-12 zodiak dan peta orang-orang terdekatmu.{extra}\n\nApa yang ingin kamu jelajahi sekarang? ✨"
+}

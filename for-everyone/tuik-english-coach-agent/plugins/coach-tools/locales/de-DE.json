@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 Ich lese deine Nachricht...",
+    "✍️ Ich bereite deine Antwort auf Englisch vor...",
+    "🌟 Fast fertig..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 Ich prüfe dein Lernprofil...",
+    "lingua_add": "📝 Wird in deiner Vokabelliste gespeichert...",
+    "lingua_due": "🧠 Ich schaue nach fälligen Vokabeln...",
+    "lingua_grade": "✅ Dein Vokabelfortschritt wird aktualisiert...",
+    "lingua_list": "📚 Ich schaue deine gespeicherten Wörter an...",
+    "lingua_remove": "📚 Deine gespeicherten Wörter werden aktualisiert...",
+    "lingua_stats": "📊 Ich prüfe deinen Fortschritt...",
+    "session_search": "💭 Ich schaue unsere letzten Lektionen durch...",
+    "skill_view": "📘 Ich bereite deine Lektion vor...",
+    "text_to_speech": "🗣️ Ich nehme eine Sprachnachricht auf..."
+  },
+  "btn_practice": "🗣️ Kurze Übung",
+  "btn_progress": "📊 Mein Fortschritt",
+  "btn_quiz": "📝 5-Fragen-Quiz",
+  "btn_test_level": "🎯 Niveau testen",
+  "btn_uk": "🇬🇧 Britisches Englisch",
+  "btn_us": "🇺🇸 Amerikanisches Englisch",
+  "btn_words": "📚 5 neue Wörter",
+  "cb_got_it": "Alles klar!",
+  "cb_unauthorized": "Nicht autorisiert.",
+  "cb_undelivered": "Das konnte ich gerade nicht starten. Schreib es mir bitte kurz als Nachricht.",
+  "credits_out": "⚠️ **Dein KI-Guthaben ist aufgebraucht**\n\nDein OpenRouter-Guthaben braucht eine kurze Aufladung, bevor wir weitermachen können.\n→ [KI-Guthaben bei OpenRouter aufladen](https://openrouter.ai/settings/credits)\n\nDeine gespeicherte Englisch-Variante und dein Niveau bleiben sicher erhalten. Schreib mir einfach wieder, sobald du aufgeladen hast!",
+  "deflection": "Ich bin dein Englisch-Coach und helfe dir dabei, dein Englisch zu üben und zu verbessern.",
+  "heartbeat_long": "vergangen, ich arbeite noch daran",
+  "heartbeat_short": "einen Moment",
+  "help": "👋 **So nutzt du deinen Englisch-Coach**\n\nSchreib mir jederzeit einen Text oder schick eine Sprachnachricht. Alle Übungen, Korrekturen und Tipps bleiben in klarem Englisch, passend zu deinem Niveau und deiner gewählten Variante.\n\n**Befehle**\n• `/level`: Niveau ansehen oder ändern (A1 bis C2, oder schreib \"test me\")\n• `/dialect`: Britisches oder Amerikanisches Englisch wählen\n• `/practice`: Ein kurzes Gespräch üben\n• `/quiz`: Ein Quiz mit 5 Fragen machen\n• `/words`: 5 nützliche Wörter oder Wendungen lernen\n• `/progress`: Deine Einstellungen und häufige Fehler ansehen\n• `/credits`: Verbrauch und Restguthaben prüfen\n• `/keys`: Deinen OpenRouter-API-Schlüssel aktualisieren\n• `/new`: Einen neuen Chat starten",
+  "new_body": "{greeting}Deine gewählte Englisch-Variante, dein Niveau und deine Notizen sind noch da. Schreib mir oder schick eine Sprachnachricht, wann immer du bereit bist.",
+  "new_greet": "Willkommen zurück, **{name}**! ",
+  "new_head": "✨ **Neuer Chat gestartet!**",
+  "new_topic": "📝 **Thema:** {title}",
+  "snag": "Beim Fertigstellen der Antwort gab es ein kleines Problem. Bitte schick deine Nachricht noch einmal.",
+  "stop": "Aktuelle Antwort gestoppt. Schreib mir oder schick eine Sprachnachricht, wann immer du weitermachen willst.",
+  "welcome_back": "👋 Willkommen zurück, **{name}**! 🌟\n\nDu lernst gerade **{dialect_label}** auf Niveau **{level_str}**.\nSchick jederzeit eine Nachricht oder Sprachnachricht, oder wähl unten einen Schnellstart:",
+  "welcome_fresh": "👋 **Willkommen bei deinem Englisch-Coach!** 🌟\n\nSchreib mir oder schick mir jederzeit eine Sprachnachricht. Jede Antwort, Korrektur und Lektion bleibt in klarem, freundlichem Englisch auf deinem Niveau, auch wenn du gerade erst bei A1 startest.\n\nWähl unten Britisches oder Amerikanisches Englisch, oder leg direkt los:"
+}

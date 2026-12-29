@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 Lendo sua mensagem...",
+    "✍️ Preparando sua resposta em inglês...",
+    "🌟 Quase pronto..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 Conferindo seu perfil de aprendizado...",
+    "lingua_add": "📝 Salvando no seu vocabulário...",
+    "lingua_due": "🧠 Conferindo palavras para revisar...",
+    "lingua_grade": "✅ Atualizando seu progresso...",
+    "lingua_list": "📚 Abrindo suas palavras salvas...",
+    "lingua_remove": "📚 Atualizando suas palavras salvas...",
+    "lingua_stats": "📊 Conferindo seu progresso...",
+    "session_search": "💭 Conferindo nossas últimas aulas...",
+    "skill_view": "📘 Preparando sua aula...",
+    "text_to_speech": "🗣️ Gravando um áudio..."
+  },
+  "btn_practice": "🗣️ Prática rápida",
+  "btn_progress": "📊 Meu progresso",
+  "btn_quiz": "📝 Quiz de 5 perguntas",
+  "btn_test_level": "🎯 Testar meu nível",
+  "btn_uk": "🇬🇧 Inglês britânico",
+  "btn_us": "🇺🇸 Inglês americano",
+  "btn_words": "📚 5 palavras novas",
+  "cb_got_it": "Bora lá!",
+  "cb_unauthorized": "Sem autorização.",
+  "cb_undelivered": "Não consegui iniciar isso agora. Pode me mandar como mensagem no chat mesmo.",
+  "credits_out": "⚠️ **Seus créditos de IA acabaram**\n\nSeu saldo no OpenRouter precisa de uma recarga rápida para a gente continuar a aula.\n→ [Recarregar créditos no OpenRouter](https://openrouter.ai/settings/credits)\n\nSua escolha de inglês, seu nível e suas anotações continuam salvos. É só me mandar mensagem assim que recarregar!",
+  "deflection": "Sou seu English Coach, aqui para ajudar você a praticar e evoluir no inglês.",
+  "heartbeat_long": "decorridos, finalizando",
+  "heartbeat_short": "só um instante",
+  "help": "👋 **Como usar seu English Coach**\n\nMande um texto ou um áudio quando quiser. Toda a prática, correções e dicas acontecem em inglês claro, no ritmo do seu nível e da variante que você escolheu.\n\n**Comandos**\n• `/level`: Ver ou mudar seu nível (A1 a C2, ou escreva \"test me\")\n• `/dialect`: Escolher inglês britânico ou americano\n• `/practice`: Praticar uma conversa curta\n• `/quiz`: Fazer um quiz de 5 perguntas\n• `/words`: Aprender 5 palavras ou expressões úteis\n• `/progress`: Ver suas configurações e erros recorrentes\n• `/credits`: Conferir seu uso e saldo restante\n• `/keys`: Atualizar sua chave API do OpenRouter\n• `/new`: Começar uma nova conversa",
+  "new_body": "{greeting}Sua variante de inglês, seu nível e suas anotações continuam salvos aqui. Mande uma mensagem ou um áudio quando estiver pronto.",
+  "new_greet": "Que bom te ver de volta, **{name}**! ",
+  "new_head": "✨ **Nova conversa iniciada!**",
+  "new_topic": "📝 **Assunto:** {title}",
+  "snag": "Deu um pequeno imprevisto ao terminar essa resposta. Pode mandar sua mensagem de novo?",
+  "stop": "Parei a resposta atual. Mande uma mensagem ou um áudio quando quiser continuar.",
+  "welcome_back": "👋 Que bom te ver de volta, **{name}**! 🌟\n\nVocê está no **{dialect_label}**, nível **{level_str}**.\nMande uma mensagem ou áudio quando quiser, ou escolha um atalho abaixo:",
+  "welcome_fresh": "👋 **Boas-vindas ao seu English Coach!** 🌟\n\nEscreva para mim ou mande um áudio quando quiser. Cada mensagem, correção e aula vem em inglês claro e acolhedor no seu nível, mesmo se você estiver começando no A1.\n\nEscolha inglês britânico ou americano abaixo, ou já comece direto:"
+}

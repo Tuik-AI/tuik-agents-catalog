@@ -1,0 +1,42 @@
+{
+  "_status_steps": [
+    "💭 Čtu tvoji zprávu...",
+    "✍️ Připravuji odpověď v angličtině...",
+    "🌟 Už skoro hotovo..."
+  ],
+  "_tool_labels": {
+    "coach_profile": "📘 Kontroluji tvůj studijní profil...",
+    "lingua_add": "📝 Ukládám do tvého slovníčku...",
+    "lingua_due": "🧠 Kontroluji slovíčka k opakování...",
+    "lingua_grade": "✅ Aktualizuji tvůj pokrok se slovíčky...",
+    "lingua_list": "📚 Prohlížím tvoje uložená slovíčka...",
+    "lingua_remove": "📚 Aktualizuji tvoje uložená slovíčka...",
+    "lingua_stats": "📊 Kontroluji tvůj pokrok...",
+    "session_search": "💭 Procházím naše poslední lekce...",
+    "skill_view": "📘 Připravuji tvoji lekci...",
+    "text_to_speech": "🗣️ Nahrávám hlasovou zprávu..."
+  },
+  "btn_practice": "🗣️ Rychlé procvičení",
+  "btn_progress": "📊 Můj pokrok",
+  "btn_quiz": "📝 Kvíz (5 otázek)",
+  "btn_test_level": "🎯 Otestovat úroveň",
+  "btn_uk": "🇬🇧 Britská angličtina",
+  "btn_us": "🇺🇸 Americká angličtina",
+  "btn_words": "📚 5 nových slov",
+  "cb_got_it": "Jasně!",
+  "cb_unauthorized": "Bez oprávnění.",
+  "cb_undelivered": "Teď se mi to nepodařilo spustit. Pošli mi to prosím raději jako zprávu.",
+  "credits_out": "⚠️ **Došly ti AI kredity**\n\nTvůj zůstatek na OpenRouter potřebuje rychlé dobití, abychom mohli pokračovat v lekci.\n→ [Dobít AI kredity na OpenRouter](https://openrouter.ai/settings/credits)\n\nTvoje zvolená varianta angličtiny i úroveň zůstávají v bezpečí. Napiš mi znovu, jakmile dobiješ!",
+  "deflection": "Jsem tvůj kouč angličtiny, pomáhám ti procvičovat a zlepšovat angličtinu.",
+  "heartbeat_long": "uplynulo, stále pracuji",
+  "heartbeat_short": "okamžik",
+  "help": "👋 **Jak používat kouče angličtiny**\n\nPošli kdykoli text nebo hlasovou zprávu. Veškeré procvičování, opravy i tipy probíhají ve srozumitelné angličtině podle tvé úrovně a vybrané varianty.\n\n**Příkazy**\n• `/level`: Zobrazit nebo změnit úroveň (A1 až C2, nebo napiš \"test me\")\n• `/dialect`: Vybrat britskou nebo americkou angličtinu\n• `/practice`: Procvičit krátkou konverzaci\n• `/quiz`: Udělat kvíz s 5 otázkami\n• `/words`: Naučit se 5 užitečných slov nebo frází\n• `/progress`: Zobrazit uložené nastavení a časté chyby\n• `/credits`: Zkontrolovat spotřebu a zbývající kredity\n• `/keys`: Aktualizovat svůj OpenRouter API klíč\n• `/new`: Začít novou konverzaci",
+  "new_body": "{greeting}Tvoje volba angličtiny, úroveň i poznámky tu pořád jsou. Napiš zprávu nebo pošli hlasovku, až budeš připravený.",
+  "new_greet": "Vítej zpět, **{name}**! ",
+  "new_head": "✨ **Nová konverzace zahájena!**",
+  "new_topic": "📝 **Téma:** {title}",
+  "snag": "Při dokončování odpovědi nastal drobný zádrhel. Pošli prosím svou zprávu ještě jednou.",
+  "stop": "Aktuální odpověď byla zastavena. Pošli zprávu nebo hlasovku, kdykoli budeš chtít pokračovat.",
+  "welcome_back": "👋 Vítej zpět, **{name}**! 🌟\n\nMáš nastaveno **{dialect_label}** na úrovni **{level_str}**.\nPošli kdykoli zprávu nebo hlasovku, nebo vyber rychlý start níže:",
+  "welcome_fresh": "👋 **Vítej u svého kouče angličtiny!** 🌟\n\nNapiš mi nebo pošli hlasovou zprávu kdykoli. Každá odpověď, oprava i lekce je v jasné a přátelské angličtině na míru tvé úrovni, i když teprve začínáš na A1.\n\nVyber níže britskou nebo americkou angličtinu, nebo se do toho rovnou pusť:"
+}

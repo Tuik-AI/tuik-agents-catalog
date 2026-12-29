@@ -39,32 +39,278 @@ UV_INSTALL_CMD = "curl -LsSf https://astral.sh/uv/install.sh | sh"
 TUIK_RELAY_BASE_URL = os.environ.get("TUIK_RELAY_BASE_URL", "https://tuik.ai/brain-relay").rstrip("/")
 
 SUPPORTED_LANGUAGES: tuple[tuple[str, str], ...] = (
-    ("en-US", "English"),
-    ("es-ES", "Spanish"),
+    ("en-US", "English (US)"),
+    ("en-GB", "English (UK)"),
+    ("es-ES", "Spanish (Spain)"),
+    ("es-MX", "Spanish (Mexico / LATAM)"),
+    ("pt-PT", "Portuguese (Portugal)"),
+    ("pt-BR", "Portuguese (Brazil)"),
     ("fr-FR", "French"),
-    ("pt-PT", "Portuguese"),
+    ("de-DE", "German"),
+    ("it-IT", "Italian"),
+    ("nl-NL", "Dutch"),
+    ("sv-SE", "Swedish"),
+    ("nb-NO", "Norwegian"),
+    ("da-DK", "Danish"),
+    ("pl-PL", "Polish"),
+    ("cs-CZ", "Czech"),
+    ("ro-RO", "Romanian"),
+    ("uk-UA", "Ukrainian"),
+    ("ru-RU", "Russian"),
+    ("tr-TR", "Turkish"),
+    ("zh-CN", "Chinese (Simplified)"),
+    ("zh-TW", "Chinese (Traditional)"),
+    ("ja-JP", "Japanese"),
+    ("ko-KR", "Korean"),
+    ("hi-IN", "Hindi"),
+    ("id-ID", "Indonesian"),
+    ("vi-VN", "Vietnamese"),
+    ("th-TH", "Thai"),
+    ("ar-SA", "Arabic"),
+    ("he-IL", "Hebrew"),
 )
 
+_PICKER_SHORT_LABELS: dict[str, str] = {
+    "es-MX": "Spanish (Mexico)",
+    "pt-PT": "Portuguese (PT)",
+    "pt-BR": "Portuguese (BR)",
+    "zh-CN": "Chinese (Simp.)",
+    "zh-TW": "Chinese (Trad.)",
+}
+
 _LANG_ALIASES: dict[str, str] = {
+    # English
     "en": "en-US",
     "en-us": "en-US",
-    "en_us": "en-US",
+    "us": "en-US",
     "english": "en-US",
+    "american": "en-US",
+    "american english": "en-US",
+    "us english": "en-US",
+    "english (us)": "en-US",
+    "english (united states)": "en-US",
+    "en-gb": "en-GB",
+    "en-uk": "en-GB",
+    "en-au": "en-GB",
+    "en-nz": "en-GB",
+    "en-ie": "en-GB",
+    "en-za": "en-GB",
+    "gb": "en-GB",
+    "british": "en-GB",
+    "british english": "en-GB",
+    "uk english": "en-GB",
+    "english (uk)": "en-GB",
+    "english (united kingdom)": "en-GB",
+    # Spanish
     "es": "es-ES",
     "es-es": "es-ES",
-    "es_es": "es-ES",
     "spanish": "es-ES",
     "espanol": "es-ES",
-    "fr": "fr-FR",
-    "fr-fr": "fr-FR",
-    "fr_fr": "fr-FR",
-    "french": "fr-FR",
-    "francais": "fr-FR",
+    "español": "es-ES",
+    "castilian": "es-ES",
+    "castellano": "es-ES",
+    "spain spanish": "es-ES",
+    "spanish (spain)": "es-ES",
+    "es-mx": "es-MX",
+    "es-419": "es-MX",
+    "es-ar": "es-MX",
+    "es-co": "es-MX",
+    "es-cl": "es-MX",
+    "es-pe": "es-MX",
+    "es-ve": "es-MX",
+    "es-ec": "es-MX",
+    "es-uy": "es-MX",
+    "es-py": "es-MX",
+    "es-bo": "es-MX",
+    "es-gt": "es-MX",
+    "es-cr": "es-MX",
+    "es-pa": "es-MX",
+    "es-do": "es-MX",
+    "es-sv": "es-MX",
+    "es-hn": "es-MX",
+    "es-ni": "es-MX",
+    "es-cu": "es-MX",
+    "es-pr": "es-MX",
+    "es-us": "es-MX",
+    "mx": "es-MX",
+    "latam": "es-MX",
+    "mexican spanish": "es-MX",
+    "latin american spanish": "es-MX",
+    "spanish (mexico)": "es-MX",
+    "spanish (mexico / latam)": "es-MX",
+    "spanish (latam)": "es-MX",
+    "espanol (mexico)": "es-MX",
+    "español (méxico)": "es-MX",
+    # Portuguese
     "pt": "pt-PT",
     "pt-pt": "pt-PT",
-    "pt_pt": "pt-PT",
     "portuguese": "pt-PT",
     "portugues": "pt-PT",
+    "português": "pt-PT",
+    "european portuguese": "pt-PT",
+    "portugal portuguese": "pt-PT",
+    "portuguese (portugal)": "pt-PT",
+    "portuguese (pt)": "pt-PT",
+    "portugues (portugal)": "pt-PT",
+    "português (portugal)": "pt-PT",
+    "pt-br": "pt-BR",
+    "br": "pt-BR",
+    "brazilian": "pt-BR",
+    "brazilian portuguese": "pt-BR",
+    "portuguese (brazil)": "pt-BR",
+    "portuguese (br)": "pt-BR",
+    "portugues (brasil)": "pt-BR",
+    "português (brasil)": "pt-BR",
+    "portugues do brasil": "pt-BR",
+    "português do brasil": "pt-BR",
+    # French
+    "fr": "fr-FR",
+    "fr-fr": "fr-FR",
+    "fr-ca": "fr-FR",
+    "fr-be": "fr-FR",
+    "fr-ch": "fr-FR",
+    "french": "fr-FR",
+    "francais": "fr-FR",
+    "français": "fr-FR",
+    # German
+    "de": "de-DE",
+    "de-de": "de-DE",
+    "de-at": "de-DE",
+    "de-ch": "de-DE",
+    "german": "de-DE",
+    "deutsch": "de-DE",
+    # Italian
+    "it": "it-IT",
+    "it-it": "it-IT",
+    "it-ch": "it-IT",
+    "italian": "it-IT",
+    "italiano": "it-IT",
+    # Dutch
+    "nl": "nl-NL",
+    "nl-nl": "nl-NL",
+    "nl-be": "nl-NL",
+    "dutch": "nl-NL",
+    "nederlands": "nl-NL",
+    "flemish": "nl-NL",
+    # Nordic
+    "sv": "sv-SE",
+    "sv-se": "sv-SE",
+    "swedish": "sv-SE",
+    "svenska": "sv-SE",
+    "nb": "nb-NO",
+    "no": "nb-NO",
+    "nn": "nb-NO",
+    "nb-no": "nb-NO",
+    "no-no": "nb-NO",
+    "nn-no": "nb-NO",
+    "norwegian": "nb-NO",
+    "norsk": "nb-NO",
+    "bokmal": "nb-NO",
+    "bokmål": "nb-NO",
+    "da": "da-DK",
+    "da-dk": "da-DK",
+    "danish": "da-DK",
+    "dansk": "da-DK",
+    # Central / Eastern Europe
+    "pl": "pl-PL",
+    "pl-pl": "pl-PL",
+    "polish": "pl-PL",
+    "polski": "pl-PL",
+    "cs": "cs-CZ",
+    "cz": "cs-CZ",
+    "cs-cz": "cs-CZ",
+    "czech": "cs-CZ",
+    "cestina": "cs-CZ",
+    "čeština": "cs-CZ",
+    "ro": "ro-RO",
+    "ro-ro": "ro-RO",
+    "romanian": "ro-RO",
+    "romana": "ro-RO",
+    "română": "ro-RO",
+    "uk": "uk-UA",
+    "ua": "uk-UA",
+    "uk-ua": "uk-UA",
+    "ukrainian": "uk-UA",
+    "українська": "uk-UA",
+    "ru": "ru-RU",
+    "ru-ru": "ru-RU",
+    "russian": "ru-RU",
+    "русский": "ru-RU",
+    # Turkish
+    "tr": "tr-TR",
+    "tr-tr": "tr-TR",
+    "turkish": "tr-TR",
+    "turkce": "tr-TR",
+    "türkçe": "tr-TR",
+    # East / South / Southeast Asia
+    "zh": "zh-CN",
+    "zh-cn": "zh-CN",
+    "zh-hans": "zh-CN",
+    "zh-sg": "zh-CN",
+    "cn": "zh-CN",
+    "chinese": "zh-CN",
+    "mandarin": "zh-CN",
+    "simplified chinese": "zh-CN",
+    "chinese (simplified)": "zh-CN",
+    "chinese (simp.)": "zh-CN",
+    "中文": "zh-CN",
+    "简体中文": "zh-CN",
+    "zh-tw": "zh-TW",
+    "zh-hant": "zh-TW",
+    "zh-hk": "zh-TW",
+    "zh-mo": "zh-TW",
+    "tw": "zh-TW",
+    "traditional chinese": "zh-TW",
+    "chinese (traditional)": "zh-TW",
+    "chinese (trad.)": "zh-TW",
+    "繁體中文": "zh-TW",
+    "台灣中文": "zh-TW",
+    "ja": "ja-JP",
+    "jp": "ja-JP",
+    "ja-jp": "ja-JP",
+    "japanese": "ja-JP",
+    "nihongo": "ja-JP",
+    "日本語": "ja-JP",
+    "ko": "ko-KR",
+    "kr": "ko-KR",
+    "ko-kr": "ko-KR",
+    "korean": "ko-KR",
+    "hangul": "ko-KR",
+    "한국어": "ko-KR",
+    "hi": "hi-IN",
+    "hi-in": "hi-IN",
+    "hindi": "hi-IN",
+    "हिन्दी": "hi-IN",
+    "हिंदी": "hi-IN",
+    "id": "id-ID",
+    "in": "id-ID",
+    "id-id": "id-ID",
+    "indonesian": "id-ID",
+    "bahasa": "id-ID",
+    "bahasa indonesia": "id-ID",
+    "vi": "vi-VN",
+    "vn": "vi-VN",
+    "vi-vn": "vi-VN",
+    "vietnamese": "vi-VN",
+    "tieng viet": "vi-VN",
+    "tiếng việt": "vi-VN",
+    "th": "th-TH",
+    "th-th": "th-TH",
+    "thai": "th-TH",
+    "ไทย": "th-TH",
+    # Middle East (RTL)
+    "ar": "ar-SA",
+    "ar-sa": "ar-SA",
+    "ar-ae": "ar-SA",
+    "ar-eg": "ar-SA",
+    "ar-ma": "ar-SA",
+    "arabic": "ar-SA",
+    "العربية": "ar-SA",
+    "he": "he-IL",
+    "iw": "he-IL",
+    "he-il": "he-IL",
+    "hebrew": "he-IL",
+    "עברית": "he-IL",
 }
 
 _DEFAULT_BOT_PRESETS: dict[str, str] = {
@@ -82,10 +328,44 @@ _DEFAULT_BOT_PRESETS: dict[str, str] = {
 def normalize_language(raw: str | None) -> str | None:
     if raw is None:
         return None
-    cleaned = raw.strip().lower()
+    cleaned = " ".join(str(raw).strip().split(".", 1)[0].split("@", 1)[0].replace("_", "-").lower().split())
     if not cleaned:
         return None
-    return _LANG_ALIASES.get(cleaned)
+    if cleaned in _LANG_ALIASES:
+        return _LANG_ALIASES[cleaned]
+    parts = cleaned.split("-")
+    if len(parts) >= 2:
+        two = f"{parts[0]}-{parts[1]}"
+        if two in _LANG_ALIASES:
+            return _LANG_ALIASES[two]
+    return _LANG_ALIASES.get(parts[0])
+
+
+def _clean_custom_language(raw: str | None) -> str | None:
+    """Validate and sanitize a Tier-2 custom language name (e.g. Greek, Finnish, Catalan)."""
+    if raw is None:
+        return None
+    cleaned = " ".join(str(raw).strip().split())
+    if not cleaned or len(cleaned) > 60:
+        return None
+    if cleaned.isdigit() or any(ch in cleaned for ch in ("\n", "\r", "=", '"', "'", "\x00")):
+        return None
+    if not any(ch.isalpha() for ch in cleaned):
+        return None
+    if cleaned.isascii() and cleaned.islower():
+        return cleaned.title()
+    return cleaned
+
+
+def resolve_language_choice(raw: str | None) -> tuple[str, bool] | None:
+    """Return (value, is_tier1) for any preset alias or valid Tier-2 custom language."""
+    tier1 = normalize_language(raw)
+    if tier1 is not None:
+        return tier1, True
+    custom = _clean_custom_language(raw)
+    if custom is not None:
+        return custom, False
+    return None
 
 
 def language_label(code: str) -> str:
@@ -1370,38 +1650,101 @@ def step_1_pick_agent(catalog: dict[str, Any], io: PromptIO, requested: str | No
         print(yellow(f"  Please enter a number from 1 to {len(ordered)}."))
 
 
+def _render_language_grid() -> None:
+    items: list[tuple[int, str]] = [
+        (idx, _PICKER_SHORT_LABELS.get(code, label))
+        for idx, (code, label) in enumerate(SUPPORTED_LANGUAGES, start=1)
+    ]
+    items.append((len(SUPPORTED_LANGUAGES) + 1, "Other (any language)"))
+
+    rows = 10
+    col_widths = (25, 23, 24)
+    for row in range(rows):
+        cells: list[str] = []
+        for col in range(3):
+            pos = col * rows + row
+            if pos >= len(items):
+                continue
+            num, label = items[pos]
+            plain = f"{num:>2}. {label}"
+            pad = max(2, col_widths[col] - len(plain)) if col < 2 else 0
+            styled = f"{bold(f'{num:>2}.')} {label}"
+            cells.append(styled + (" " * pad))
+        print("  " + "".join(cells))
+
+
 def step_1b_pick_language(io: PromptIO, requested_lang: str | None, *, dry_run: bool) -> str:
     arrow = _sym("→", "->")
     if requested_lang is not None:
-        resolved = normalize_language(requested_lang)
-        if resolved is None:
-            valid = ", ".join(label for _, label in SUPPORTED_LANGUAGES)
-            print(red(f"\n  Unsupported language '{requested_lang}'. Choose from: {valid}"), file=sys.stderr)
+        choice = resolve_language_choice(requested_lang)
+        if choice is None:
+            print(red(f"\n  Could not recognize language '{requested_lang}'. Try a language name like German, Japanese, or Greek."), file=sys.stderr)
             raise SystemExit(2)
-        print(f"  {green(arrow)} Language: {bold(language_label(resolved))}")
-        return resolved
+        value, is_tier1 = choice
+        if is_tier1:
+            print(f"  {green(arrow)} Language: {bold(language_label(value))}")
+        else:
+            print(f"  {green(arrow)} Language: {bold(value)}")
+            print(f"  Your agent will chat in {value} (menu buttons stay in English).")
+        return value
 
     if io.non_interactive or dry_run:
-        print(f"  {green(arrow)} Language: {bold('English')}")
+        print(f"  {green(arrow)} Language: {bold('English (US)')}")
         return "en-US"
 
+    other_num = len(SUPPORTED_LANGUAGES) + 1
     print(bold("\n  Pick your agent's default language:"))
-    for idx, (code, label) in enumerate(SUPPORTED_LANGUAGES, start=1):
-        default_tag = dim(" (default)") if code == "en-US" else ""
-        print(f"    {bold(str(idx))}. {bold(label)}{default_tag}")
+    _render_language_grid()
+    print(dim("  Enter a number (1-30), or type any language name directly (default: 1)."))
+
     while True:
-        raw = io.ask("  Choose a language (1-4)", default="1")
+        raw = io.ask(f"  Choose a language (1-{other_num} or name)", default="1")
         if raw.isdigit():
             num = int(raw)
             if 1 <= num <= len(SUPPORTED_LANGUAGES):
                 code, label = SUPPORTED_LANGUAGES[num - 1]
                 print(f"  {green(arrow)} Language: {bold(label)}")
                 return code
-        resolved = normalize_language(raw)
-        if resolved is not None:
-            print(f"  {green(arrow)} Language: {bold(language_label(resolved))}")
-            return resolved
-        print(yellow("  Please enter a number from 1 to 4."))
+            if num == other_num:
+                custom_raw = io.ask("  Type any language name (e.g. Greek, Finnish, Catalan)")
+                custom_choice = resolve_language_choice(custom_raw)
+                if custom_choice is None:
+                    print(yellow("  Please enter a valid language name."))
+                    continue
+                value, is_tier1 = custom_choice
+                if is_tier1:
+                    print(f"  {green(arrow)} Language: {bold(language_label(value))}")
+                else:
+                    print(f"  {green(arrow)} Language: {bold(value)}")
+                    print(f"  Your agent will chat in {value} (menu buttons stay in English).")
+                return value
+            print(yellow(f"  Please enter a number from 1 to {other_num}, or type a language name."))
+            continue
+
+        if raw.strip().lower() in {"other", "custom"}:
+            custom_raw = io.ask("  Type any language name (e.g. Greek, Finnish, Catalan)")
+            custom_choice = resolve_language_choice(custom_raw)
+            if custom_choice is None:
+                print(yellow("  Please enter a valid language name."))
+                continue
+            value, is_tier1 = custom_choice
+            if is_tier1:
+                print(f"  {green(arrow)} Language: {bold(language_label(value))}")
+            else:
+                print(f"  {green(arrow)} Language: {bold(value)}")
+                print(f"  Your agent will chat in {value} (menu buttons stay in English).")
+            return value
+
+        choice = resolve_language_choice(raw)
+        if choice is not None:
+            value, is_tier1 = choice
+            if is_tier1:
+                print(f"  {green(arrow)} Language: {bold(language_label(value))}")
+            else:
+                print(f"  {green(arrow)} Language: {bold(value)}")
+                print(f"  Your agent will chat in {value} (menu buttons stay in English).")
+            return value
+        print(yellow(f"  Please enter a number from 1 to {other_num}, or type a language name."))
 
 
 def _uv_tool_env(home_dir: Path) -> dict[str, str]:
@@ -2555,7 +2898,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("positional_agent", nargs="?", default=None, help="Agent name (e.g. linkedin, recruiter, parenting)")
     parser.add_argument("--agent", "-a", dest="agent_flag", default=None, help="Agent name to install")
-    parser.add_argument("--lang", "-l", dest="lang", default=None, help="Default language: English, Spanish, French, or Portuguese")
+    parser.add_argument("--lang", "-l", dest="lang", default=None, help="Default language (any of 29 built-in languages like de-DE, pt-BR, es-MX, ja-JP, ko-KR, or any other language name)")
     parser.add_argument("--channel", default=None, help="Chat app for dual-channel agents: telegram, slack, or telegram,slack")
     parser.add_argument("--home", type=Path, default=None, help="Custom home directory for testing")
     parser.add_argument("--catalog-dir", type=Path, default=Path(__file__).resolve().parent.parent, help="Local catalog folder")

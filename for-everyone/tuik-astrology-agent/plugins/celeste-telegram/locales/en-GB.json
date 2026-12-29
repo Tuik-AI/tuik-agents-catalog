@@ -1,0 +1,168 @@
+{
+  "_sign_labels": [
+    [
+      "aries",
+      "♈",
+      "Aries"
+    ],
+    [
+      "taurus",
+      "♉",
+      "Taurus"
+    ],
+    [
+      "gemini",
+      "♊",
+      "Gemini"
+    ],
+    [
+      "cancer",
+      "♋",
+      "Cancer"
+    ],
+    [
+      "leo",
+      "♌",
+      "Leo"
+    ],
+    [
+      "virgo",
+      "♍",
+      "Virgo"
+    ],
+    [
+      "libra",
+      "♎",
+      "Libra"
+    ],
+    [
+      "scorpio",
+      "♏",
+      "Scorpio"
+    ],
+    [
+      "sagittarius",
+      "♐",
+      "Sagittarius"
+    ],
+    [
+      "capricorn",
+      "♑",
+      "Capricorn"
+    ],
+    [
+      "aquarius",
+      "♒",
+      "Aquarius"
+    ],
+    [
+      "pisces",
+      "♓",
+      "Pisces"
+    ]
+  ],
+  "_status_steps": [
+    "🌙 Reading the sky...",
+    "✨ Putting your reading together...",
+    "🪐 Almost ready..."
+  ],
+  "_tool_labels": {
+    "astro_electional_windows": "🧭 Scanning favourable dates...",
+    "astro_live_sources": "📰 Checking live astrology sources...",
+    "astro_lunar_calendar": "🌙 Checking Moon phases and upcoming eclipses...",
+    "astro_manage_profile": "👥 Updating your saved profiles...",
+    "astro_natal_chart": "🗺️ Calculating the birth chart...",
+    "astro_render_wheel": "🎨 Drawing your watercolour chart wheel...",
+    "astro_sky_and_transits": "☀️ Checking today's transits...",
+    "astro_synastry": "💫 Comparing both birth charts...",
+    "astro_yearly_forecast": "📅 Calculating your Solar Return and yearly forecast...",
+    "cronjob": "🔔 Managing your scheduled briefings...",
+    "cronjob_manage": "🔔 Updating your scheduled briefings...",
+    "image_generate": "🎨 Painting your illustration...",
+    "remove_cronjob": "🔔 Removing scheduled briefing...",
+    "schedule_cronjob": "🔔 Setting up your scheduled briefing...",
+    "skill_view": "✨ Preparing your reading...",
+    "skills_list": "✨ Preparing your reading...",
+    "vision_analyze": "👁️ Looking closely at your image...",
+    "web_extract": "📖 Reading astrology notes...",
+    "web_search": "🔍 Looking up astrology references..."
+  },
+  "active_badge": "✅ Active",
+  "btn_add_person": "➕ Add a person",
+  "btn_art": "🎨 Illustration",
+  "btn_back_elements": "⬅️ All elements",
+  "btn_chart": "🗺️ My chart",
+  "btn_chart_portrait": "🎨 Chart portrait",
+  "btn_delete": "🗑️ Delete",
+  "btn_moon": "🌙 Moon cycles",
+  "btn_new_general": "➕ New general briefing",
+  "btn_new_personal": "➕ New personal briefing",
+  "btn_news": "📰 Astrology news",
+  "btn_no_birth_time": "🤷 Don't know my birth time",
+  "btn_onboard": "✨ Set up my profile",
+  "btn_other_sign": "♈ Pick another sign",
+  "btn_pause": "⏸️ Pause",
+  "btn_profiles": "👥 Profiles",
+  "btn_rem_both": "✨ Turn on both",
+  "btn_rem_general": "🌍 General sky only",
+  "btn_rem_none": "Not just now",
+  "btn_rem_personal": "☀️ Personal only",
+  "btn_reminders": "🔔 Scheduled briefings",
+  "btn_resume": "▶️ Resume",
+  "btn_same_city": "📍 Same city",
+  "btn_signs": "♈ All 12 signs",
+  "btn_style_deep": "🌙 Deep and reflective",
+  "btn_style_practical": "⚡ Practical and direct",
+  "btn_synastry": "💫 Run synastry",
+  "btn_today": "☀️ Today's sky",
+  "btn_today_transits": "☀️ Today's transits",
+  "btn_year": "📅 Yearly forecast",
+  "btn_year_cover": "🎨 Yearly cover art",
+  "cb_done": "All done!",
+  "cb_on_it": "On it ✨",
+  "cb_unauthorized": "Not authorised.",
+  "cb_undelivered": "I couldn't start that request just now ✨ Could you pop it straight into the chat?",
+  "credits_out": "Your AI credits have temporarily run out 🙏 You can top up at [Top up AI credits on OpenRouter](https://openrouter.ai/settings/credits) and drop me a message again.",
+  "deflection": "✨ I'm **Celeste**! 🌙\n\nI'm here to read the sky, explore birth charts, and follow all 12 zodiac signs with you.\n\nWould you like to look at your chart or check a zodiac sign today? 😊",
+  "elem_air": "💨 Air",
+  "elem_earth": "🌿 Earth",
+  "elem_fire": "🔥 Fire",
+  "elem_water": "💧 Water",
+  "heartbeat_long": "elapsed, still working",
+  "heartbeat_short": "just a moment",
+  "help": "✨ **How I can help** 🌙\n\n♈ **All 12 signs**\nUse `/signs` or ask about any sign (daily, weekly, monthly, or yearly).\n\n🗺️ **Charts and profiles**\nUse `/chart` for a full birth chart with an illustrated wheel and `/profiles` to manage multiple people.\n\n☀️ **Today's sky and yearly forecast**\nUse `/today` for live transits and `/year` for your Solar Return and year-ahead forecast.\n\n💫 **Moon and compatibility**\nUse `/moon` for Moon phases and eclipses, and `/synastry` to compare two charts.\n\n🎨 **News, art, and briefings**\nUse `/news` for fresh astrology updates, `/art` for white-background illustrations, `/reminders` for scheduled briefings, and `/credits` or `/keys` for account settings.",
+  "new_failure": "⚠️ **I couldn't start a new conversation just now.**\n\nAll your saved profiles and briefings are completely safe ✨ Try `/new` again in a moment.",
+  "new_success_body": "All your saved profiles and scheduled briefings are still right here. Which sign, chart, or forecast would you like to explore today? 😊",
+  "new_success_head": "✨ **Started a fresh conversation!** 🌙",
+  "new_topic": "📝 **Topic:** {title}",
+  "paused_badge": "⏸️ Paused",
+  "primary_badge": "⭐ Primary",
+  "profiles_empty": "👥 **Saved profiles directory** ✨\n\nYou haven't got any saved profiles just yet.\n\nYou can set up your main profile or save charts for family, friends, a partner, or clients. 💛",
+  "profiles_footer": "Ask for a chart, transits, yearly forecast, or synastry for anyone on this list. 💫",
+  "profiles_title": "👥 **Saved profiles directory** ✨\n",
+  "rem_cancelled": "Kept your scheduled briefing ✨",
+  "rem_confirm_body": "Are you sure you'd like to delete **{name}**?\nIt will stop sending automatically.",
+  "rem_confirm_cancel": "❌ Cancel",
+  "rem_confirm_title": "🗑️ **Delete this scheduled briefing?**",
+  "rem_confirm_yes": "✅ Yes, delete",
+  "rem_deleted": "Briefing deleted.",
+  "rem_footer_hint": "\n💡 You can also ask in chat to add a new general or personal briefing anytime.",
+  "rem_next_btn": "#{idx} ▶️",
+  "rem_none_found": "No scheduled briefings found.",
+  "rem_not_found": "Briefing not found.",
+  "rem_paused": "Briefing paused.",
+  "rem_prev_btn": "◀️ #{idx}",
+  "rem_read_err": "Couldn't read your scheduled briefings.",
+  "rem_resumed": "Briefing resumed.",
+  "rem_save_err": "Couldn't save changes just now.",
+  "reminders_empty": "🔔 **Your scheduled briefings** ✨\n\nYou haven't got any scheduled briefings set up yet.\n\nYou can switch on:\n\n🌍 **General Sky Briefing**\nAll 12 signs, Moon phases, and fresh astrology news.\n\n☀️ **Personal Briefing**\nTailored to your sign and transits, in your local time zone.\n\n✨ **Both**\nFull view of the collective sky plus your personal chart.",
+  "reminders_title": "🔔 **Your scheduled briefings**\n",
+  "reset_banner": "✨ **Started a fresh conversation!** 🌙\n\nAll your saved profiles and scheduled briefings are still right here.\n\nWhich sign, chart, or forecast would you like to explore today? 😊",
+  "signs_elem_picker": "{title}\n\nTap a sign below for today's fresh forecast ✨",
+  "signs_picker": "♈ **Pick any of the 12 signs** ✨\n\nChoose an element below to pick your sign:\n\n🔥 **Fire:** Aries, Leo, Sagittarius\n🌿 **Earth:** Taurus, Virgo, Capricorn\n💨 **Air:** Gemini, Libra, Aquarius\n💧 **Water:** Cancer, Scorpio, Pisces\n\n💡 Or simply type something like *\"monthly forecast for Scorpio\"*.",
+  "snag": "🌙 I hit a small snag reading the sky just now.\n\nCould you send that message one more time? ✨\n\nAll your saved profiles and briefings are completely safe. 💛",
+  "stop_reply": "All paused here 🌙 Take your time and drop me a message whenever you're ready.",
+  "welcome_extra_profiles": "\n\n👥 You have **{count} profiles** saved in your directory.",
+  "welcome_fresh": "✨ **Hi! I'm Celeste.** 🌙\n\nI'm your personal astrology guide and 12-sign companion on Telegram. Write in English or your preferred language anytime. 💛\n\nHere's what we can explore together:\n\n♈ Fresh readings for any of the **12 zodiac signs**\n🗺️ Exact **birth charts** with watercolour chart wheels (for you or anyone else)\n📅 **Yearly forecasts** with your Solar Return, eclipses, and Mercury retrogrades\n💫 **Synastry** compatibility and **Moon phases**\n🔔 **Scheduled sky briefings** delivered automatically in Telegram\n🎨 Bespoke **storybook astrological illustrations** on a pure white background\n\nWould you like to set up your profile in 1 minute or explore today's sky straight away? ✨",
+  "welcome_return_head": "✨ **Hi {name}{sign_txt}!** 🌙{city_txt}\n\nLovely to see you here! 😊\n\nI'm **Celeste**, your personal astrology guide on Telegram.\n\nI can read your birth chart, check today's sky, build your yearly forecast, or explore any of the 12 zodiac signs and charts for people you care about.{extra}\n\nWhat would you like to explore right now? ✨"
+}

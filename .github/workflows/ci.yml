@@ -56,32 +56,45 @@ jobs:
           import json, pathlib, yaml
 
           cat = json.loads(pathlib.Path("catalog.json").read_text(encoding="utf-8"))
-          assert cat["languages"] == ["en-US", "es-ES", "fr-FR", "pt-PT"]
+          expected_locales = [
+              "en-US", "en-GB", "es-ES", "es-MX", "pt-PT", "pt-BR", "fr-FR",
+              "de-DE", "it-IT", "nl-NL", "sv-SE", "nb-NO", "da-DK", "pl-PL",
+              "cs-CZ", "ro-RO", "uk-UA", "ru-RU", "tr-TR", "zh-CN", "zh-TW",
+              "ja-JP", "ko-KR", "hi-IN", "id-ID", "vi-VN", "th-TH", "ar-SA",
+              "he-IL",
+          ]
+          assert cat["languages"] == expected_locales, f"Unexpected languages: {cat['languages']}"
+          assert cat.get("supports_custom_language") is True
+          assert len(cat.get("language_labels", {})) == 29
           for ag in cat["agents"]:
               ad = pathlib.Path(ag["path"])
               assert ad.is_dir(), f"Missing {ad}"
               assert (ad / ag["guard_hook"]).is_file(), f"Missing guard {ag['guard_hook']}"
+              assert ag["languages"] == expected_locales, f"Agent {ag['slug']} languages mismatch"
 
           yaml_files = [p for p in sorted(pathlib.Path(".").rglob("*.y*ml")) if ".git" not in p.parts]
           for yf in yaml_files:
               yaml.safe_load(yf.read_text(encoding="utf-8"))
-          print(f"Validated catalog.json and {len(yaml_files)} YAML files.")
+          print(f"Validated catalog.json (29 locales) and {len(yaml_files)} YAML files.")
           PY
 
-      - name: Run catalog sanitizer audit gate
-        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/sync_catalog.py --audit-only
+      - name: Run catalog sanitizer and 29-locale i18n audit gate
+        run: PYTHONDONTWRITEBYTECODE=1 python3 scripts/sync_catalog.py --audit-only --audit-i18n
 
-      - name: Run sandbox fresh install and --upgrade E2E tests across all 3 categories
+      - name: Run sandbox fresh install, multi-language, and --upgrade E2E tests across all 3 categories
         run: |
           SANDBOX=/tmp/ci-home
           rm -rf "$SANDBOX"
           mkdir -p "$SANDBOX/.hermes/profiles/default"
           printf 'DO_NOT_TOUCH\n' > "$SANDBOX/.hermes/profiles/default/sentinel.txt"
 
-          # Fresh sandbox installs across all 3 categories and 3 non-default locales
-          PYTHONDONTWRITEBYTECODE=1 bash install.sh --agent tuik-linkedin-agent --lang pt-PT --dry-run --non-interactive --home "$SANDBOX"
-          PYTHONDONTWRITEBYTECODE=1 bash install.sh --agent tuik-pm-agent --lang es-ES --dry-run --non-interactive --home "$SANDBOX"
-          PYTHONDONTWRITEBYTECODE=1 bash install.sh --agent tuik-astrology-agent --lang fr-FR --dry-run --non-interactive --home "$SANDBOX"
+          # Fresh sandbox installs across all 3 categories and Tier-1 + Tier-2 locales
+          PYTHONDONTWRITEBYTECODE=1 bash install.sh --agent tuik-linkedin-agent --lang pt-BR --dry-run --non-interactive --home "$SANDBOX"
+          PYTHONDONTWRITEBYTECODE=1 bash install.sh --agent tuik-pm-agent --lang es-MX --dry-run --non-interactive --home "$SANDBOX"
+          PYTHONDONTWRITEBYTECODE=1 bash install.sh --agent tuik-astrology-agent --lang ko-KR --dry-run --non-interactive --home "$SANDBOX"
+          PYTHONDONTWRITEBYTECODE=1 bash install.sh --agent tuik-recruiter-agent --lang de --dry-run --non-interactive --home "$SANDBOX"
+          PYTHONDONTWRITEBYTECODE=1 bash install.sh --agent tuik-competitor-analysis-agent --lang zh-CN --dry-run --non-interactive --home "$SANDBOX"
+          PYTHONDONTWRITEBYTECODE=1 bash install.sh --agent tuik-parenting-agent --lang Greek --dry-run --non-interactive --home "$SANDBOX" | grep -q "Your agent will chat in Greek (menu buttons stay in English)."
 
           # Plant user data sentinels + mutate a template file, then test --upgrade
           python3 - "$SANDBOX" <<'PY'
@@ -90,9 +103,12 @@ jobs:
 
           sb = Path(sys.argv[1])
           cases = [
-              ("tuik-linkedin-agent", "pt-PT"),
-              ("tuik-pm-agent", "es-ES"),
-              ("tuik-astrology-agent", "fr-FR"),
+              ("tuik-linkedin-agent", "pt-BR"),
+              ("tuik-pm-agent", "es-MX"),
+              ("tuik-astrology-agent", "ko-KR"),
+              ("tuik-recruiter-agent", "de-DE"),
+              ("tuik-competitor-analysis-agent", "zh-CN"),
+              ("tuik-parenting-agent", "Greek"),
           ]
           for slug, lang in cases:
               pdir = sb / ".hermes/profiles" / slug
@@ -105,6 +121,14 @@ jobs:
               assert stat.S_IMODE(env_p.stat().st_mode) == 0o600
               assert f"TUIK_AGENT_LANG={lang}" in env_p.read_text(encoding="utf-8")
               assert "__HERMES_PROFILE_DIR__" not in cfg_p.read_text(encoding="utf-8")
+
+          for slug, _ in cases[:3]:
+              pdir = sb / ".hermes/profiles" / slug
+              env_p = pdir / ".env"
+              cfg_p = pdir / "config.yaml"
+              cron_p = pdir / "cron/jobs.json"
+              ws_file = pdir / "workspace/user_note.txt"
+              soul_p = pdir / "SOUL.md"
 
               # Add user customizations that --upgrade must preserve verbatim
               env_p.write_text(env_p.read_text(encoding="utf-8") + "USER_SENTINEL=keep_me\n", encoding="utf-8")
@@ -130,6 +154,6 @@ jobs:
               assert '"user-job"' in cron_p.read_text(encoding="utf-8"), f"{slug} cron/jobs.json overwritten"
 
           assert (sb / ".hermes/profiles/default/sentinel.txt").read_text(encoding="utf-8") == "DO_NOT_TOUCH\n"
-          print("Fresh install + --upgrade sandbox E2E PASS across all 3 categories.")
+          print("Fresh install (Tier-1 + Tier-2) + --upgrade sandbox E2E PASS across all 3 categories.")
           PY
           rm -rf "$SANDBOX"

@@ -1,0 +1,168 @@
+{
+  "_sign_labels": [
+    [
+      "aries",
+      "♈",
+      "牡羊座"
+    ],
+    [
+      "taurus",
+      "♉",
+      "金牛座"
+    ],
+    [
+      "gemini",
+      "♊",
+      "雙子座"
+    ],
+    [
+      "cancer",
+      "♋",
+      "巨蟹座"
+    ],
+    [
+      "leo",
+      "♌",
+      "獅子座"
+    ],
+    [
+      "virgo",
+      "♍",
+      "處女座"
+    ],
+    [
+      "libra",
+      "♎",
+      "天秤座"
+    ],
+    [
+      "scorpio",
+      "♏",
+      "天蠍座"
+    ],
+    [
+      "sagittarius",
+      "♐",
+      "射手座"
+    ],
+    [
+      "capricorn",
+      "♑",
+      "摩羯座"
+    ],
+    [
+      "aquarius",
+      "♒",
+      "水瓶座"
+    ],
+    [
+      "pisces",
+      "♓",
+      "雙魚座"
+    ]
+  ],
+  "_status_steps": [
+    "🌙 正在觀星讀盤...",
+    "✨ 正在整理你的解讀...",
+    "🪐 馬上就好..."
+  ],
+  "_tool_labels": {
+    "astro_electional_windows": "🧭 正在尋找合適吉日...",
+    "astro_live_sources": "📰 正在查詢即時占星資訊...",
+    "astro_lunar_calendar": "🌙 正在查看月相與近期日月食...",
+    "astro_manage_profile": "👥 正在更新你的已存檔案...",
+    "astro_natal_chart": "🗺️ 正在計算本命盤...",
+    "astro_render_wheel": "🎨 正在繪製你的水彩星盤...",
+    "astro_sky_and_transits": "☀️ 正在查看今日行運...",
+    "astro_synastry": "💫 正在比對雙方的本命盤...",
+    "astro_yearly_forecast": "📅 正在計算太陽回歸與年度運勢...",
+    "cronjob": "🔔 正在管理你的排程簡報...",
+    "cronjob_manage": "🔔 正在更新你的排程簡報...",
+    "image_generate": "🎨 正在繪製你的專屬插畫...",
+    "remove_cronjob": "🔔 正在移除排程簡報...",
+    "schedule_cronjob": "🔔 正在設定你的排程簡報...",
+    "skill_view": "✨ 正在準備你的解讀...",
+    "skills_list": "✨ 正在準備你的解讀...",
+    "vision_analyze": "👁️ 正在仔細查看你的圖片...",
+    "web_extract": "📖 正在閱讀占星筆記...",
+    "web_search": "🔍 正在搜尋占星參考資料..."
+  },
+  "active_badge": "✅ 啟用中",
+  "btn_add_person": "➕ 新增對象",
+  "btn_art": "🎨 占星插畫",
+  "btn_back_elements": "⬅️ 全部四象",
+  "btn_chart": "🗺️ 我的星盤",
+  "btn_chart_portrait": "🎨 星盤肖像畫",
+  "btn_delete": "🗑️ 刪除",
+  "btn_moon": "🌙 月相週期",
+  "btn_new_general": "➕ 新增綜合簡報",
+  "btn_new_personal": "➕ 新增個人簡報",
+  "btn_news": "📰 占星快訊",
+  "btn_no_birth_time": "🤷 不知道出生時間",
+  "btn_onboard": "✨ 設定我的檔案",
+  "btn_other_sign": "♈ 選擇其他星座",
+  "btn_pause": "⏸️ 暫停",
+  "btn_profiles": "👥 檔案清單",
+  "btn_rem_both": "✨ 全部開啟",
+  "btn_rem_general": "🌍 僅綜合星象",
+  "btn_rem_none": "先不用",
+  "btn_rem_personal": "☀️ 僅個人簡報",
+  "btn_reminders": "🔔 排程簡報",
+  "btn_resume": "▶️ 恢復",
+  "btn_same_city": "📍 同一城市",
+  "btn_signs": "♈ 十二星座",
+  "btn_style_deep": "🌙 深入且富反思",
+  "btn_style_practical": "⚡ 務實且直接",
+  "btn_synastry": "💫 進行合盤",
+  "btn_today": "☀️ 今日星象",
+  "btn_today_transits": "☀️ 今日行運",
+  "btn_year": "📅 年度運勢",
+  "btn_year_cover": "🎨 年度封面畫",
+  "cb_done": "完成！",
+  "cb_on_it": "馬上處理 ✨",
+  "cb_unauthorized": "未經授權。",
+  "cb_undelivered": "剛才無法啟動這項請求 ✨ 可以請你直接在聊天室輸入嗎？",
+  "credits_out": "你的 AI 額度暫時用完了 🙏 你可以前往 [在 OpenRouter 儲值 AI 額度](https://openrouter.ai/settings/credits)，完成後再傳訊息給我。",
+  "deflection": "✨ 我是 **Celeste**！🌙\n\n我在這裡陪你解讀星象、探索本命盤，並一起追蹤十二星座的變化。\n\n今天想看看你的星盤，還是查查某個星座的運勢呢？😊",
+  "elem_air": "💨 風象",
+  "elem_earth": "🌿 土象",
+  "elem_fire": "🔥 火象",
+  "elem_water": "💧 水象",
+  "heartbeat_long": "已花費，仍在處理中",
+  "heartbeat_short": "請稍候片刻",
+  "help": "✨ **我能幫你做什麼** 🌙\n\n♈ **十二星座**\n使用 `/signs` 或直接詢問任何星座（每日、每週、每月或年度運勢）。\n\n🗺️ **星盤與檔案**\n使用 `/chart` 取得附水彩星盤圖的完整本命盤，使用 `/profiles` 管理多位對象的檔案。\n\n☀️ **今日星象與年度運勢**\n使用 `/today` 查看即時行運，使用 `/year` 取得你的太陽回歸與年度展望。\n\n💫 **月相與合盤**\n使用 `/moon` 查看月相變化與日月食，使用 `/synastry` 比對兩張星盤的契合度。\n\n🎨 **快訊、插畫與簡報**\n使用 `/news` 掌握最新占星資訊，`/art` 生成純白背景插畫，`/reminders` 管理排程簡報，`/credits` 或 `/keys` 調整帳戶設定。",
+  "new_failure": "⚠️ **剛才無法開啟新對話。**\n\n你所有已儲存的檔案與簡報都完全安全 ✨ 請稍後再試一次 `/new`。",
+  "new_success_body": "你所有已儲存的檔案與排程簡報都完好無缺。今天想探索哪個星座、星盤或運勢呢？😊",
+  "new_success_head": "✨ **已開啟全新對話！** 🌙",
+  "new_topic": "📝 **主題：** {title}",
+  "paused_badge": "⏸️ 已暫停",
+  "primary_badge": "⭐ 主要檔案",
+  "profiles_empty": "👥 **已儲存檔案目錄** ✨\n\n你目前還沒有任何已儲存的檔案。\n\n你可以先設定自己的主要檔案，也能為家人、朋友、伴侶或客戶保存星盤。💛",
+  "profiles_footer": "隨時可以為清單上的任何人查詢本命盤、行運、年度運勢或合盤。💫",
+  "profiles_title": "👥 **已儲存檔案目錄** ✨\n",
+  "rem_cancelled": "已保留你的排程簡報 ✨",
+  "rem_confirm_body": "確定要刪除 **{name}** 嗎？\n刪除後將停止自動推播。",
+  "rem_confirm_cancel": "❌ 取消",
+  "rem_confirm_title": "🗑️ **要刪除這份排程簡報嗎？**",
+  "rem_confirm_yes": "✅ 是的，刪除",
+  "rem_deleted": "簡報已刪除。",
+  "rem_footer_hint": "\n💡 你也可以隨時在聊天室直接請我新增綜合或個人排程簡報。",
+  "rem_next_btn": "#{idx} ▶️",
+  "rem_none_found": "找不到任何排程簡報。",
+  "rem_not_found": "找不到該份簡報。",
+  "rem_paused": "簡報已暫停。",
+  "rem_prev_btn": "◀️ #{idx}",
+  "rem_read_err": "無法讀取你的排程簡報。",
+  "rem_resumed": "簡報已恢復。",
+  "rem_save_err": "目前無法儲存變更。",
+  "reminders_empty": "🔔 **你的排程簡報** ✨\n\n你目前還沒設定任何排程簡報。\n\n你可以開啟：\n\n🌍 **綜合星象簡報**\n涵蓋十二星座、月相週期與最新占星快訊。\n\n☀️ **個人簡報**\n依你的星座與行運量身打造，配合你的當地時區送達。\n\n✨ **兩者皆開啟**\n同時掌握大環境星象全景與你的個人星盤。",
+  "reminders_title": "🔔 **你的排程簡報**\n",
+  "reset_banner": "✨ **已開啟全新對話！** 🌙\n\n你所有已儲存的檔案與排程簡報都完好無缺。\n\n今天想探索哪個星座、星盤或運勢呢？😊",
+  "signs_elem_picker": "{title}\n\n點選下方星座，查看今日最新運勢 ✨",
+  "signs_picker": "♈ **選擇十二星座中的任一個** ✨\n\n點選下方四象元素挑選你的星座：\n\n🔥 **火象：** 牡羊座、獅子座、射手座\n🌿 **土象：** 金牛座、處女座、摩羯座\n💨 **風象：** 雙子座、天秤座、水瓶座\n💧 **水象：** 巨蟹座、天蠍座、雙魚座\n\n💡 也可以直接輸入像是 *「天蠍座本月運勢」*。",
+  "snag": "🌙 剛才觀星時遇到了一點小狀況。\n\n可以麻煩你再傳一次剛剛那則訊息嗎？✨\n\n你所有已儲存的檔案與簡報都完全安全。💛",
+  "stop_reply": "這裡都先暫停了 🌙 慢慢來，準備好隨時傳訊息給我。",
+  "welcome_extra_profiles": "\n\n👥 你的目錄中共有 **{count} 份檔案**。",
+  "welcome_fresh": "✨ **嗨！我是 Celeste。** 🌙\n\n我是你在 Telegram 上的個人占星嚮導與十二星座夥伴。隨時都能用繁體中文或你習慣的語言跟我聊聊。💛\n\n以下是我們可以一起探索的內容：\n\n♈ 任一 **十二星座** 的最新運勢解讀\n🗺️ 精準 **本命盤** 與水彩星盤圖（為你或他人繪製）\n📅 結合太陽回歸、日月食與水星逆行的 **年度運勢**\n💫 **合盤** 契合度分析與 **月相週期**\n🔔 透過 Telegram 自動推播的 **排程星象簡報**\n🎨 純白背景的客製化 **繪本風占星插畫**\n\n想先花 1 分鐘設定你的檔案，還是直接看看今日星象呢？✨",
+  "welcome_return_head": "✨ **嗨，{name}{sign_txt}！** 🌙{city_txt}\n\n好開心在這裡見到你！😊\n\n我是 **Celeste**，你在 Telegram 上的個人占星嚮導。\n\n我可以解讀你的本命盤、查看今日星象、整理年度運勢，或是探索任一十二星座與你在意之人的星盤。{extra}\n\n現在想先探索什麼呢？✨"
+}

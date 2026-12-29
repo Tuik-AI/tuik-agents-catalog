@@ -37,46 +37,13 @@ _LOG = logging.getLogger("competitor_tools.button_selector")
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 ROUTER_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 
-_LANG_PREFIX_MAP: dict[str, str] = {
-    "en": "en-US",
-    "es": "es-ES",
-    "fr": "fr-FR",
-    "pt": "pt-PT",
-}
-
-_LOCALIZED_LABELS: dict[str, dict[str, str]] = {
-    "en-US": {
-        "context_dev": "🔍 Connect Context.dev",
-        "treg": "⚡ Connect treg.to",
-        "top_up": "💳 Top Up Credits",
-        "use_below": "Use the button below",
-        "the_below": "the button below",
-        "via_below": "via the button below",
-    },
-    "es-ES": {
-        "context_dev": "🔍 Conectar Context.dev",
-        "treg": "⚡ Conectar treg.to",
-        "top_up": "💳 Recargar créditos",
-        "use_below": "Usa el botón de abajo",
-        "the_below": "el botón de abajo",
-        "via_below": "mediante el botón de abajo",
-    },
-    "fr-FR": {
-        "context_dev": "🔍 Connecter Context.dev",
-        "treg": "⚡ Connecter treg.to",
-        "top_up": "💳 Recharger les crédits",
-        "use_below": "Utilisez le bouton ci-dessous",
-        "the_below": "le bouton ci-dessous",
-        "via_below": "via le bouton ci-dessous",
-    },
-    "pt-PT": {
-        "context_dev": "🔍 Ligar Context.dev",
-        "treg": "⚡ Ligar treg.to",
-        "top_up": "💳 Carregar créditos",
-        "use_below": "Usa o botão abaixo",
-        "the_below": "o botão abaixo",
-        "via_below": "através do botão abaixo",
-    },
+_DEFAULT_SELECTOR_LABELS: dict[str, str] = {
+    "context_dev": "🔍 Connect Context.dev",
+    "treg": "⚡ Connect treg.to",
+    "top_up": "💳 Top Up Credits",
+    "use_below": "Use the button below",
+    "the_below": "the button below",
+    "via_below": "via the button below",
 }
 
 _FOCUS_ASK_CUES = (
@@ -105,17 +72,49 @@ _SWITCH_INTENT_CUES = (
     "para a minha marca",
 )
 
+_COMP_I18N_MOD: Any | None = None
+_COMP_I18N_LOADED = False
+
+
+def _load_comp_i18n() -> Any | None:
+    global _COMP_I18N_MOD, _COMP_I18N_LOADED
+    if _COMP_I18N_LOADED:
+        return _COMP_I18N_MOD
+    _COMP_I18N_LOADED = True
+    i18n_path = Path(__file__).resolve().parents[1] / "competitor-telegram" / "_i18n.py"
+    if not i18n_path.is_file():
+        return None
+    try:
+        spec = importlib.util.spec_from_file_location("comp_selector_i18n", i18n_path)
+        if spec is None or spec.loader is None:
+            return None
+        mod = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(mod)
+        _COMP_I18N_MOD = mod
+    except Exception:
+        _COMP_I18N_MOD = None
+    return _COMP_I18N_MOD
+
 
 def _active_lang(lang: str | None = None) -> str:
-    raw = (lang or get_env_var("TUIK_AGENT_LANG") or "en-US").strip().replace("_", "-")
-    prefix = raw.split("-", 1)[0].lower()
-    return _LANG_PREFIX_MAP.get(prefix, "en-US")
+    raw = (lang or get_env_var("TUIK_AGENT_LANG") or "en-US").strip()
+    mod = _load_comp_i18n()
+    if mod is not None:
+        return str(mod.normalize_lang(raw))
+    return raw or "en-US"
 
 
 def _loc(key: str, lang: str | None = None) -> str:
-    resolved = _active_lang(lang)
-    bucket = _LOCALIZED_LABELS.get(resolved) or _LOCALIZED_LABELS["en-US"]
-    return bucket.get(key) or _LOCALIZED_LABELS["en-US"].get(key, "")
+    mod = _load_comp_i18n()
+    if mod is not None:
+        resolved = _active_lang(lang)
+        labels = mod._load_locale(resolved).get("selector_labels") or {}
+        if key in labels and isinstance(labels[key], str):
+            return labels[key]
+        base = mod._load_locale(mod.DEFAULT_LANG).get("selector_labels") or {}
+        if key in base and isinstance(base[key], str):
+            return base[key]
+    return _DEFAULT_SELECTOR_LABELS.get(key, "")
 
 
 def _load_decision_api() -> Any:

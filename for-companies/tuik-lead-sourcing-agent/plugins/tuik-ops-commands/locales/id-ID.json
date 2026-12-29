@@ -1,0 +1,119 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "Pembacaan peta astrologi, catatan suara & ilustrasi khusus"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "Ulasan G2, Google Maps & Reddit + data merek",
+      "openrouter": "Analisis kompetitor, pencarian web & catatan suara",
+      "treg": "Data perusahaan kompetitor, riset LinkedIn & X"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "Latihan bahasa Inggris lewat suara & teks"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM & Google Sheets",
+      "openrouter": "Riset prospek, catatan suara & chat",
+      "treg": "Pencarian prospek, data perusahaan & kontak terverifikasi",
+      "zernio": "Outreach LinkedIn & X yang disetujui"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "Draf, catatan suara, riset web & visual postingan",
+      "treg": "Riset profil dan postingan LinkedIn & X",
+      "zernio": "Publikasi & penjadwalan LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "Chat, catatan suara, foto & panduan parenting"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "Chat, spesifikasi produk, tangkapan layar & pembaruan Notion"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook & Google Docs/Drive",
+      "openrouter": "Pembacaan CV, pencocokan kandidat & catatan suara",
+      "treg": "Pencarian kandidat LinkedIn & verifikasi kontak"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive & Slack",
+      "openrouter": "Catatan, memo suara, pembacaan foto & ringkasan harian",
+      "treg": "Riset kontak & perusahaan sebelum rapat"
+    }
+  },
+  "billing_admin_only": "Hanya pemilik yang dapat melihat penggunaan dan pengeluaran.",
+  "billing_admin_only_short": "Hanya pemilik yang melihat pengeluaran.",
+  "billing_all_time": "Total pengeluaran:",
+  "billing_at_a_glance": "Ringkasan Cepat",
+  "billing_cb_showing": "Menampilkan {label}",
+  "billing_chats_count": "{n} chat",
+  "billing_conversations": "Percakapan:",
+  "billing_est_spend": "Estimasi pengeluaran:",
+  "billing_footer_prefix": "Detail lengkap & kuitansi:",
+  "billing_limit_rem": "Sisa saldo:",
+  "billing_link_activity": "Aktivitas OpenRouter",
+  "billing_link_credits": "Kredit & Saldo",
+  "billing_of_limit": "{rem} dari {lim}",
+  "billing_or_header": "Akun OpenRouter",
+  "billing_period": "Periode:",
+  "billing_this_agent": "Agen Ini",
+  "billing_title": "💳 Penggunaan & Pengeluaran: {agent}",
+  "btn_open_billing": "💳 Buka Tagihan OpenRouter ↗",
+  "btn_period_daily": "📅 Harian",
+  "btn_period_monthly": "🗓️ Bulanan",
+  "btn_period_weekly": "📆 Mingguan",
+  "desc_composio": "Gmail, Outlook, kalender & aplikasi kerja",
+  "desc_context_dev": "Ulasan G2, Google Maps & Reddit",
+  "desc_openrouter": "Chat, catatan suara & pencarian web",
+  "desc_treg": "Pencarian LinkedIn, X & perusahaan",
+  "desc_zernio": "Publikasi & outreach LinkedIn",
+  "keys_btn_cancel": "✖️ Batal",
+  "keys_btn_enter_slack": "{emoji} Masukkan Kunci {label}",
+  "keys_btn_get_key": "Dapatkan Kunci {label} ↗",
+  "keys_cancelled": "Dibatalkan. Tidak ada kunci API yang diubah.",
+  "keys_cancelled_toast": "Dibatalkan",
+  "keys_card_footer_1": "Ketuk tombol di bawah untuk menambah atau memperbarui kunci, atau tempel kunci langsung di chat.",
+  "keys_card_footer_2": "Kunci dapat ditambah atau diganti kapan saja (menghapus kunci dari chat tidak didukung).",
+  "keys_card_title": "🔑 Kunci API: {agent}",
+  "keys_delete_tip": "Tips: hapus pesan Anda sebelumnya di atas agar kunci tidak tersimpan di riwayat chat.",
+  "keys_invalid_kept": "Pengaturan {label} Anda yang ada tetap utuh. Periksa ulang kunci lalu tempel lagi (atau jalankan /keys).",
+  "keys_invalid_slack_modal": "Pengaturan {label} Anda yang ada tetap utuh. Jalankan `/keys` untuk mencoba lagi.",
+  "keys_modal_body": "Tempel kunci API *{label}* Anda di bawah ini. Kunci diverifikasi langsung ke {label} dan disimpan secara privat tanpa tampil di riwayat Slack.\nButuh kunci? <{url}|Dapatkan Kunci {label} ↗>",
+  "keys_modal_close": "Batal",
+  "keys_modal_label": "Kunci API {label}",
+  "keys_modal_ph": "Tempel kunci API Anda di sini",
+  "keys_modal_submit": "Verifikasi & simpan",
+  "keys_modal_title_add": "Tambah {label}",
+  "keys_modal_title_update": "Perbarui {label}",
+  "keys_owner_only": "Hanya pemilik yang dapat menambah atau memperbarui kunci API.",
+  "keys_owner_only_short": "Hanya pemilik yang memperbarui kunci.",
+  "keys_paste_next_toast": "Tempel kunci {label} Anda sekarang",
+  "keys_prompt_body_1": "Tempel kunci API {label_bold} Anda di pesan berikutnya.",
+  "keys_prompt_body_2": "Saya akan segera memverifikasinya, menyimpannya secara privat di perangkat Anda, dan menjaganya di luar chat biasa.",
+  "keys_prompt_title_add": "Tambah Kunci {label}",
+  "keys_prompt_title_update": "Perbarui Kunci {label}",
+  "keys_provider_not_supported": "{label} tidak digunakan oleh agen ini. Berikut kunci yang bisa Anda kelola di sini:\n\n",
+  "keys_provider_not_supported_short": "Tidak digunakan oleh agen ini.",
+  "keys_remove_refusal": "Anda dapat menambah atau memperbarui kunci API di sini kapan saja, namun menghapus kunci tidak didukung lewat chat. Untuk berganti akun, cukup tempel kunci baru guna menggantikan yang lama.",
+  "keys_save_active": "Langsung aktif sekarang.",
+  "keys_save_unreachable": "Layanan sempat tidak terjangkau untuk pengecekan langsung, jadi beri tahu saya jika ada koneksi yang gagal.",
+  "keys_save_unverified": "✅ Kunci {label_bold} {action} ({masked}).",
+  "keys_save_verified": "✅ Kunci {label_bold} {action} dan terverifikasi ({masked}).",
+  "keys_status_connected": "🟢 Terhubung ({masked})",
+  "keys_status_not_set": "⚪ Belum diatur",
+  "keys_unknown_provider": "Penyedia tidak dikenal '{raw}'. Pilih salah satu di bawah:\n\n",
+  "keys_verb_add": "Tambah",
+  "keys_verb_added": "ditambahkan",
+  "keys_verb_update": "Perbarui",
+  "keys_verb_updated": "diperbarui",
+  "not_authorized": "Tidak memiliki izin.",
+  "period_daily": "Harian (24j)",
+  "period_monthly": "Bulanan (30h)",
+  "period_weekly": "Mingguan (7h)",
+  "val_bad_shape": "Itu tidak terlihat seperti kunci API yang valid (kunci tidak boleh mengandung spasi atau kurang dari 12 karakter).",
+  "val_composio_connect_rejected": "Composio menolak kunci Connect tersebut karena tidak valid atau kedaluwarsa.",
+  "val_composio_rejected": "Composio menolak kunci API tersebut karena tidak valid atau kedaluwarsa.",
+  "val_context_rejected": "Context.dev menolak kunci API tersebut karena tidak valid atau kedaluwarsa.",
+  "val_or_rejected": "OpenRouter menolak kunci tersebut karena tidak valid atau dicabut.",
+  "val_treg_rejected": "treg.to menolak token tersebut karena tidak valid atau kedaluwarsa.",
+  "val_unsupported": "Penyedia ini tidak digunakan oleh agen ini.",
+  "val_zernio_rejected": "Zernio menolak kunci API tersebut karena tidak valid atau kedaluwarsa."
+}

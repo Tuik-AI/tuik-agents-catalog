@@ -1,0 +1,119 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "Horoskoptolkninger, talebeskeder & tilpasset grafik"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "Anmeldelser fra G2, Google Maps & Reddit + branddata",
+      "openrouter": "Konkurrentanalyse, websøgning & talebeskeder",
+      "treg": "Virksomhedsdata om konkurrenter, LinkedIn- & X-research"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "Engelsktræning med tale & tekst"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM & Google Sheets",
+      "openrouter": "Prospektresearch, talebeskeder & chat",
+      "treg": "Leadfinding, virksomhedsdata & bekræftede kontakter",
+      "zernio": "Godkendt outreach på LinkedIn & X"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "Udkast, talebeskeder, webresearch & opslagsbilleder",
+      "treg": "Research i profiler og opslag på LinkedIn & X",
+      "zernio": "Udgivelse & planlægning på LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "Chat, talebeskeder, fotos & forældreguides"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "Chat, produktspecifikationer, skærmbilleder & Notion-opdateringer"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook & Google Docs/Drive",
+      "openrouter": "CV-læsning, kandidatmatch & talebeskeder",
+      "treg": "Kandidatsøgning på LinkedIn & kontaktverificering"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive & Slack",
+      "openrouter": "Noter, talenoter, fotolæsning & daglige briefs",
+      "treg": "Kontakt- & virksomhedsresearch før dine møder"
+    }
+  },
+  "billing_admin_only": "Kun ejeren kan se forbrug og udgifter.",
+  "billing_admin_only_short": "Kun ejeren kan se udgifter.",
+  "billing_all_time": "Samlet forbrug:",
+  "billing_at_a_glance": "Hurtigt overblik",
+  "billing_cb_showing": "Viser {label}",
+  "billing_chats_count": "{n} chats",
+  "billing_conversations": "Samtaler:",
+  "billing_est_spend": "Anslået forbrug:",
+  "billing_footer_prefix": "Fulde detaljer & kvitteringer:",
+  "billing_limit_rem": "Resterende saldo:",
+  "billing_link_activity": "OpenRouter-aktivitet",
+  "billing_link_credits": "Kreditter & saldo",
+  "billing_of_limit": "{rem} af {lim}",
+  "billing_or_header": "OpenRouter-konto",
+  "billing_period": "Periode:",
+  "billing_this_agent": "Denne agent",
+  "billing_title": "💳 Forbrug & udgifter: {agent}",
+  "btn_open_billing": "💳 Åbn OpenRouter-fakturering ↗",
+  "btn_period_daily": "📅 Daglig",
+  "btn_period_monthly": "🗓️ Månedlig",
+  "btn_period_weekly": "📆 Ugentlig",
+  "desc_composio": "Gmail, Outlook, kalender & arbejdsapps",
+  "desc_context_dev": "Anmeldelser fra G2, Google Maps & Reddit",
+  "desc_openrouter": "Chat, talebeskeder & websøgning",
+  "desc_treg": "Søgning på LinkedIn, X & virksomheder",
+  "desc_zernio": "Udgivelse & outreach på LinkedIn",
+  "keys_btn_cancel": "✖️ Annuller",
+  "keys_btn_enter_slack": "{emoji} Indtast {label}-nøgle",
+  "keys_btn_get_key": "Hent {label}-nøgle ↗",
+  "keys_cancelled": "Annulleret. Ingen API-nøgler blev ændret.",
+  "keys_cancelled_toast": "Annulleret",
+  "keys_card_footer_1": "Tryk på en knap nedenfor for at tilføje eller opdatere en nøgle, eller indsæt den direkte i chatten.",
+  "keys_card_footer_2": "Nøgler kan tilføjes eller erstattes når som helst (fjernelse af nøgler understøttes ikke i chatten).",
+  "keys_card_title": "🔑 API-nøgler: {agent}",
+  "keys_delete_tip": "Tip: slet din forrige besked ovenfor for at holde nøgler ude af chathistorikken.",
+  "keys_invalid_kept": "Din eksisterende {label}-opsætning blev ikke ændret. Dobbelttjek nøglen, og indsæt den igen (eller kør /keys).",
+  "keys_invalid_slack_modal": "Din eksisterende {label}-opsætning blev ikke ændret. Kør `/keys` for at prøve igen.",
+  "keys_modal_body": "Indsæt din *{label}* API-nøgle nedenfor. Den bekræftes direkte hos {label} og gemmes privat uden at blive vist i Slacks historik.\nMangler du en nøgle? <{url}|Hent {label}-nøgle ↗>",
+  "keys_modal_close": "Annuller",
+  "keys_modal_label": "{label} API-nøgle",
+  "keys_modal_ph": "Indsæt din API-nøgle her",
+  "keys_modal_submit": "Bekræft og gem",
+  "keys_modal_title_add": "Tilføj {label}",
+  "keys_modal_title_update": "Opdater {label}",
+  "keys_owner_only": "Kun ejeren kan tilføje eller opdatere API-nøgler.",
+  "keys_owner_only_short": "Kun ejeren kan opdatere nøgler.",
+  "keys_paste_next_toast": "Indsæt din {label}-nøgle nu",
+  "keys_prompt_body_1": "Indsæt din {label_bold} API-nøgle som din næste besked.",
+  "keys_prompt_body_2": "Jeg bekræfter den med det samme, gemmer den privat på din enhed og holder den ude af almindelige chats.",
+  "keys_prompt_title_add": "Tilføj {label}-nøgle",
+  "keys_prompt_title_update": "Opdater {label}-nøgle",
+  "keys_provider_not_supported": "{label} bruges ikke af denne agent. Her er de nøgler, du kan administrere her:\n\n",
+  "keys_provider_not_supported_short": "Bruges ikke af denne agent.",
+  "keys_remove_refusal": "Du kan tilføje eller opdatere API-nøgler her når som helst, men fjernelse af nøgler understøttes ikke fra chatten. For at skifte konto skal du bare indsætte en ny nøgle for at erstatte den nuværende.",
+  "keys_save_active": "Den er aktiv med det samme.",
+  "keys_save_unreachable": "Tjenesten var kortvarigt utilgængelig for livetjek, så giv lyd, hvis noget ikke forbinder.",
+  "keys_save_unverified": "✅ {label_bold}-nøgle {action} ({masked}).",
+  "keys_save_verified": "✅ {label_bold}-nøgle {action} og bekræftet ({masked}).",
+  "keys_status_connected": "🟢 Forbundet ({masked})",
+  "keys_status_not_set": "⚪ Ikke indstillet",
+  "keys_unknown_provider": "Ukendt udbyder '{raw}'. Vælg en nedenfor:\n\n",
+  "keys_verb_add": "Tilføj",
+  "keys_verb_added": "tilføjet",
+  "keys_verb_update": "Opdater",
+  "keys_verb_updated": "opdateret",
+  "not_authorized": "Ikke autoriseret.",
+  "period_daily": "Daglig (24t)",
+  "period_monthly": "Månedlig (30d)",
+  "period_weekly": "Ugentlig (7d)",
+  "val_bad_shape": "Det ligner ikke en gyldig API-nøgle (nøgler må ikke indeholde mellemrum eller være kortere end 12 tegn).",
+  "val_composio_connect_rejected": "Composio afviste den Connect-nøgle som ugyldig eller udløbet.",
+  "val_composio_rejected": "Composio afviste den API-nøgle som ugyldig eller udløbet.",
+  "val_context_rejected": "Context.dev afviste den API-nøgle som ugyldig eller udløbet.",
+  "val_or_rejected": "OpenRouter afviste den nøgle som ugyldig eller tilbagekaldt.",
+  "val_treg_rejected": "treg.to afviste det token som ugyldigt eller udløbet.",
+  "val_unsupported": "Denne udbyder bruges ikke af denne agent.",
+  "val_zernio_rejected": "Zernio afviste den API-nøgle som ugyldig eller udløbet."
+}

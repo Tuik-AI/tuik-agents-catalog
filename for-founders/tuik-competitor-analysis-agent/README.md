@@ -106,7 +106,7 @@ You also get quick one-tap buttons after replies so you can jump straight to the
 
 ## 🌍 Languages
 
-Works in **English**, **Spanish**, **French**, and **European Portuguese**. Pick your default language during setup (defaults to English), or simply write and send voice notes in any of these 4 languages and the agent replies in that language.
+Works in any language. Pick from 29 built-in languages during setup (or type any other language), and write or send voice notes in another language anytime.
 
 ---
 

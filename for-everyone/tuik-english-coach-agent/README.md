@@ -17,7 +17,7 @@
 
 Learning English is much easier when you can practise a few minutes a day in real conversations instead of clicking through repetitive flashcard apps.
 
-**English Coach Agent** is a friendly, private English tutor on Telegram built at [tuik.ai](https://tuik.ai). It is dedicated **exclusively to coaching English**: it teaches **British English** or **American English** (your choice, never mixed), adapts automatically to your level from **A1 Beginner to C2 Proficiency**, keeps all onboarding, practice, and corrections in clear, level-matched English (warm and very simple even for A1 beginners), and works naturally with both **text and voice notes**. Everything runs on your own server with **just one OpenRouter key**.
+**English Coach Agent** is a friendly, private English tutor on Telegram built at [tuik.ai](https://tuik.ai). It teaches **British English** or **American English** (your choice, never mixed), adapts automatically to your level from **A1 Beginner to C2 Proficiency**, works in any language for explanations, translations, and coaching feedback (pick from 29 built-in languages during setup or type any other language, or stay in full English immersion), and works naturally with both **text and voice notes**. Everything runs on your own server with **just one OpenRouter key**.
 
 ---
 
@@ -35,8 +35,8 @@ Learning English is much easier when you can practise a few minutes a day in rea
 
 ## ✨ What Your Coach Does
 
-### 🌍 English-only coaching matched to your level (A1 to C2)
-- **Real immersion without stress:** Onboarding, conversations, corrections, quizzes, voice practice, and examples all stay in English matched to your level, with warm, short, simple everyday sentences at A1 and A2 so beginners never feel lost.
+### 🌍 English practice matched to your level (A1 to C2), coached in any language
+- **Learn at your pace:** Choose full English immersion or pick from 29 built-in languages (or type any other language) during setup for explanations, translations, and feedback while keeping all practice and exercises in English.
 - **Quick placement check:** Not sure of your level? Tap **Test My Level** (or write `test me`) for a quick 5-question check.
 - **British or American, never mixed:** Pick your preferred variety once and every spelling, phrase, example, and tip follows it consistently.
 
@@ -50,7 +50,7 @@ Learning English is much easier when you can practise a few minutes a day in rea
 - Remembers your recurring mistake patterns so future quizzes help you turn weak spots into strengths.
 
 ### 📚 Personal spaced-repetition word deck (`/words` & `/quiz`)
-- Saves useful new English words and phrases with simple English meanings (never translations) and natural examples in your chosen variety.
+- Saves useful new English words and phrases with clear meanings or translations in your chosen language and natural examples in your chosen English variety.
 - Brings back due words right when you need a refresher inside short 5-question quizzes, grading each recall so words stick long term.
 
 ### 💬 Role-play conversations and writing practice (`/practice`)

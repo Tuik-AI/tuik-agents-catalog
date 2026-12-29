@@ -1,0 +1,119 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "อ่านดวงชะตา บันทึกเสียง และภาพประกอบเฉพาะบุคคล"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "รีวิวจาก G2, Google Maps และ Reddit + ข้อมูลแบรนด์",
+      "openrouter": "วิเคราะห์คู่แข่ง ค้นหาเว็บ และบันทึกเสียง",
+      "treg": "ข้อมูลบริษัทคู่แข่ง การค้นคว้าบน LinkedIn และ X"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "ฝึกภาษาอังกฤษผ่านเสียงและข้อความ"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM และ Google Sheets",
+      "openrouter": "ค้นคว้าข้อมูลผู้มุ่งหวัง บันทึกเสียง และแชต",
+      "treg": "ค้นหาลีด ข้อมูลบริษัท และผู้ติดต่อที่ยืนยันแล้ว",
+      "zernio": "การติดต่อบน LinkedIn และ X ที่ได้รับอนุมัติ"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "ร่างโพสต์ บันทึกเสียง ค้นคว้าเว็บ และภาพประกอบโพสต์",
+      "treg": "ค้นคว้าโปรไฟล์และโพสต์บน LinkedIn และ X",
+      "zernio": "เผยแพร่และตั้งเวลาโพสต์บน LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "แชต บันทึกเสียง รูปภาพ และคู่มือการเลี้ยงดูบุตร"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "แชต เอกสารสเปกผลิตภัณฑ์ ภาพหน้าจอ และอัปเดต Notion"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook และ Google Docs/Drive",
+      "openrouter": "อ่านเรซูเม่ คัดกรองผู้สมัคร และบันทึกเสียง",
+      "treg": "ค้นหาผู้สมัครบน LinkedIn และตรวจสอบข้อมูลติดต่อ"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive และ Slack",
+      "openrouter": "โน้ต บันทึกเสียง อ่านภาพ และสรุปประจำวัน",
+      "treg": "ค้นหาข้อมูลผู้ติดต่อและบริษัทก่อนประชุม"
+    }
+  },
+  "billing_admin_only": "เฉพาะเจ้าของเท่านั้นที่ดูการใช้งานและยอดใช้จ่ายได้",
+  "billing_admin_only_short": "เฉพาะเจ้าของดูยอดใช้จ่ายได้",
+  "billing_all_time": "ยอดใช้จ่ายรวม:",
+  "billing_at_a_glance": "สรุปอย่างย่อ",
+  "billing_cb_showing": "กำลังแสดง {label}",
+  "billing_chats_count": "{n} แชต",
+  "billing_conversations": "การสนทนา:",
+  "billing_est_spend": "ยอดใช้จ่ายโดยประมาณ:",
+  "billing_footer_prefix": "รายละเอียดทั้งหมดและใบเสร็จ:",
+  "billing_limit_rem": "ยอดคงเหลือ:",
+  "billing_link_activity": "กิจกรรม OpenRouter",
+  "billing_link_credits": "เครดิตและยอดคงเหลือ",
+  "billing_of_limit": "{rem} จาก {lim}",
+  "billing_or_header": "บัญชี OpenRouter",
+  "billing_period": "ช่วงเวลา:",
+  "billing_this_agent": "เอเจนต์นี้",
+  "billing_title": "💳 การใช้งานและค่าใช้จ่าย: {agent}",
+  "btn_open_billing": "💳 เปิดหน้าบิล OpenRouter ↗",
+  "btn_period_daily": "📅 รายวัน",
+  "btn_period_monthly": "🗓️ รายเดือน",
+  "btn_period_weekly": "📆 รายสัปดาห์",
+  "desc_composio": "Gmail, Outlook, ปฏิทิน และแอปทำงาน",
+  "desc_context_dev": "รีวิวจาก G2, Google Maps และ Reddit",
+  "desc_openrouter": "แชต บันทึกเสียง และค้นหาเว็บ",
+  "desc_treg": "ค้นหา LinkedIn, X และข้อมูลบริษัท",
+  "desc_zernio": "โพสต์และติดต่อบน LinkedIn",
+  "keys_btn_cancel": "✖️ ยกเลิก",
+  "keys_btn_enter_slack": "{emoji} กรอกคีย์ {label}",
+  "keys_btn_get_key": "รับคีย์ {label} ↗",
+  "keys_cancelled": "ยกเลิกแล้ว ไม่มีการเปลี่ยนแปลง API คีย์ใดๆ",
+  "keys_cancelled_toast": "ยกเลิกแล้ว",
+  "keys_card_footer_1": "แตะปุ่มด้านล่างเพื่อเพิ่มหรืออัปเดตคีย์ หรือวางคีย์ลงในแชตโดยตรง",
+  "keys_card_footer_2": "สามารถเพิ่มหรือแทนที่คีย์ได้ทุกเมื่อ (ไม่รองรับการลบคีย์ผ่านแชต)",
+  "keys_card_title": "🔑 API คีย์: {agent}",
+  "keys_delete_tip": "เคล็ดลับ: ลบข้อความก่อนหน้าของคุณด้านบนเพื่อไม่ให้คีย์ค้างอยู่ในประวัติแชต",
+  "keys_invalid_kept": "การตั้งค่า {label} เดิมของคุณยังคงอยู่เหมือนเดิม กรุณาตรวจสอบคีย์และวางใหม่อีกครั้ง (หรือพิมพ์ /keys)",
+  "keys_invalid_slack_modal": "การตั้งค่า {label} เดิมของคุณยังคงอยู่เหมือนเดิม พิมพ์ `/keys` เพื่อลองอีกครั้ง",
+  "keys_modal_body": "วาง API คีย์ของ *{label}* ด้านล่าง ระบบจะตรวจสอบตรงกับ {label} และบันทึกแบบส่วนตัวโดยไม่ปรากฏในประวัติแชต Slack\nยังไม่มีคีย์ใช่ไหม? <{url}|รับคีย์ {label} ↗>",
+  "keys_modal_close": "ยกเลิก",
+  "keys_modal_label": "API คีย์ {label}",
+  "keys_modal_ph": "วาง API คีย์ของคุณที่นี่",
+  "keys_modal_submit": "ตรวจสอบและบันทึก",
+  "keys_modal_title_add": "เพิ่ม {label}",
+  "keys_modal_title_update": "อัปเดต {label}",
+  "keys_owner_only": "เฉพาะเจ้าของเท่านั้นที่เพิ่มหรืออัปเดต API คีย์ได้",
+  "keys_owner_only_short": "เฉพาะเจ้าของอัปเดตคีย์ได้",
+  "keys_paste_next_toast": "วางคีย์ {label} ของคุณในข้อความถัดไป",
+  "keys_prompt_body_1": "วาง API คีย์ของ {label_bold} เป็นข้อความถัดไปของคุณ",
+  "keys_prompt_body_2": "ระบบจะตรวจสอบทันที บันทึกแบบส่วนตัวบนอุปกรณ์ของคุณ และไม่เก็บไว้ในแชตปกติ",
+  "keys_prompt_title_add": "เพิ่มคีย์ {label}",
+  "keys_prompt_title_update": "อัปเดตคีย์ {label}",
+  "keys_provider_not_supported": "เอเจนต์นี้ไม่ได้ใช้ {label} นี่คือคีย์ที่คุณสามารถจัดการได้ที่นี่:\n\n",
+  "keys_provider_not_supported_short": "เอเจนต์นี้ไม่ได้ใช้บริการนี้",
+  "keys_remove_refusal": "คุณสามารถเพิ่มหรืออัปเดต API คีย์ที่นี่ได้ทุกเมื่อ แต่ไม่รองรับการลบคีย์ผ่านแชต หากต้องการเปลี่ยนบัญชี เพียงวางคีย์ใหม่เพื่อแทนที่คีย์เดิม",
+  "keys_save_active": "เริ่มใช้งานได้ทันที",
+  "keys_save_unreachable": "ไม่สามารถติดต่อบริการเพื่อตรวจสอบแบบสดได้ชั่วคราว แจ้งให้ทราบได้หากการเชื่อมต่อขัดข้อง",
+  "keys_save_unverified": "✅ {action}คีย์ {label_bold} แล้ว ({masked})",
+  "keys_save_verified": "✅ {action}และตรวจสอบคีย์ {label_bold} เรียบร้อยแล้ว ({masked})",
+  "keys_status_connected": "🟢 เชื่อมต่อแล้ว ({masked})",
+  "keys_status_not_set": "⚪ ยังไม่ตั้งค่า",
+  "keys_unknown_provider": "ไม่รู้จักผู้ให้บริการ '{raw}' กรุณาเลือกจากด้านล่าง:\n\n",
+  "keys_verb_add": "เพิ่ม",
+  "keys_verb_added": "เพิ่ม",
+  "keys_verb_update": "อัปเดต",
+  "keys_verb_updated": "อัปเดต",
+  "not_authorized": "ไม่ได้รับอนุญาต",
+  "period_daily": "รายวัน (24 ชม.)",
+  "period_monthly": "รายเดือน (30 วัน)",
+  "period_weekly": "รายสัปดาห์ (7 วัน)",
+  "val_bad_shape": "รูปแบบนี้ไม่เหมือน API คีย์ที่ถูกต้อง (คีย์ต้องไม่มีเว้นวรรคและมีความยาวอย่างน้อย 12 ตัวอักษร)",
+  "val_composio_connect_rejected": "Composio ปฏิเสธคีย์ Connect ดังกล่าวเนื่องจากไม่ถูกต้องหรือหมดอายุ",
+  "val_composio_rejected": "Composio ปฏิเสธ API คีย์ดังกล่าวเนื่องจากไม่ถูกต้องหรือหมดอายุ",
+  "val_context_rejected": "Context.dev ปฏิเสธ API คีย์ดังกล่าวเนื่องจากไม่ถูกต้องหรือหมดอายุ",
+  "val_or_rejected": "OpenRouter ปฏิเสธคีย์ดังกล่าวเนื่องจากไม่ถูกต้องหรือถูกเพิกถอน",
+  "val_treg_rejected": "treg.to ปฏิเสธโทเคนดังกล่าวเนื่องจากไม่ถูกต้องหรือหมดอายุ",
+  "val_unsupported": "เอเจนต์นี้ไม่ได้ใช้ผู้ให้บริการนี้",
+  "val_zernio_rejected": "Zernio ปฏิเสธ API คีย์ดังกล่าวเนื่องจากไม่ถูกต้องหรือหมดอายุ"
+}

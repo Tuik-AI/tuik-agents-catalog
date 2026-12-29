@@ -128,16 +128,7 @@ Warm, private everyday companions on Telegram.
 
 ## 🌍 Which languages do the agents speak?
 
-Every agent in this catalog speaks **4 languages** natively across replies, welcome menus, commands, and status messages:
-
-| Language | Installer flag | Notes |
-|---|---|---|
-| **English (United States)** | `en-US` | Default when you do not pick another language |
-| **Spanish (Spain)** | `es-ES` | Natural Castilian Spanish phrasing |
-| **French (France)** | `fr-FR` | Natural everyday French phrasing |
-| **Portuguese (Portugal)** | `pt-PT` | Authentic European Portuguese phrasing |
-
-Pick your default language during setup, or chat and send voice notes in any of the 4 languages anytime. (English Coach Agent focuses strictly on coaching English.)
+Every agent works in any language. Pick from 29 built-in languages during setup (including English, Spanish, Portuguese, French, German, Italian, Dutch, Chinese, Japanese, Korean, Arabic, Hebrew, and regional variants like Brazilian Portuguese and Mexican Spanish), or type any other language you want. You can also write or send voice notes in another language anytime. (English Coach Agent always teaches English as the target language while coaching you in your chosen language.)
 
 ---
 
