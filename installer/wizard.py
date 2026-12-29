@@ -17,6 +17,7 @@ import getpass
 import json
 import os
 import re
+import secrets
 import shutil
 import subprocess
 import sys
@@ -34,6 +35,7 @@ except ImportError:  # pragma: no cover - Windows fallback
     termios = None  # type: ignore[assignment]
 
 HERMES_INSTALL_CMD = "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"
+UV_INSTALL_CMD = "curl -LsSf https://astral.sh/uv/install.sh | sh"
 TUIK_RELAY_BASE_URL = os.environ.get("TUIK_RELAY_BASE_URL", "https://tuik.ai/brain-relay").rstrip("/")
 
 SUPPORTED_LANGUAGES: tuple[tuple[str, str], ...] = (
@@ -867,10 +869,18 @@ def find_hermes_binary(home_dir: Path) -> str | None:
     candidates = [
         shutil.which("hermes"),
         str(home_dir / ".local" / "bin" / "hermes"),
+        str(home_dir / ".hermes" / "bin" / "hermes"),
+        str(home_dir / ".hermes" / "hermes-agent" / ".hermes" / "bin" / "hermes"),
+        str(Path.home() / ".local" / "bin" / "hermes"),
+        str(Path.home() / ".hermes" / "bin" / "hermes"),
         "/usr/local/bin/hermes",
     ]
+    seen: set[str] = set()
     for cand in candidates:
-        if cand and os.path.isfile(cand) and os.access(cand, os.X_OK):
+        if not cand or cand in seen:
+            continue
+        seen.add(cand)
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
             return cand
     return None
 
@@ -880,9 +890,10 @@ def find_uv_binary(home_dir: Path) -> str | None:
     if direct:
         return direct
     for base in dict.fromkeys((home_dir, Path.home())):
-        local_uv = base / ".local" / "bin" / "uv"
-        if local_uv.is_file() and os.access(local_uv, os.X_OK):
-            return str(local_uv)
+        for rel in ((".local", "bin", "uv"), (".cargo", "bin", "uv")):
+            local_uv = base.joinpath(*rel)
+            if local_uv.is_file() and os.access(local_uv, os.X_OK):
+                return str(local_uv)
         tools_dir = base / ".hermes" / "tools"
         if tools_dir.is_dir():
             matches = sorted(
@@ -893,6 +904,67 @@ def find_uv_binary(home_dir: Path) -> str | None:
             for m in matches:
                 if m.is_file() and os.access(m, os.X_OK):
                     return str(m)
+    return None
+
+
+def find_tuikbrain_binary(home_dir: Path) -> str | None:
+    candidates = [
+        shutil.which("tuikbrain"),
+        str(home_dir / ".local" / "bin" / "tuikbrain"),
+        str(home_dir / ".tuikbrain" / "venv" / "bin" / "tuikbrain"),
+    ]
+    seen: set[str] = set()
+    for cand in candidates:
+        if not cand or cand in seen:
+            continue
+        seen.add(cand)
+        if os.path.isfile(cand) and os.access(cand, os.X_OK):
+            return cand
+    return None
+
+
+def _find_compatible_tuikbrain_python() -> str | None:
+    """Find a local Python 3.11-3.13 binary compatible with tuikbrain (>=3.11,<3.14)."""
+    raw_candidates: list[str] = []
+    for name in ("python3.12", "python3.13", "python3.11", "python3"):
+        found = shutil.which(name)
+        if found:
+            raw_candidates.append(found)
+    for extra in (
+        "/opt/homebrew/bin/python3.12",
+        "/opt/homebrew/bin/python3.13",
+        "/opt/homebrew/bin/python3.11",
+        "/usr/local/bin/python3.12",
+        "/usr/local/bin/python3.13",
+        "/usr/local/bin/python3.11",
+    ):
+        raw_candidates.append(extra)
+
+    seen: set[str] = set()
+    for cand in raw_candidates:
+        if not cand or not os.path.isfile(cand) or not os.access(cand, os.X_OK):
+            continue
+        resolved = os.path.realpath(cand)
+        if resolved in seen:
+            continue
+        seen.add(resolved)
+        try:
+            proc = subprocess.run(
+                [cand, "-c", "import sys; print(f'{sys.version_info[0]}.{sys.version_info[1]}')"],
+                capture_output=True,
+                text=True,
+                timeout=5,
+                check=False,
+            )
+            if proc.returncode != 0:
+                continue
+            parts = proc.stdout.strip().split(".")
+            if len(parts) == 2 and parts[0].isdigit() and parts[1].isdigit():
+                ver = (int(parts[0]), int(parts[1]))
+                if (3, 11) <= ver < (3, 14):
+                    return cand
+        except Exception:
+            continue
     return None
 
 
@@ -1332,86 +1404,593 @@ def step_1b_pick_language(io: PromptIO, requested_lang: str | None, *, dry_run: 
         print(yellow("  Please enter a number from 1 to 4."))
 
 
-def _check_docker_or_postgres() -> tuple[bool, str]:
-    """Check whether Docker (for pgvector database) or local PostgreSQL is ready."""
+def _uv_tool_env(home_dir: Path) -> dict[str, str]:
+    env = dict(os.environ)
+    if home_dir.resolve() != Path.home().resolve():
+        env["UV_TOOL_BIN_DIR"] = str(home_dir / ".local" / "bin")
+        env["UV_TOOL_DIR"] = str(home_dir / ".local" / "share" / "uv" / "tools")
+    return env
+
+
+def _install_tuikbrain_via_venv(py_bin: str, home_dir: Path) -> str | None:
+    """Install tuikbrain into home_dir/.tuikbrain/venv and symlink home_dir/.local/bin/tuikbrain."""
+    venv_dir = home_dir / ".tuikbrain" / "venv"
+    venv_dir.parent.mkdir(parents=True, exist_ok=True)
+    if venv_dir.exists():
+        shutil.rmtree(venv_dir, ignore_errors=True)
+    res = subprocess.run(
+        [py_bin, "-m", "venv", str(venv_dir)],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    venv_py = _python_in_venv(venv_dir)
+    if res.returncode != 0 or venv_py is None:
+        shutil.rmtree(venv_dir, ignore_errors=True)
+        return None
+
+    pip_res = subprocess.run(
+        [str(venv_py), "-m", "pip", "install", "-q", "tuikbrain"],
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    venv_tb = venv_dir / "bin" / "tuikbrain"
+    if pip_res.returncode != 0 or not (venv_tb.is_file() and os.access(venv_tb, os.X_OK)):
+        shutil.rmtree(venv_dir, ignore_errors=True)
+        return None
+
+    local_bin = home_dir / ".local" / "bin"
+    local_bin.mkdir(parents=True, exist_ok=True)
+    link_path = local_bin / "tuikbrain"
+    try:
+        if link_path.is_symlink() or link_path.exists():
+            link_path.unlink()
+        link_path.symlink_to(venv_tb)
+        return str(link_path)
+    except OSError:
+        return str(venv_tb)
+
+
+def _install_tuikbrain_cli(home_dir: Path) -> str | None:
+    """Install tuikbrain CLI via existing uv, local Python 3.11-3.13 venv, or quiet uv fallback."""
+    # Path 1: Existing uv binary (Hermes bundles uv under ~/.hermes/tools/uv-*/uv)
+    uv_bin = find_uv_binary(home_dir)
+    tried_uv = bool(uv_bin)
+    if uv_bin:
+        res = subprocess.run(
+            [uv_bin, "tool", "install", "--python", "3.12", "tuikbrain"],
+            env=_uv_tool_env(home_dir),
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        if res.returncode == 0:
+            found = find_tuikbrain_binary(home_dir)
+            if found:
+                return found
+
+    # Path 2 (zero uv needed): Local Python 3.11-3.13 isolated venv + ~/.local/bin/tuikbrain symlink
+    py_bin = _find_compatible_tuikbrain_python()
+    if py_bin:
+        installed = _install_tuikbrain_via_venv(py_bin, home_dir)
+        if installed:
+            return installed
+
+    # Path 3 (fallback only when neither uv nor working Python 3.11-3.13 exists)
+    if not tried_uv:
+        subprocess.run(
+            ["bash", "-lc", UV_INSTALL_CMD],
+            capture_output=True,
+            text=True,
+            check=False,
+        )
+        uv_bin = find_uv_binary(home_dir)
+        if uv_bin:
+            res = subprocess.run(
+                [uv_bin, "tool", "install", "--python", "3.12", "tuikbrain"],
+                env=_uv_tool_env(home_dir),
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+            if res.returncode == 0:
+                return find_tuikbrain_binary(home_dir)
+
+    return find_tuikbrain_binary(home_dir)
+
+
+def _sudo_prefix() -> list[str]:
+    if hasattr(os, "geteuid") and os.geteuid() == 0:
+        return []
+    if shutil.which("sudo"):
+        return ["sudo"]
+    return []
+
+
+def _find_pg_tool(name: str) -> str | None:
+    direct = shutil.which(name)
+    if direct:
+        return direct
+    for extra in (
+        f"/opt/homebrew/opt/postgresql@16/bin/{name}",
+        f"/usr/local/opt/postgresql@16/bin/{name}",
+        f"/opt/homebrew/bin/{name}",
+        f"/usr/local/bin/{name}",
+    ):
+        if os.path.isfile(extra) and os.access(extra, os.X_OK):
+            return extra
+    if sys.platform == "darwin":
+        brew_bin = shutil.which("brew") or (
+            "/opt/homebrew/bin/brew" if os.path.isfile("/opt/homebrew/bin/brew") else None
+        )
+        if brew_bin:
+            try:
+                proc = subprocess.run(
+                    [brew_bin, "--prefix", "postgresql@16"],
+                    capture_output=True,
+                    text=True,
+                    timeout=5,
+                    check=False,
+                )
+                if proc.returncode == 0 and proc.stdout.strip():
+                    cand = Path(proc.stdout.strip()) / "bin" / name
+                    if cand.is_file() and os.access(cand, os.X_OK):
+                        return str(cand)
+            except Exception:
+                pass
+    return None
+
+
+def _is_native_postgres_running() -> bool:
+    pg_isready = _find_pg_tool("pg_isready")
+    if not pg_isready:
+        return False
+    try:
+        res = subprocess.run([pg_isready], capture_output=True, timeout=5, check=False)
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def _detect_debian_pg_major() -> str | None:
+    pg_etc = Path("/etc/postgresql")
+    if not pg_etc.is_dir():
+        return None
+    versions = sorted(
+        (p.name for p in pg_etc.iterdir() if p.is_dir() and p.name.isdigit()),
+        key=lambda v: int(v),
+        reverse=True,
+    )
+    return versions[0] if versions else None
+
+
+def _ensure_debian_pgvector(pg_ver: str, *, run_update: bool = True) -> bool:
+    control = Path(f"/usr/share/postgresql/{pg_ver}/extension/vector.control")
+    if control.is_file():
+        return True
+    apt_bin = shutil.which("apt-get")
+    if not apt_bin:
+        return False
+    sudo = _sudo_prefix()
+    env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
+    if run_update:
+        subprocess.run([*sudo, apt_bin, "update", "-qq"], env=env, capture_output=True, check=False)
+    res = subprocess.run(
+        [*sudo, apt_bin, "install", "-y", "-qq", f"postgresql-{pg_ver}-pgvector"],
+        env=env,
+        capture_output=True,
+        check=False,
+    )
+    return res.returncode == 0 or control.is_file()
+
+
+def _start_linux_postgres_service() -> bool:
+    sudo = _sudo_prefix()
+    if shutil.which("systemctl"):
+        subprocess.run([*sudo, "systemctl", "enable", "--now", "postgresql"], capture_output=True, check=False)
+    elif shutil.which("service"):
+        subprocess.run([*sudo, "service", "postgresql", "start"], capture_output=True, check=False)
+    for _ in range(10):
+        if _is_native_postgres_running():
+            return True
+        time.sleep(1.0)
+    return _is_native_postgres_running()
+
+
+def _install_native_postgres() -> bool:
+    """Install and start native PostgreSQL with vector support on Debian/Ubuntu or macOS."""
+    apt_bin = shutil.which("apt-get")
+    if apt_bin and sys.platform.startswith("linux"):
+        sudo = _sudo_prefix()
+        env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
+        upd = subprocess.run([*sudo, apt_bin, "update", "-qq"], env=env, capture_output=True, check=False)
+        if upd.returncode != 0:
+            return False
+        inst = subprocess.run(
+            [*sudo, apt_bin, "install", "-y", "-qq", "postgresql"],
+            env=env,
+            capture_output=True,
+            check=False,
+        )
+        if inst.returncode != 0:
+            return False
+        pg_ver = _detect_debian_pg_major()
+        if pg_ver:
+            _ensure_debian_pgvector(pg_ver, run_update=False)
+        return _start_linux_postgres_service()
+
+    brew_bin = shutil.which("brew") or (
+        "/opt/homebrew/bin/brew" if os.path.isfile("/opt/homebrew/bin/brew") else None
+    )
+    if sys.platform == "darwin" and brew_bin:
+        inst = subprocess.run(
+            [brew_bin, "install", "postgresql@16", "pgvector"],
+            capture_output=True,
+            check=False,
+        )
+        if inst.returncode != 0:
+            return False
+        subprocess.run(
+            [brew_bin, "services", "start", "postgresql@16"],
+            capture_output=True,
+            check=False,
+        )
+        for _ in range(12):
+            if _is_native_postgres_running():
+                return True
+            time.sleep(1.0)
+        return _is_native_postgres_running()
+
+    return False
+
+
+def _psql_superuser_prefix() -> list[str] | None:
+    psql_bin = _find_pg_tool("psql")
+    if not psql_bin:
+        return None
+    if sys.platform == "darwin":
+        return [psql_bin]
+    if shutil.which("sudo"):
+        return ["sudo", "-u", "postgres", psql_bin]
+    if hasattr(os, "geteuid") and os.geteuid() == 0 and shutil.which("runuser"):
+        return ["runuser", "-u", "postgres", "--", psql_bin]
+    return [psql_bin, "-U", "postgres"]
+
+
+def _provision_native_postgres_db(db_password: str) -> bool:
+    """Idempotently provision the local tuikbrain role, database, and extensions."""
+    psql_prefix = _psql_superuser_prefix()
+    if not psql_prefix:
+        return False
+
+    sql_pw = db_password.replace("'", "''")
+    role_sql = (
+        "DO $$ BEGIN "
+        "IF NOT EXISTS (SELECT 1 FROM pg_roles WHERE rolname = 'tuikbrain') THEN "
+        f"CREATE ROLE tuikbrain WITH LOGIN PASSWORD '{sql_pw}'; "
+        "ELSE "
+        f"ALTER ROLE tuikbrain WITH LOGIN PASSWORD '{sql_pw}'; "
+        "END IF; "
+        "END $$;"
+    )
+    r1 = subprocess.run(
+        [*psql_prefix, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", role_sql],
+        capture_output=True,
+        text=True,
+        cwd="/tmp",
+        timeout=15,
+        check=False,
+    )
+    if r1.returncode != 0:
+        return False
+
+    db_check = subprocess.run(
+        [*psql_prefix, "-d", "postgres", "-tAc", "SELECT 1 FROM pg_database WHERE datname = 'tuikbrain'"],
+        capture_output=True,
+        text=True,
+        cwd="/tmp",
+        timeout=15,
+        check=False,
+    )
+    if db_check.returncode != 0:
+        return False
+
+    if db_check.stdout.strip() != "1":
+        r2 = subprocess.run(
+            [*psql_prefix, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "CREATE DATABASE tuikbrain OWNER tuikbrain;"],
+            capture_output=True,
+            text=True,
+            cwd="/tmp",
+            timeout=15,
+            check=False,
+        )
+        if r2.returncode != 0:
+            return False
+    else:
+        subprocess.run(
+            [*psql_prefix, "-d", "postgres", "-v", "ON_ERROR_STOP=1", "-c", "ALTER DATABASE tuikbrain OWNER TO tuikbrain;"],
+            capture_output=True,
+            text=True,
+            cwd="/tmp",
+            timeout=15,
+            check=False,
+        )
+
+    ext_sql = (
+        "CREATE EXTENSION IF NOT EXISTS vector; "
+        "CREATE EXTENSION IF NOT EXISTS pg_trgm; "
+        "GRANT ALL ON SCHEMA public TO tuikbrain;"
+    )
+    r3 = subprocess.run(
+        [*psql_prefix, "-d", "tuikbrain", "-v", "ON_ERROR_STOP=1", "-c", ext_sql],
+        capture_output=True,
+        text=True,
+        cwd="/tmp",
+        timeout=15,
+        check=False,
+    )
+    if r3.returncode != 0 and sys.platform == "darwin":
+        brew_bin = shutil.which("brew") or (
+            "/opt/homebrew/bin/brew" if os.path.isfile("/opt/homebrew/bin/brew") else None
+        )
+        if brew_bin:
+            subprocess.run([brew_bin, "install", "pgvector"], capture_output=True, check=False)
+            r3 = subprocess.run(
+                [*psql_prefix, "-d", "tuikbrain", "-v", "ON_ERROR_STOP=1", "-c", ext_sql],
+                capture_output=True,
+                text=True,
+                cwd="/tmp",
+                timeout=15,
+                check=False,
+            )
+    return r3.returncode == 0
+
+
+def _start_docker_postgres_fallback(db_password: str) -> str | None:
+    """Fallback to local pgvector/pgvector:pg16 container only if Docker daemon is already running."""
     docker_bin = shutil.which("docker")
-    if docker_bin:
-        try:
-            res = subprocess.run([docker_bin, "info"], capture_output=True, timeout=6, check=False)
-            if res.returncode == 0:
-                return True, "Docker is running and ready for note storage."
-            return False, "Docker is installed, but not running yet. Start Docker before initializing note storage."
-        except Exception:
-            pass
-    pg_isready = shutil.which("pg_isready")
-    if pg_isready:
-        try:
-            res = subprocess.run([pg_isready], capture_output=True, timeout=5, check=False)
-            if res.returncode == 0:
-                return True, "Local PostgreSQL database is running."
-        except Exception:
-            pass
-    return False, "Docker (or PostgreSQL with pgvector) is needed for private Second Brain note storage."
+    if not docker_bin:
+        return None
+    try:
+        info = subprocess.run([docker_bin, "info"], capture_output=True, timeout=6, check=False)
+        if info.returncode != 0:
+            return None
+    except Exception:
+        return None
+
+    container = "tuikbrain-pg"
+    ps = subprocess.run(
+        [docker_bin, "ps", "-a", "--filter", f"name=^{container}$", "--format", "{{.Names}}"],
+        capture_output=True,
+        text=True,
+        timeout=10,
+        check=False,
+    )
+    exists = container in (ps.stdout or "").splitlines()
+    if exists:
+        subprocess.run([docker_bin, "start", container], capture_output=True, timeout=20, check=False)
+    else:
+        run_res = subprocess.run(
+            [
+                docker_bin,
+                "run",
+                "-d",
+                "--name",
+                container,
+                "--restart",
+                "unless-stopped",
+                "-e",
+                "POSTGRES_USER=tuikbrain",
+                "-e",
+                f"POSTGRES_PASSWORD={db_password}",
+                "-e",
+                "POSTGRES_DB=tuikbrain",
+                "-p",
+                "127.0.0.1:5432:5432",
+                "-v",
+                "tuikbrain_pgdata:/var/lib/postgresql/data",
+                "pgvector/pgvector:pg16",
+            ],
+            capture_output=True,
+            text=True,
+            timeout=120,
+            check=False,
+        )
+        if run_res.returncode != 0:
+            return None
+
+    ready = False
+    for _ in range(20):
+        chk = subprocess.run(
+            [docker_bin, "exec", container, "pg_isready", "-U", "tuikbrain", "-d", "tuikbrain"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        if chk.returncode == 0:
+            ready = True
+            break
+        time.sleep(1.0)
+    if not ready:
+        return None
+
+    sql_pw = db_password.replace("'", "''")
+    if exists:
+        subprocess.run(
+            [
+                docker_bin,
+                "exec",
+                container,
+                "psql",
+                "-U",
+                "tuikbrain",
+                "-d",
+                "postgres",
+                "-v",
+                "ON_ERROR_STOP=1",
+                "-c",
+                f"ALTER ROLE tuikbrain WITH LOGIN PASSWORD '{sql_pw}';",
+            ],
+            capture_output=True,
+            timeout=15,
+            check=False,
+        )
+
+    ext = subprocess.run(
+        [
+            docker_bin,
+            "exec",
+            container,
+            "psql",
+            "-U",
+            "tuikbrain",
+            "-d",
+            "tuikbrain",
+            "-v",
+            "ON_ERROR_STOP=1",
+            "-c",
+            "CREATE EXTENSION IF NOT EXISTS vector; CREATE EXTENSION IF NOT EXISTS pg_trgm;",
+        ],
+        capture_output=True,
+        timeout=15,
+        check=False,
+    )
+    if ext.returncode != 0:
+        return None
+
+    url_pw = urllib.parse.quote(db_password, safe="")
+    return f"postgresql://tuikbrain:{url_pw}@127.0.0.1:5432/tuikbrain"
+
+
+def _prepare_tuikbrain_database(io: PromptIO, *, home_dir: Path, dry_run: bool) -> bool:
+    """Prepare private note storage database (native PostgreSQL first, no Docker required)."""
+    ok_sym = _sym("✓", "[ok]")
+    tb_env_path = home_dir / ".tuikbrain" / ".env"
+    tb_existing = read_env_file(tb_env_path)
+    if tb_existing.get("TUIKBRAIN_DB_URL"):
+        print(green(f"  {ok_sym} Your private note database is already configured."))
+        return True
+
+    if dry_run or io.non_interactive:
+        print(dim("  [preview] Would prepare your private note database."))
+        return True
+
+    print("  Preparing your private note database...")
+    native_ready = _is_native_postgres_running()
+    if not native_ready and sys.platform.startswith("linux") and _detect_debian_pg_major():
+        native_ready = _start_linux_postgres_service()
+
+    if native_ready:
+        if sys.platform.startswith("linux") and shutil.which("apt-get"):
+            pg_ver = _detect_debian_pg_major()
+            if pg_ver:
+                _ensure_debian_pgvector(pg_ver)
+    else:
+        native_ready = _install_native_postgres()
+
+    db_password = secrets.token_urlsafe(24)
+    db_url: str | None = None
+
+    if native_ready:
+        if _provision_native_postgres_db(db_password):
+            url_pw = urllib.parse.quote(db_password, safe="")
+            db_url = f"postgresql://tuikbrain:{url_pw}@127.0.0.1:5432/tuikbrain"
+
+    if not db_url:
+        db_url = _start_docker_postgres_fallback(db_password)
+
+    if db_url:
+        write_env_atomic(tb_env_path, {"TUIKBRAIN_DB_URL": db_url})
+        print(green(f"  {ok_sym} Your private note database is ready."))
+        return True
+
+    print(yellow("  Could not set up the private note database automatically on this system."))
+    print("  Setup guide: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
+    return False
 
 
 def _setup_tuikbrain_engine(io: PromptIO, *, home_dir: Path, dry_run: bool) -> None:
+    """Ensure the Second Brain CLI and local database are ready during Step 2."""
     ok_sym = _sym("✓", "[ok]")
-    tb_bin = shutil.which("tuikbrain") or (
-        str(home_dir / ".local" / "bin" / "tuikbrain")
-        if (home_dir / ".local" / "bin" / "tuikbrain").is_file()
-        else None
-    )
+    tb_bin = find_tuikbrain_binary(home_dir)
     if tb_bin:
-        print(green(f"  {ok_sym} Second Brain note engine is already installed."))
+        print(green(f"  {ok_sym} Second Brain note storage is already installed."))
     else:
         print("\n  Second Brain Agent stores your notes privately on your own machine.")
-        uv_bin = find_uv_binary(home_dir)
-        if dry_run:
-            print(dim("  [preview] Would install the Second Brain note engine and initialize your note vault."))
-            return
-        if uv_bin and io.confirm("  Install the Second Brain note engine now?", default=True):
-            res = subprocess.run([uv_bin, "tool", "install", "tuikbrain"], check=False)
-            if res.returncode == 0:
-                tb_bin = shutil.which("tuikbrain") or (
-                    str(home_dir / ".local" / "bin" / "tuikbrain")
-                    if (home_dir / ".local" / "bin" / "tuikbrain").is_file()
-                    else None
-                )
-        if not tb_bin:
-            print("  Follow the 2-minute storage setup guide here: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
+        if dry_run or io.non_interactive:
+            print(dim("  [preview] Would install Second Brain note storage."))
+        elif io.confirm("  Install Second Brain note storage now?", default=True):
+            print("  Installing Second Brain note storage...")
+            tb_bin = _install_tuikbrain_cli(home_dir)
+            if tb_bin:
+                print(green(f"  {ok_sym} Second Brain note storage is installed."))
+            else:
+                print(yellow("  Could not finish installing Second Brain note storage right now."))
+                print("  Setup guide: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
+                return
+        else:
+            print("  You can set it up anytime later: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
             return
 
-    db_ok, db_msg = _check_docker_or_postgres()
-    if db_ok:
-        print(green(f"  {ok_sym} {db_msg}"))
-    else:
-        print(yellow(f"  Note: {db_msg}"))
-        print("  Setup guide: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
+    _prepare_tuikbrain_database(io, home_dir=home_dir, dry_run=dry_run)
+
+
+def _finalize_tuikbrain_vault(io: PromptIO, *, home_dir: Path, dry_run: bool) -> bool:
+    """Initialize and check the Second Brain vault after DB and API keys are ready."""
+    ok_sym = _sym("✓", "[ok]")
+    vault_dir = home_dir / "brain"
 
     if dry_run or io.non_interactive:
-        print(dim("  [preview] Would verify your private Second Brain note vault."))
-        return
+        print(dim("  [preview] Would initialize and verify your private Second Brain note vault."))
+        return True
 
-    vault_dir = home_dir / "brain"
-    doctor_ok = False
+    tb_bin = find_tuikbrain_binary(home_dir)
+    if not tb_bin:
+        print(yellow("  Second Brain note storage is not installed yet, so vault setup was skipped."))
+        print("  Setup guide: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
+        return False
+
+    env = dict(os.environ)
+    local_bin = str(home_dir / ".local" / "bin")
+    if local_bin not in env.get("PATH", "").split(os.pathsep):
+        env["PATH"] = f"{local_bin}{os.pathsep}{env.get('PATH', '')}"
+    if home_dir.resolve() != Path.home().resolve():
+        env["TUIKBRAIN_HOME"] = str(home_dir / ".tuikbrain")
+        env["TUIKBRAIN_VAULT"] = str(vault_dir)
+
+    print("  Initializing your private Second Brain note vault...")
     try:
-        doc_res = subprocess.run([tb_bin, "doctor"], capture_output=True, text=True, timeout=15, check=False)
-        doctor_ok = doc_res.returncode == 0
+        init_res = subprocess.run(
+            [tb_bin, "init", "--vault", str(vault_dir)],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
     except Exception:
-        doctor_ok = False
+        init_res = None
 
-    if doctor_ok and vault_dir.is_dir():
-        print(green(f"  {ok_sym} Your private Second Brain note vault is healthy and ready."))
-        return
+    try:
+        doc_res = subprocess.run(
+            [tb_bin, "doctor"],
+            env=env,
+            capture_output=True,
+            text=True,
+            timeout=30,
+            check=False,
+        )
+    except Exception:
+        doc_res = None
 
-    if io.confirm("  Initialize and check your private Second Brain note vault now?", default=True):
-        init_res = subprocess.run([tb_bin, "init", "--vault", str(vault_dir)], check=False)
-        doc_res = subprocess.run([tb_bin, "doctor"], check=False)
-        if init_res.returncode == 0 and doc_res.returncode == 0:
-            print(green(f"  {ok_sym} Your private Second Brain note vault is ready."))
-        else:
-            print(yellow("  Note vault setup needs a quick look (make sure Docker or PostgreSQL is running)."))
-            print("  Guide: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
+    if init_res is not None and init_res.returncode == 0 and doc_res is not None and doc_res.returncode == 0:
+        print(green(f"  {ok_sym} Your private Second Brain note vault is ready."))
+        return True
+
+    print(yellow("  Note vault setup needs a quick look before you start chatting."))
+    print("  Setup guide: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
+    return False
 
 
 def step_2_engine_check(
@@ -1428,13 +2007,15 @@ def step_2_engine_check(
         print(green(f"  {ok_sym} The agent engine is already installed."))
     else:
         print(yellow("  We need to install the free engine that runs your agent (takes about 1 minute)."))
-        if dry_run:
+        if dry_run or io.non_interactive:
             print(dim("  [preview] Would install the agent engine."))
         elif io.confirm("  Install it now?", default=True):
             res = subprocess.run(["bash", "-lc", HERMES_INSTALL_CMD], check=False)
             if res.returncode != 0:
                 print(yellow("  Engine setup did not finish cleanly. You can re-run setup anytime to retry."))
             hermes_bin = find_hermes_binary(home_dir)
+            if hermes_bin:
+                print(green(f"  {ok_sym} The agent engine is installed."))
 
     if agent.get("needs_tuikbrain_engine"):
         _setup_tuikbrain_engine(io, home_dir=home_dir, dry_run=dry_run)
@@ -1442,7 +2023,7 @@ def step_2_engine_check(
     pip_deps = list(agent.get("pip_deps") or [])
     if pip_deps:
         py_target = find_hermes_venv_python(hermes_bin, home_dir)
-        if dry_run:
+        if dry_run or io.non_interactive:
             print(dim(f"  [preview] Would install extra components needed for {agent['title']}."))
         elif io.confirm(f"  Install the extra components needed for {agent['title']} now?", default=True):
             if install_python_packages(py_target, pip_deps, home_dir):
@@ -2054,7 +2635,8 @@ def main(argv: list[str] | None = None) -> int:
             write_files=write_files,
         )
 
-        # Merge saved keys from existing profile .env with explicit environment variables
+        # Merge saved keys from existing profile .env (and ~/.tuikbrain/.env if relevant) with env vars
+        tb_existing_env = read_env_file(home_dir / ".tuikbrain" / ".env") if agent.get("needs_tuikbrain_engine") else {}
         prefill_env: dict[str, str] = {}
         for k in (
             "OPENROUTER_API_KEY",
@@ -2067,6 +2649,8 @@ def main(argv: list[str] | None = None) -> int:
                 prefill_env[k] = os.environ[k]
             elif existing_env.get(k):
                 prefill_env[k] = existing_env[k]
+            elif tb_existing_env.get(k):
+                prefill_env[k] = tb_existing_env[k]
 
         step_4_api_keys(
             agent,
@@ -2077,6 +2661,9 @@ def main(argv: list[str] | None = None) -> int:
             write_files=write_files,
             prefill_env=prefill_env,
         )
+
+        if agent.get("needs_tuikbrain_engine"):
+            _finalize_tuikbrain_vault(io, home_dir=home_dir, dry_run=args.dry_run)
 
         launch_info = step_5_channel_and_launch(
             agent,
