@@ -85,6 +85,11 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             overview TEXT DEFAULT '',
             hourly_rate REAL DEFAULT 0.0,
             total_earnings REAL DEFAULT 0.0,
+            total_jobs INTEGER DEFAULT 0,
+            hours_billed REAL DEFAULT 0,
+            country TEXT DEFAULT '',
+            talent_type TEXT DEFAULT 'freelancer',
+            filter_summary TEXT DEFAULT '',
             jss REAL,
             badges_json TEXT DEFAULT '[]',
             skills_json TEXT DEFAULT '[]',
@@ -229,6 +234,17 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             "invoice_ref": "TEXT DEFAULT ''",
             "status": "TEXT DEFAULT 'paid'",
             "description": "TEXT DEFAULT ''",
+        },
+    )
+    _ensure_columns(
+        conn,
+        "competitors",
+        {
+            "total_jobs": "INTEGER DEFAULT 0",
+            "hours_billed": "REAL DEFAULT 0",
+            "country": "TEXT DEFAULT ''",
+            "talent_type": "TEXT DEFAULT 'freelancer'",
+            "filter_summary": "TEXT DEFAULT ''",
         },
     )
     conn.execute("CREATE INDEX IF NOT EXISTS idx_transactions_invoice_ref ON transactions_log(invoice_ref)")
@@ -519,6 +535,24 @@ def upsert_competitor(comp: dict[str, Any], *, niche: str = "", db_path: str | P
     overview = sanitize_untrusted_text(comp.get("overview") or comp.get("description") or "", max_len=5000, preserve_lines=True)
     hourly_rate = _to_float(comp.get("hourly_rate") or comp.get("rate"), 0.0)
     total_earnings = _to_float(comp.get("total_earnings") or comp.get("earnings"), 0.0)
+    total_jobs = max(
+        0,
+        _to_int(
+            comp.get("total_jobs") if comp.get("total_jobs") is not None else comp.get("jobs_completed"),
+            0,
+        ),
+    )
+    hours_billed = max(
+        0.0,
+        _to_float(
+            comp.get("hours_billed") if comp.get("hours_billed") is not None else comp.get("total_hours"),
+            0.0,
+        ),
+    )
+    country = sanitize_untrusted_text(comp.get("country") or "", max_len=100)
+    talent_type_raw = sanitize_untrusted_text(comp.get("talent_type") or "freelancer", max_len=40).lower()
+    talent_type = "agency" if "agency" in talent_type_raw else "freelancer"
+    filter_summary = sanitize_untrusted_text(comp.get("filter_summary") or "", max_len=400)
     jss = _to_opt_float(comp.get("jss") if comp.get("jss") is not None else comp.get("job_success_score"))
     boosted = 1 if comp.get("boosted") else 0
 
@@ -543,8 +577,9 @@ def upsert_competitor(comp: dict[str, Any], *, niche: str = "", db_path: str | P
             """
             INSERT INTO competitors
                 (freelancer_id, niche, name, title, overview, hourly_rate, total_earnings,
+                 total_jobs, hours_billed, country, talent_type, filter_summary,
                  jss, badges_json, skills_json, boosted, portfolio_json, reviews_json, fetched_at)
-            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
             ON CONFLICT(freelancer_id) DO UPDATE SET
                 niche = excluded.niche,
                 name = excluded.name,
@@ -552,6 +587,11 @@ def upsert_competitor(comp: dict[str, Any], *, niche: str = "", db_path: str | P
                 overview = excluded.overview,
                 hourly_rate = excluded.hourly_rate,
                 total_earnings = excluded.total_earnings,
+                total_jobs = excluded.total_jobs,
+                hours_billed = excluded.hours_billed,
+                country = excluded.country,
+                talent_type = excluded.talent_type,
+                filter_summary = excluded.filter_summary,
                 jss = excluded.jss,
                 badges_json = excluded.badges_json,
                 skills_json = excluded.skills_json,
@@ -568,6 +608,11 @@ def upsert_competitor(comp: dict[str, Any], *, niche: str = "", db_path: str | P
                 overview,
                 hourly_rate,
                 total_earnings,
+                total_jobs,
+                hours_billed,
+                country,
+                talent_type,
+                filter_summary,
                 jss,
                 json.dumps(badges, ensure_ascii=False),
                 json.dumps(skills, ensure_ascii=False),
@@ -586,6 +631,11 @@ def upsert_competitor(comp: dict[str, Any], *, niche: str = "", db_path: str | P
         "overview": overview,
         "hourly_rate": hourly_rate,
         "total_earnings": total_earnings,
+        "total_jobs": total_jobs,
+        "hours_billed": hours_billed,
+        "country": country,
+        "talent_type": talent_type,
+        "filter_summary": filter_summary,
         "jss": jss,
         "badges": badges,
         "skills": skills,
@@ -594,6 +644,19 @@ def upsert_competitor(comp: dict[str, Any], *, niche: str = "", db_path: str | P
         "reviews": reviews[:30],
         "fetched_at": now_ts,
     }
+
+
+def clear_competitors_for_niche(niche: str, db_path: str | Path | None = None) -> int:
+    clean_niche = sanitize_untrusted_text(niche or "", max_len=100)
+    if not clean_niche:
+        return 0
+    with get_connection(db_path) as conn:
+        cur = conn.execute(
+            "DELETE FROM competitors WHERE LOWER(niche) = LOWER(?)",
+            (clean_niche,),
+        )
+        conn.commit()
+        return int(cur.rowcount or 0)
 
 
 def list_competitors(
@@ -633,6 +696,11 @@ def list_competitors(
             "overview": r["overview"] or "",
             "hourly_rate": float(r["hourly_rate"] or 0.0),
             "total_earnings": float(r["total_earnings"] or 0.0),
+            "total_jobs": int(r["total_jobs"] or 0),
+            "hours_billed": float(r["hours_billed"] or 0.0),
+            "country": r["country"] or "",
+            "talent_type": r["talent_type"] or "freelancer",
+            "filter_summary": r["filter_summary"] or "",
             "jss": r["jss"],
             "badges": _safe_json_loads(r["badges_json"], []),
             "skills": _safe_json_loads(r["skills_json"], []),

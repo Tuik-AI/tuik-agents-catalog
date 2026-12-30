@@ -174,17 +174,47 @@ def _handle_check_draft(args: dict[str, Any] | None = None, **_kw: Any) -> str:
     ))
 
 
+def _opt_float(val: Any) -> float | None:
+    if val in (None, "") or isinstance(val, bool):
+        return None
+    try:
+        return float(val)
+    except (TypeError, ValueError):
+        return None
+
+
+def _opt_int(val: Any) -> int | None:
+    num = _opt_float(val)
+    return int(round(num)) if num is not None else None
+
+
 def _handle_competitor_analyze(args: dict[str, Any] | None = None, **_kw: Any) -> str:
     a = args or {}
+    raw_badges = a.get("badges")
+    badges_arg: list[str] | str | None = (
+        raw_badges if isinstance(raw_badges, (list, str)) else None
+    )
     _store.set_activity_status("analyzing_peers", "Comparing top freelancers in your field...", progress_pct=45)
     try:
         return _json(_competitors.analyze_competitors(
             action=str(a.get("action") or "analyze"),
             niche=str(a.get("niche") or ""),
             peers=a.get("peers") if isinstance(a.get("peers"), list) else None,
-            your_rate=float(a["your_rate"]) if a.get("your_rate") not in (None, "") else None,
+            your_rate=_opt_float(a.get("your_rate")),
             your_skills=a.get("your_skills") if isinstance(a.get("your_skills"), list) else None,
             only_fresh=bool(a.get("only_fresh", True)),
+            earnings_min=_opt_float(a.get("earnings_min")),
+            earnings_max=_opt_float(a.get("earnings_max")),
+            badges=badges_arg,
+            total_jobs_min=_opt_int(a.get("total_jobs_min")),
+            total_jobs_max=_opt_int(a.get("total_jobs_max")),
+            hours_billed_min=_opt_float(a.get("hours_billed_min")),
+            rate_min=_opt_float(a.get("rate_min")),
+            rate_max=_opt_float(a.get("rate_max")),
+            job_success_min=_opt_float(a.get("job_success_min")),
+            country=str(a.get("country") or ""),
+            talent_type=str(a.get("talent_type") or ""),
+            replace_niche_cache=bool(a.get("replace_niche_cache", False)),
         ))
     finally:
         _store.set_activity_status("idle", "", progress_pct=0)
@@ -507,7 +537,7 @@ TOOL_SPECS: tuple[tuple[str, str, dict[str, Any], Any], ...] = (
     ),
     (
         "up_competitor_analyze",
-        "Save and compare 5 to 12 top freelancers in your field for hourly rate ranges, 20-skill gaps, opening hooks, and client review themes.",
+        "Save, filter, and compare 5 to 12 top freelancers in your field by earnings, Upwork badges, completed jobs, hours billed, hourly rate, Job Success Score, location, and solo vs agency type for rate ranges, 20-skill gaps, opening hooks, and client review themes.",
         {
             "type": "object",
             "properties": {
@@ -517,6 +547,29 @@ TOOL_SPECS: tuple[tuple[str, str, dict[str, Any], Any], ...] = (
                 "your_rate": {"type": "number"},
                 "your_skills": {"type": "array", "items": {"type": "string"}},
                 "only_fresh": {"type": "boolean"},
+                "earnings_min": {"type": "number", "description": "Minimum total Upwork earnings in USD (for example 50000 for $50k+)."},
+                "earnings_max": {"type": "number", "description": "Maximum total Upwork earnings in USD."},
+                "badges": {
+                    "type": "array",
+                    "items": {"type": "string"},
+                    "description": "Upwork talent badges to match (for example Top Rated Plus, Top Rated, Rising Talent, Expert-Vetted).",
+                },
+                "total_jobs_min": {"type": "integer", "description": "Minimum number of completed Upwork jobs."},
+                "total_jobs_max": {"type": "integer", "description": "Maximum number of completed Upwork jobs."},
+                "hours_billed_min": {"type": "number", "description": "Minimum total Upwork hours billed."},
+                "rate_min": {"type": "number", "description": "Minimum hourly rate in USD."},
+                "rate_max": {"type": "number", "description": "Maximum hourly rate in USD."},
+                "job_success_min": {"type": "number", "description": "Minimum Job Success Score from 0 to 100 (for example 90)."},
+                "country": {"type": "string", "description": "Country or region to match (for example United States or Europe)."},
+                "talent_type": {
+                    "type": "string",
+                    "enum": ["freelancer", "agency", ""],
+                    "description": "Match solo freelancers, agencies, or leave blank for either.",
+                },
+                "replace_niche_cache": {
+                    "type": "boolean",
+                    "description": "When true and new peer profiles are provided, replace older saved peers in this field so benchmarks reflect only this filtered group.",
+                },
             },
         },
         _handle_competitor_analyze,

@@ -45,7 +45,8 @@ Winning steady, well-paid work on Upwork takes more than firing off copy-paste p
 - **Preview before saving:** Shows every suggested edit side by side and updates your live Upwork page only after you approve.
 
 ### 🏆 Studies top freelancers in your field (`/competitors`)
-- **Realistic rate ranges:** Checks 5 to 12 strong freelancers in your exact niche and shows low, typical, and top-earner hourly rates right alongside yours.
+- **Filtered benchmarking:** Pick exactly who to compare yourself against by total Upwork earnings, badge (Top Rated Plus, Top Rated, Rising Talent), completed jobs, hourly rate range, Job Success Score, region, or solo freelancer vs agency, using 1-tap presets or your own custom mix.
+- **Realistic rate ranges and peer snapshots:** Checks 5 to 12 matching freelancers in your exact niche and shows low, typical, and top-earner hourly rates right alongside yours, plus each peer's earnings, completed jobs, badge, and rate.
 - **Skill and positioning gaps:** Spots high-demand skills top peers list that you are missing, plus what clients praise or complain about in their real reviews so your pitch stands out immediately.
 
 ### 🎯 Scores jobs and writes proposals in your real voice (`/jobs`, `/proposals`, `/voice`)
@@ -77,7 +78,7 @@ Chat naturally in any language by text or voice note, or use a quick shortcut:
 - `/profile`: Audit and upgrade your Upwork page, 20 skills, and portfolio
 - `/jobs`: Find and score good Upwork jobs with red-flag checks
 - `/proposals`: Draft, review, or track your proposals and invites
-- `/competitors`: Compare top freelancers, rates, skills, and client reviews in your niche
+- `/competitors`: Compare top freelancers in your field filtered by earnings, badge, completed jobs, hourly rate, Job Success Score, region, or agency type
 - `/voice`: Save up to 4 writing samples and 2 anti-examples so drafts sound like you
 - `/enrich`: Extract client names and look up LinkedIn, company info, and verified contacts
 - `/stats`: Create and open your live interactive 6-tab Upwork report (alias: `/reports`)

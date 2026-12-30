@@ -89,8 +89,10 @@ ACTION_PROMPTS: dict[str, str] = {
         "or help me draft a tailored proposal in my own voice."
     ),
     "up:competitors": (
-        "Look at 5 to 10 top freelancers in my field on Upwork and compare their rates, "
-        "top skills, opening lines, and what clients love or complain about in their reviews."
+        "I want to compare top freelancers in my field on Upwork. Do not run a random search yet. "
+        "Ask me one quick plain-English question so I can pick a preset or tell you which filters to use "
+        "(total earned, badge like Top Rated Plus or Rising Talent, number of completed jobs, "
+        "hourly rate range, Job Success Score, location, or solo vs agency)."
     ),
     "up:voice": (
         "Show my saved writing samples and tone notes, or help me add up to 4 real examples "
@@ -121,6 +123,16 @@ ACTION_PROMPTS: dict[str, str] = {
         "Help me set up a gentle follow-up reminder for my open proposals and interviews. "
         "Ask me how often I want it."
     ),
+}
+
+# Callback actions whose prompt is localized across all 29 locales in locales/*.json
+LOCALIZED_ACTION_PROMPTS: dict[str, str] = {
+    "up:invoices": "cmd_invoices_prompt",
+    "up:competitors": "cmd_competitors_prompt",
+    "up:comp:trp_50k": "comp_prompt_trp_50k",
+    "up:comp:100k_20jobs": "comp_prompt_100k_20jobs",
+    "up:comp:rising_10k": "comp_prompt_rising_10k",
+    "up:comp:custom": "comp_prompt_custom",
 }
 
 _TELEGRAM_COMMANDS: tuple[tuple[str, str], ...] = (
@@ -725,11 +737,33 @@ def _rewrite_cmd(action_key: str, arg_template: str):
 _JOBS_CMD = _rewrite_cmd("up:jobs", "Find good Upwork jobs for: {arg}. Score each client 0 to 100 and flag any red flags.")
 _PROPOSALS_CMD = _rewrite_cmd("up:proposals", "Help me with Upwork proposals for: {arg}. Show a preview and wait for my approval before submitting.")
 _PROFILE_CMD = _rewrite_cmd("up:profile", "Review and improve my Upwork page focusing on: {arg}. Ask before applying edits.")
-_COMPETITORS_CMD = _rewrite_cmd("up:competitors", "Compare 5 to 10 top Upwork freelancers in this niche: {arg} (rates, skills, opening hooks, and client reviews).")
 _VOICE_CMD = _rewrite_cmd("up:voice", "Update or review my writing voice settings and samples: {arg}.")
 _ENRICH_CMD = _rewrite_cmd("up:enrich", "Look up contact details for: {arg}. Always show the estimated cost first and wait for my approval before any paid lookup.")
 _STATS_CMD = _rewrite_cmd("up:stats", "Pull my Upwork numbers for {arg} and create and open my live interactive report.")
 _CONNECT_CMD = _rewrite_cmd("up:connect", "Check or connect this app for my Upwork workflow: {arg}.")
+
+
+async def _cmd_competitors(
+    gateway: Any,
+    event: Any,
+    source: Any,
+    *,
+    adapter: Any,
+    metadata: Any = None,
+) -> dict[str, Any]:
+    lang = _lang_for(source, event)
+    arg = _command_arg(event)
+    if arg:
+        return {
+            "action": "rewrite",
+            "text": (
+                f"Compare top Upwork freelancers matching: {arg}. "
+                "If I already gave filters (such as total earned, badge, completed jobs, hourly rate, Job Success Score, location, or solo vs agency), "
+                "run that filtered search right away and show the exact filters used plus each peer's earnings, jobs, badge, and hourly rate. "
+                "If I only gave a field or niche without filters yet, ask one quick plain-English question so I can pick a filter preset or custom criteria first."
+            ),
+        }
+    return {"action": "rewrite", "text": _i18n.t("cmd_competitors_prompt", lang=lang)}
 
 
 async def _cmd_invoices(
@@ -764,7 +798,7 @@ COMMAND_HANDLERS: dict[str, Any] = {
     "jobs": _JOBS_CMD,
     "proposals": _PROPOSALS_CMD,
     "profile": _PROFILE_CMD,
-    "competitors": _COMPETITORS_CMD,
+    "competitors": _cmd_competitors,
     "voice": _VOICE_CMD,
     "enrich": _ENRICH_CMD,
     "stats": _STATS_CMD,
@@ -793,6 +827,8 @@ COMMAND_HANDLERS: dict[str, Any] = {
     "informes": _STATS_CMD,
     "reportes": _STATS_CMD,
     "conectar": _CONNECT_CMD,
+    "concorrentes": _cmd_competitors,
+    "competidores": _cmd_competitors,
 }
 
 
@@ -1069,7 +1105,8 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
     if data.startswith("rem_") and await _handle_reminder_callback(query, adapter, chat_id, data, lang):
         return True
 
-    prompt = _i18n.t("cmd_invoices_prompt", lang=lang) if data == "up:invoices" else ACTION_PROMPTS.get(data, "")
+    loc_key = LOCALIZED_ACTION_PROMPTS.get(data)
+    prompt = _i18n.t(loc_key, lang=lang) if loc_key else ACTION_PROMPTS.get(data, "")
     if not prompt:
         await _answer_callback(query, _i18n.t("cb_done", lang=lang))
         return True

@@ -2419,11 +2419,29 @@ def _build_competitors_report_section(
             "niche": "", "peer_count": 0, "your_rate": round(listed_rate, 2),
             "rate_low": 0.0, "rate_typical": 0.0, "rate_top": 0.0,
             "rate_position_note": "Ask your copilot to compare 5 to 10 top freelancers in your field to see rate benchmarks here.",
+            "filter_summary": "", "filter_pills": [],
             "rate_chart_rows": [], "peers": [], "must_have_skills": [], "missing_skills": [],
             "drop_candidates": [], "clients_love": [], "clients_complain": [],
         }
     rates, sgap, rev_ins = comp_analysis["rates"], comp_analysis["skills_gap"], comp_analysis["review_insights"]
-    peers_list = list(comp_analysis["peers"])
+    peers_list = [
+        {
+            "freelancer_id": p.get("freelancer_id") or "",
+            "name": p.get("name") or "Top Freelancer",
+            "title": p.get("title") or "",
+            "hourly_rate": float(p.get("hourly_rate") or 0.0),
+            "total_earnings": float(p.get("total_earnings") or 0.0),
+            "total_jobs": int(p.get("total_jobs") or 0),
+            "hours_billed": float(p.get("hours_billed") or 0.0),
+            "country": str(p.get("country") or ""),
+            "talent_type": str(p.get("talent_type") or "freelancer"),
+            "jss": p.get("jss"),
+            "badges": list(p.get("badges") or []),
+            "skills": list(p.get("skills") or []),
+            "opening_hook": str(p.get("opening_hook") or ""),
+        }
+        for p in comp_analysis["peers"]
+    ]
     chart_rows = [
         {"name": p["name"], "hourly_rate": float(p["hourly_rate"]), "total_earnings": float(p["total_earnings"]), "jss": p["jss"], "is_you": False, "color": "#64748B", "title": p["title"]}
         for p in peers_list if p["hourly_rate"] > 0
@@ -2435,7 +2453,10 @@ def _build_competitors_report_section(
         "niche": comp_analysis["niche"], "peer_count": comp_analysis["peer_count"],
         "your_rate": float(rates["your_rate"]), "rate_low": float(rates["low"]),
         "rate_typical": float(rates["typical"]), "rate_top": float(rates["top"]),
-        "rate_position_note": rates["position_note"], "rate_chart_rows": chart_rows, "peers": peers_list,
+        "rate_position_note": rates["position_note"],
+        "filter_summary": str(comp_analysis.get("filter_summary") or ""),
+        "filter_pills": list(comp_analysis.get("filter_pills") or []),
+        "rate_chart_rows": chart_rows, "peers": peers_list,
         "must_have_skills": sgap["must_have"], "missing_skills": sgap["missing"], "drop_candidates": sgap["drop_candidates"],
         "clients_love": rev_ins["clients_love"], "clients_complain": rev_ins["clients_complain"],
     }

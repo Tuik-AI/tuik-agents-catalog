@@ -597,7 +597,7 @@ def _build_html_overview_and_proposals(
     return monthly_bars, actions_html, funnel_html, boost_html, styles_html
 
 
-def _build_html_clients_and_peers(cb: dict[str, Any], cd: dict[str, Any]) -> tuple[str, str, str, str, str, str]:
+def _build_html_clients_and_peers(cb: dict[str, Any], cd: dict[str, Any]) -> tuple[str, str, str, str, str, str, str, str]:
     top_clients = cb.get("top_clients") if isinstance(cb.get("top_clients"), list) else []
     concentration_banner = (
         f'<div class="alert-warn"><strong>Heads up: One client makes up {_pct(cb.get("top_client_share_pct"))} of your income.</strong> '
@@ -614,6 +614,22 @@ def _build_html_clients_and_peers(cb: dict[str, Any], cd: dict[str, Any]) -> tup
         or '<tr><td colspan="5" class="muted">No client earnings recorded yet.</td></tr>'
     )
 
+    raw_pills = cd.get("filter_pills")
+    if isinstance(raw_pills, list):
+        filter_pills = [str(p).strip() for p in raw_pills if str(p).strip()]
+    else:
+        summary_str = str(cd.get("filter_summary") or "").strip()
+        filter_pills = [p.strip() for p in summary_str.split(" · ") if p.strip()] if summary_str else []
+
+    if filter_pills:
+        pills_html = "".join(f'<span class="pill">{_esc(p)}</span>' for p in filter_pills)
+        filter_strip_html = (
+            '<div class="filter-strip"><span class="filter-label">Active Comparison Filters</span>'
+            f'<div class="filter-pills">{pills_html}</div></div>'
+        )
+    else:
+        filter_strip_html = ""
+
     rate_rows = cd.get("rate_chart_rows") if isinstance(cd.get("rate_chart_rows"), list) else []
     if rate_rows:
         max_r = max(1.0, max(_fnum(r.get("hourly_rate")) for r in rate_rows if isinstance(r, dict)))
@@ -627,6 +643,56 @@ def _build_html_clients_and_peers(cb: dict[str, Any], cd: dict[str, Any]) -> tup
     else:
         rate_bars = '<p class="muted">No peer rate comparisons yet. Ask your Upwork Copilot to look up 5 to 10 top freelancers in your field.</p>'
 
+    peers_list = cd.get("peers") if isinstance(cd.get("peers"), list) else []
+    peer_rows_parts: list[str] = []
+    for p in peers_list[:20]:
+        if not isinstance(p, dict):
+            continue
+        p_name = _esc(p.get("name"), "Freelancer")
+        p_title = _esc(p.get("title"), "")
+        p_country = _esc(p.get("country"), "")
+        is_agency = str(p.get("talent_type") or "").strip().lower() == "agency"
+        meta_bits = [b for b in (p_country, "Agency" if is_agency else "") if b]
+        name_cell = f"<strong>{p_name}</strong>"
+        if p_title:
+            name_cell += f'<div class="muted">{p_title}</div>'
+        if meta_bits:
+            name_cell += f'<div class="muted">{" · ".join(meta_bits)}</div>'
+
+        raw_badges = p.get("badges")
+        if isinstance(raw_badges, str):
+            b_list = [raw_badges.strip()] if raw_badges.strip() else []
+        elif isinstance(raw_badges, list):
+            b_list = [str(b).strip() for b in raw_badges if str(b).strip()]
+        else:
+            b_list = []
+        badge_cell = (
+            "".join(f'<span class="pill">{_esc(b)}</span>' for b in b_list[:3])
+            if b_list
+            else '<span class="muted">-</span>'
+        )
+        p_rate_num = _fnum(p.get("hourly_rate"), 0.0)
+        rate_cell = _rate(p_rate_num) if p_rate_num > 0 else "-"
+        earned_cell = _money(p.get("total_earnings"))
+        jobs_num = max(0, int(round(_fnum(p.get("total_jobs"), 0.0))))
+        hours_num = max(0.0, _fnum(p.get("hours_billed"), 0.0))
+        jobs_cell = f"{jobs_num:,}" + (f'<div class="muted">{hours_num:,.0f} hrs</div>' if hours_num > 0 else "")
+        jss_raw = p.get("jss")
+        if jss_raw not in (None, "") and _fnum(jss_raw, 0.0) > 0:
+            jss_num = _fnum(jss_raw, 0.0)
+            jss_cls = ' class="num kpi-green"' if jss_num >= 90 else ' class="num"'
+            jss_cell = f"<td{jss_cls}><strong>{_pct(jss_num)}</strong></td>"
+        else:
+            jss_cell = '<td class="muted">-</td>'
+        peer_rows_parts.append(
+            f'<tr><td>{name_cell}</td><td>{badge_cell}</td><td class="num"><strong>{rate_cell}</strong></td>'
+            f'<td class="num">{earned_cell}</td><td class="num">{jobs_cell}</td>{jss_cell}</tr>'
+        )
+    compared_peers_rows = (
+        "".join(peer_rows_parts)
+        or '<tr><td colspan="6" class="muted">No freelancers compared yet. Ask your Upwork Copilot to compare top freelancers in your field.</td></tr>'
+    )
+
     missing_skills = cd.get("missing_skills") if isinstance(cd.get("missing_skills"), list) else []
     missing_badges = (
         "".join(f'<span class="pill">+ {_esc(s.get("skill") if isinstance(s, dict) else s)}</span>' for s in missing_skills[:20])
@@ -636,7 +702,16 @@ def _build_html_clients_and_peers(cb: dict[str, Any], cd: dict[str, Any]) -> tup
     complains_list = cd.get("clients_complain") if isinstance(cd.get("clients_complain"), list) else []
     loves_html = "".join(f"<li>{_esc(x)}</li>" for x in loves_list[:8]) or '<li class="muted">Run a peer review check to fill this list.</li>'
     complains_html = "".join(f"<li>{_esc(x)}</li>" for x in complains_list[:8]) or '<li class="muted">Run a peer review check to fill this list.</li>'
-    return concentration_banner, clients_rows, rate_bars, missing_badges, loves_html, complains_html
+    return (
+        concentration_banner,
+        clients_rows,
+        filter_strip_html,
+        rate_bars,
+        compared_peers_rows,
+        missing_badges,
+        loves_html,
+        complains_html,
+    )
 
 
 def _build_html_page_checkup(ov: dict[str, Any], pc: dict[str, Any]) -> tuple[str, str, str, str, str, str]:
@@ -739,7 +814,16 @@ def render_standalone_html(payload: dict[str, Any], focus_tab: str = "overview")
     monthly_bars, actions_html, funnel_html, boost_html, styles_html = _build_html_overview_and_proposals(
         ov, monthly, pf, bc, styles, actions,
     )
-    concentration_banner, clients_rows, rate_bars, missing_badges, loves_html, complains_html = _build_html_clients_and_peers(cb, cd)
+    (
+        concentration_banner,
+        clients_rows,
+        filter_strip_html,
+        rate_bars,
+        compared_peers_rows,
+        missing_badges,
+        loves_html,
+        complains_html,
+    ) = _build_html_clients_and_peers(cb, cd)
     cur_title, sug_title, cur_hook, sug_hook, cur_skills_html, tips_html = _build_html_page_checkup(ov, pc)
     monthly_fin_html, client_inv_rows, tx_rows_html, csv_json = _build_html_invoices_section(inv)
     sent = int(_fnum(pf.get("sent", ov.get("proposals_sent"))))
@@ -798,8 +882,11 @@ def render_standalone_html(payload: dict[str, Any], focus_tab: str = "overview")
   .kpi-val {{ font-size: 26px; font-weight: 800; margin: 4px 0; font-variant-numeric: tabular-nums; }}
   .kpi-green {{ color: var(--green-bright); }}
   .num {{ font-variant-numeric: tabular-nums; }}
-  .pill {{ display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--tint); color: var(--green-bright); margin: 2px 4px 2px 0; }}
+  .pill {{ display: inline-block; padding: 3px 9px; border-radius: 999px; font-size: 12px; font-weight: 600; background: var(--tint); color: var(--green-bright); margin: 2px 4px 2px 0; flex-shrink: 0; border: 1px solid rgba(20, 168, 0, 0.3); }}
   .pill-muted {{ background: var(--soft); color: var(--muted); border: 1px solid var(--border); }}
+  .filter-strip {{ display: flex; flex-wrap: wrap; align-items: center; gap: 8px; padding: 10px 14px; border-radius: 10px; background: var(--soft); border: 1px solid var(--border); border-left: 3px solid var(--green); margin-bottom: 16px; }}
+  .filter-label {{ font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.04em; color: var(--muted); flex-shrink: 0; }}
+  .filter-pills {{ display: flex; flex-wrap: wrap; gap: 4px; align-items: center; }}
   .bar-row {{ margin-bottom: 10px; }}
   .bar-head {{ display: flex; justify-content: space-between; font-size: 13px; margin-bottom: 4px; }}
   .track {{ height: 10px; border-radius: 999px; background: var(--soft); overflow: hidden; border: 1px solid var(--border); }}
@@ -881,6 +968,7 @@ def render_standalone_html(payload: dict[str, Any], focus_tab: str = "overview")
   </section>
 
   <section id="panel-competitors" class="panel{_active_cls('competitors')}">
+    {filter_strip_html}
     <div class="grid">
       <div class="card card-accent"><div class="muted">YOUR RATE</div><div class="kpi-val kpi-green">{_rate(cd.get("your_rate", ov.get("listed_hourly_rate")))}</div></div>
       <div class="card"><div class="muted">LOWER END</div><div class="kpi-val">{_rate(cd.get("rate_low"))}</div></div>
@@ -888,6 +976,7 @@ def render_standalone_html(payload: dict[str, Any], focus_tab: str = "overview")
       <div class="card"><div class="muted">TOP EARNERS</div><div class="kpi-val">{_rate(cd.get("rate_top"))}</div></div>
     </div>
     <div class="card" style="margin-bottom:16px"><h2>Hourly Rate Comparison (You in Upwork Green)</h2>{rate_bars}</div>
+    <div class="card" style="margin-bottom:16px"><h2>Compared Freelancers</h2><p class="muted" style="margin-bottom:10px">The exact profiles your rate and skills are benchmarked against</p><table><thead><tr><th>Freelancer</th><th>Badge</th><th>Hourly Rate</th><th>Total Earned</th><th>Jobs Completed</th><th>Job Success</th></tr></thead><tbody>{compared_peers_rows}</tbody></table></div>
     <div class="card" style="margin-bottom:16px"><h2>Missing Skills</h2><div>{missing_badges}</div></div>
     <div class="grid-2">
       <div class="card card-accent"><h2>What Clients Love</h2><ul>{loves_html}</ul></div>

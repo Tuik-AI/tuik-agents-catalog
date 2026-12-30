@@ -353,6 +353,16 @@ def capability_starter_rows(lang: str = "") -> list[list[dict[str, str]]]:
     ], MAX_INLINE_BUTTONS)
 
 
+def competitor_filter_rows(lang: str = "") -> list[list[dict[str, str]]]:
+    """4 crisp plain-English preset and custom filter buttons for competitor benchmarking."""
+    return cap_rows([
+        [{"text": _t("btn_comp_trp_50k", lang), "callback_data": "up:comp:trp_50k"}],
+        [{"text": _t("btn_comp_100k_20jobs", lang), "callback_data": "up:comp:100k_20jobs"}],
+        [{"text": _t("btn_comp_rising_10k", lang), "callback_data": "up:comp:rising_10k"}],
+        [{"text": _t("btn_comp_custom", lang), "callback_data": "up:comp:custom"}],
+    ], MAX_INLINE_BUTTONS)
+
+
 def hitl_approval_rows(lang: str = "") -> list[list[dict[str, str]]]:
     """Crisp Approve / Cancel buttons for HITL confirm-first write previews."""
     return cap_rows([
@@ -581,6 +591,139 @@ _STARTER_INVITE_RE = re.compile(
 )
 
 
+_COMPETITOR_DONE_TOOLS = frozenset({
+    "upwork__find_freelancers",
+    "up_competitor_analyze",
+})
+
+_COMPETITOR_CONTEXT_RE = re.compile(
+    r"(?i)(?:"
+    r"\b(?:competitors?|freelancers?|peers?|benchmark(?:ing|s)?|top\s+rated(?:\s+plus)?|rising\s+talent|expert[- ]vetted)\b"
+    r"|\b(?:concorr[eê]ncia|concorrentes?|competencia|competidores?|freiberufler\w*|ind[eé]pendants?|freelances?|frilans\w*|freelance[řr]\w*)\b"
+    r"|конкурент\w*|фрилансер\w*|фрілансер\w*"
+    r"|同業者|フリーランス|競合"
+    r"|프리랜서|경쟁자|비교"
+    r"|同行|自由职业|自由工作|競爭|竞争"
+    r"|फ़्रीलांसर|प्रतिस्पर्धी"
+    r"|ฟรีแลนซ์|คู่แข่ง"
+    r"|المستقل|المنافس"
+    r"|פרילנסר|מתחרים"
+    r")"
+)
+
+_COMPETITOR_RESULT_RE = re.compile(
+    r"(?i)(?:"
+    r"\bcompared\s+\d+\s+freelancers?\b"
+    r"|\bhourly\s+rates?\s+in\s+your\s+field\b"
+    r"|\byour\s+20[- ]skill\s+gap\b"
+    r"|\bwhat\s+clients\s+(?:love|praise|complain)\b"
+    r"|\bwho\s+you\s+were\s+compared\s+against\b"
+    r"|\blow\s+end\b.{0,40}\btop\s+earners?\b"
+    r")"
+)
+
+_COMPETITOR_FILTER_DIMS: tuple[re.Pattern[str], ...] = (
+    # 1. Total earnings
+    re.compile(
+        r"(?i)(?:"
+        r"\b(?:total\s+)?(?:earnings?|earned|revenue)\b|\$\s*\d+\s*k\+?"
+        r"|\b(?:ganhos|faturamento|ingresos|ganancias|verdienst|umsatz|revenus|guadagni|inkomsten|intäkter|inntekt|indtjening|zarobki|výdělky|venituri|kazanç|pendapatan|thu\s+nhập)\b"
+        r"|заработ\w*|доход\w*|заробіт\w*|売上|稼いだ|収入|수입|수익|收入|कमाई|รายได้|أرباح|הכנסות"
+        r")"
+    ),
+    # 2. Upwork badges
+    re.compile(
+        r"(?i)(?:"
+        r"\b(?:badges?|top\s+rated(?:\s+plus)?|rising\s+talent|expert[- ]vetted)\b"
+        r"|\b(?:selo|selos|insignia|insignias|abzeichen|distintiv\w*|odznak\w*|rozet|lencana|huy\s+hiệu)\b"
+        r"|знач[ок]\w*|бейдж\w*|バッジ|배지|徽章|แบดจ์|बैज|شارة|תג"
+        r")"
+    ),
+    # 3. Completed jobs / hours billed
+    re.compile(
+        r"(?i)(?:"
+        r"\b(?:completed\s+jobs?|number\s+of\s+jobs?|jobs?\s+completed|hours?\s+billed|\d+\+\s*jobs?)\b"
+        r"|\b(?:trabalhos|trabajos|projetos\s+conclu[íi]dos|proyectos\s+completados|projekte|missions|lavori|opdrachten|uppdrag|oppdrag|opgaver|zlece[ńn]|zakázek|proiecte|iş\s+sayısı|pekerjaan|công\s+việc)\b"
+        r"|заказ\w*|проектов|проєктів|件数|案件|완료된|작업\s*수|工作数|工作數|काम|งาน|وظائف|עבודות"
+        r")"
+    ),
+    # 4. Hourly rate / Job Success Score
+    re.compile(
+        r"(?i)(?:"
+        r"\b(?:hourly\s+rate|rate\s+range|job\s+success(?:\s+score)?|jss|star\s+rating)\b"
+        r"|\b(?:valor\s+hora|tarifa\s+(?:por\s+hora|hor[aá]ria)|stundensatz|taux\s+horaire|tariffa\s+oraria|uurtarief|timpris|timepris|stawka\s+godzinowa|hodinová\s+sazba|tarif\s+orar|saatlik\s+ücret|tarif\s+per\s+jam|giá\s+theo\s+giờ)\b"
+        r"|ставк\w*|時給|시급|时薪|時薪|दर|อัตราต่อชั่วโมง|سعر\s+الساعة|תעריף"
+        r")"
+    ),
+    # 5. Location / language / solo vs agency
+    re.compile(
+        r"(?i)(?:"
+        r"\b(?:location|country|regions?|languages?|solo|agenc(?:y|ies))\b"
+        r"|\b(?:localiza[çc][ãa]o|ubicaci[óo]n|pa[ií]s|regi[ãa]o|regi[óo]n|ag[êe]ncia|agencia|standort|land|agentur|pays|agence|paese|agenzia|locatie|plats|sted|lokalizacja|lokalita|locație|konum|lokasi|vị\s+trí)\b"
+        r"|стран\w*|регион\w*|агентств\w*|地域|国|エージェンシー|지역|국가|에이전시|地区|地區|国家|國家|机构|機構|स्थान|ประเทศ|الدولة|الموقع|מיקום|סוכנות"
+        r")"
+    ),
+)
+
+_COMPETITOR_ASK_RE = re.compile(
+    r"(?i)(?:"
+    r"[?？؟]"
+    r"|\b(?:pick|choose|select|filter\s+by|presets?|tell\s+me|let\s+me\s+know|which\s+(?:filters?|criteria|group|tier|cohort)|how\s+would\s+you\s+like\s+to\s+filter)\b"
+    r"|\b(?:escolh\w*|elig\w*|seleccion\w*|choisi\w*|wähl\w*|scegli\w*|kies|välj|velg|wybierz|vyberte|alege|seç|pilih|chọn)\b"
+    r"|выбер\w*|вибер\w*|選んで|選択|선택|选择|選擇|चुनें|เลือก|اختر|בחר"
+    r")"
+)
+
+
+def _canonical_tool_name(name: str) -> str:
+    raw = str(name or "").strip().lower()
+    for prefix in ("mcp__upwork__upwork__", "mcp_upwork_upwork__", "mcp__upwork__"):
+        if raw.startswith(prefix):
+            return "upwork__" + raw[len(prefix):]
+    return raw
+
+
+def _has_completed_competitor_tools(tools_called: list[str] | tuple[str, ...]) -> bool:
+    return any(_canonical_tool_name(t) in _COMPETITOR_DONE_TOOLS for t in (tools_called or ()))
+
+
+def _is_custom_filter_request(user_message: str) -> bool:
+    msg = (user_message or "").strip()
+    if not msg:
+        return False
+    low = msg.lower()
+    if "pick custom competitor filters" in low:
+        return True
+    if _i18n is not None:
+        with contextlib.suppress(Exception):
+            for variant in _i18n.all_variants("comp_prompt_custom"):
+                if msg == variant.strip():
+                    return True
+    return False
+
+
+def _is_competitor_filter_prompt(
+    reply_text: str,
+    user_message: str,
+    tools_called: list[str] | tuple[str, ...],
+) -> bool:
+    """High-precision check for replies asking which competitor filters to apply before searching."""
+    if _has_completed_competitor_tools(tools_called) or _is_custom_filter_request(user_message):
+        return False
+    text = (reply_text or "").strip()
+    if len(text) < 30 or _COMPETITOR_RESULT_RE.search(text):
+        return False
+    if user_message and _CAPABILITY_ASK_RE.search(user_message):
+        return False
+    if sum(1 for rx in _CAPABILITY_THEMES if rx.search(text)) >= 3 and _STARTER_INVITE_RE.search(text):
+        return False
+    has_context = bool(_COMPETITOR_CONTEXT_RE.search(text) or _COMPETITOR_CONTEXT_RE.search(user_message or ""))
+    if not has_context or not _COMPETITOR_ASK_RE.search(text):
+        return False
+    dim_hits = sum(1 for rx in _COMPETITOR_FILTER_DIMS if rx.search(text))
+    return dim_hits >= 2
+
+
 def _is_capability_overview(
     reply_text: str,
     user_message: str,
@@ -651,6 +794,13 @@ def select_buttons_for_reply(
                 "message, profile edit, portfolio edit, email to send, CRM sync, calendar booking, or paid "
                 "contact lookup with estimated cost) and explicitly asking the user to approve or confirm before executing."
             ),
+            "competitor_filters": (
+                "ONLY if the assistant is asking the user which competitor or top-freelancer filters to use "
+                "BEFORE running a freelancer comparison search (for example asking about total earnings, badge "
+                "such as Top Rated Plus / Top Rated / Rising Talent, number of completed jobs, hourly rate range, "
+                "Job Success Score, location, or solo vs agency). Do NOT pick this if the assistant already "
+                "delivered competitor comparison results or is discussing job posts instead of freelancers."
+            ),
             "capability_overview": (
                 "ONLY if the assistant is introducing what it can do or giving a general overview of its main "
                 "Upwork capabilities (for example answering 'What can you do?' or 'How can you help?' and asking "
@@ -662,7 +812,8 @@ def select_buttons_for_reply(
             ),
             "none": (
                 "DEFAULT whenever no inline buttons add real value: normal mid-conversation Q&A, specific job listings, "
-                "competitor summaries, profile tips, already-completed actions, errors, refusals, or narrow follow-up questions."
+                "already-completed competitor summaries, profile tips, already-completed actions, errors, refusals, or "
+                "narrow follow-up questions."
             ),
         }
         kind_criteria = {
@@ -687,8 +838,10 @@ def select_buttons_for_reply(
                     "criteria": criteria,
                     "instructions": (
                         "Choose 'none' by default for normal mid-conversation replies. Choose 'confirmation' ONLY when "
-                        "showing a concrete write/send/paid preview. Choose 'capability_overview' ONLY when giving a "
-                        "general overview of what Upwork Agent can do and inviting the user to pick where to start."
+                        "showing a concrete write/send/paid preview. Choose 'competitor_filters' ONLY when asking the "
+                        "user which competitor/freelancer comparison filters to apply before searching. Choose "
+                        "'capability_overview' ONLY when giving a general overview of what Upwork Agent can do and "
+                        "inviting the user to pick where to start."
                     ),
                 },
                 "preview_kind": {
@@ -709,6 +862,8 @@ def select_buttons_for_reply(
         if gate_blocked or _CONFIRM_HINT_RE.search(text):
             mode = "confirmation"
             preview_kind = "generic_write"
+        elif not extracted_urls and _is_competitor_filter_prompt(text, user_message, tools_called):
+            mode = "competitor_filters"
         elif not extracted_urls and _is_capability_overview(text, user_message, tools_called):
             mode = "capability_overview"
 
@@ -716,6 +871,14 @@ def select_buttons_for_reply(
         pkind = preview_kind if preview_kind and preview_kind != "none" else "generic_write"
         rows = cap_rows(extracted_urls + hitl_approval_rows(lang), MAX_INLINE_BUTTONS)
         return rows, pkind
+
+    if mode == "competitor_filters" and not extracted_urls:
+        if (
+            not _has_completed_competitor_tools(tools_called)
+            and not _is_custom_filter_request(user_message)
+            and not _COMPETITOR_RESULT_RE.search(text)
+        ):
+            return competitor_filter_rows(lang), None
 
     if mode == "capability_overview" and not extracted_urls:
         return capability_starter_rows(lang), None
