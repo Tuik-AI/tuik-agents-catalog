@@ -5,8 +5,8 @@
 <h1 align="center">💼 Upwork Agent</h1>
 
 <p align="center">
-  <strong>A friendly, private Upwork Copilot on Telegram that upgrades your Upwork page, finds better jobs, writes proposals in your real voice, and opens live interactive reports.</strong><br/>
-  Built for everyday freelancers with May 2026 Upwork rules, approval before every action, client lookup, calendar and CRM sync, and live Upwork-themed reports.
+  <strong>A friendly, private Upwork Copilot on Telegram that upgrades your Upwork page, tracks earnings and invoices, finds better jobs, writes proposals in your real voice, and creates live interactive reports.</strong><br/>
+  Built for everyday freelancers with May 2026 Upwork rules, approval before every action, invoice and CSV exports, client lookup, calendar and CRM sync, and 6-tab Upwork-colored live reports.
 </p>
 
 <p align="center">
@@ -58,9 +58,14 @@ Winning steady, well-paid work on Upwork takes more than firing off copy-paste p
 - **One-click app connections:** Connects smoothly with **Gmail and Outlook**, **HubSpot, Pipedrive, Attio, Salesforce, Zoho, Notion, Airtable, Google Sheets, and Google Docs**, **Google Calendar, Outlook Calendar, Calendly, and Cal.com**, plus **Granola, Fireflies, Fathom, Otter, Gong, and Zoom** meeting notes.
 - **Every send or sync waits for your OK:** Shows a clean preview before sending an email, updating your CRM, or booking a calendar slot.
 
-### 📊 Opens interactive Upwork-themed live reports (`/stats`)
-- **Five interactive tabs in your browser:** Opens a private clickable link showing your **Overview** (total earned, real hourly pay, open and hire rates), **Proposals and Connects**, **Clients and Income**, **Top Freelancers and Rates**, and **Your Upwork Page** checkup in Upwork colors with a Light and Dark toggle.
-- **Screenshots and exports welcome:** Drop a screenshot of your Upwork Stats page or upload your Upwork Transaction History or Timesheets spreadsheet right into Telegram to fold views, impressions, fees, and hours straight into your live report.
+### 💰 Tracks earnings, transactions, fees, and invoices (`/invoices`)
+- **Live Upwork financial overview:** Checks your available balance, pending escrow, itemized transactions, Upwork service fees, Connects spend, contract milestones, and Net 30 client invoices in plain English.
+- **Reads invoice PDFs, CSVs, and screenshots:** Drop an Upwork invoice PDF, billing statement, or payment screenshot straight into Telegram to extract line items, fees, dates, and net payouts automatically.
+- **Accountant-ready CSV exports:** Exports clean, filtered spreadsheets (by date range, client, or transaction type) straight into Telegram for bookkeeping and tax time.
+
+### 📊 Creates live interactive Upwork reports (`/stats`, `/reports`)
+- **Six interactive tabs in your browser:** Opens a private clickable link in Upwork colors with Light and Dark mode showing your **Overview** (total earned, real hourly pay, open and hire rates), **Proposals and Connects**, **Clients and Income**, **Top Freelancers and Rates**, **Your Upwork Page** checkup, and **Invoices and Transactions** (monthly gross vs fees vs net chart, per-client invoice rollup, full itemized ledger, and 1-click CSV download).
+- **Screenshots and exports welcome:** Drop a screenshot of your Upwork Stats page, an invoice PDF, or your Upwork Transaction History or Timesheets spreadsheet right into Telegram to fold views, impressions, fees, and hours straight into your live report.
 
 ---
 
@@ -75,7 +80,8 @@ Chat naturally in any language by text or voice note, or use a quick shortcut:
 - `/competitors`: Compare top freelancers, rates, skills, and client reviews in your niche
 - `/voice`: Save up to 4 writing samples and 2 anti-examples so drafts sound like you
 - `/enrich`: Extract client names and look up LinkedIn, company info, and verified contacts
-- `/stats`: Open your interactive Upwork report or add stats screenshots and spreadsheets
+- `/stats`: Create and open your live interactive 6-tab Upwork report (alias: `/reports`)
+- `/invoices`: Check earnings, balances, transactions, Upwork fees, milestones, and invoices, or export an accountant-ready spreadsheet
 - `/connect`: Connect Gmail, Outlook, CRMs, Calendars, Sheets, Docs, or Meeting Notes in 1 click
 - `/reminders`: Manage gentle daily job digests or weekly follow-up reminders
 - `/credits`: Check your AI credit usage

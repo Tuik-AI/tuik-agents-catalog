@@ -145,6 +145,8 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             period_label TEXT NOT NULL,
             source TEXT NOT NULL,
             metrics_json TEXT NOT NULL DEFAULT '{}',
+            available_balance REAL,
+            pending_amount REAL,
             captured_at TEXT NOT NULL
         );
 
@@ -159,6 +161,9 @@ def _init_schema(conn: sqlite3.Connection) -> None:
             net_amount REAL DEFAULT 0.0,
             connects_delta INTEGER DEFAULT 0,
             hours REAL DEFAULT 0.0,
+            invoice_ref TEXT DEFAULT '',
+            status TEXT DEFAULT 'paid',
+            description TEXT DEFAULT '',
             raw_json TEXT DEFAULT '{}'
         );
 
@@ -209,6 +214,24 @@ def _init_schema(conn: sqlite3.Connection) -> None:
     )
     _ensure_columns(conn, "voice_profile", {"profile_json": "TEXT DEFAULT '{}'"})
     _ensure_columns(conn, "jobs_watchlist", {"saved_at": "TEXT NOT NULL DEFAULT ''"})
+    _ensure_columns(
+        conn,
+        "analytics_snapshots",
+        {
+            "available_balance": "REAL",
+            "pending_amount": "REAL",
+        },
+    )
+    _ensure_columns(
+        conn,
+        "transactions_log",
+        {
+            "invoice_ref": "TEXT DEFAULT ''",
+            "status": "TEXT DEFAULT 'paid'",
+            "description": "TEXT DEFAULT ''",
+        },
+    )
+    conn.execute("CREATE INDEX IF NOT EXISTS idx_transactions_invoice_ref ON transactions_log(invoice_ref)")
     conn.commit()
 
 
@@ -1019,21 +1042,53 @@ def save_analytics_snapshot(
     *,
     period_label: str,
     source: str,
-    metrics: dict[str, Any],
+    metrics: dict[str, Any] | None = None,
+    available_balance: float | None = None,
+    pending_amount: float | None = None,
     db_path: str | Path | None = None,
 ) -> dict[str, Any]:
     clean_source = (source or "mcp").strip().lower()
-    if clean_source not in {"mcp", "csv", "screenshot"}:
+    if clean_source not in {"mcp", "csv", "screenshot", "pdf", "invoice"}:
         clean_source = "mcp"
     clean_period = sanitize_untrusted_text(period_label or "Recent activity", max_len=100)
+    metrics_obj = dict(metrics or {})
+
+    avail_val = _to_opt_float(available_balance)
+    if avail_val is None:
+        for key in ("available_balance", "availableBalance", "available"):
+            if key in metrics_obj and metrics_obj.get(key) not in (None, ""):
+                avail_val = _to_opt_float(metrics_obj.get(key))
+                break
+    pend_val = _to_opt_float(pending_amount)
+    if pend_val is None:
+        for key in ("pending_amount", "pendingAmount", "pending_balance", "pendingBalance", "pending"):
+            if key in metrics_obj and metrics_obj.get(key) not in (None, ""):
+                pend_val = _to_opt_float(metrics_obj.get(key))
+                break
+
+    if avail_val is not None:
+        avail_val = round(avail_val, 2)
+        metrics_obj["available_balance"] = avail_val
+    if pend_val is not None:
+        pend_val = round(pend_val, 2)
+        metrics_obj["pending_amount"] = pend_val
+
     now = utc_iso()
     with get_connection(db_path) as conn:
         cur = conn.execute(
             """
-            INSERT INTO analytics_snapshots (period_label, source, metrics_json, captured_at)
-            VALUES (?, ?, ?, ?)
+            INSERT INTO analytics_snapshots
+                (period_label, source, metrics_json, available_balance, pending_amount, captured_at)
+            VALUES (?, ?, ?, ?, ?, ?)
             """,
-            (clean_period, clean_source, json.dumps(metrics or {}, ensure_ascii=False), now),
+            (
+                clean_period,
+                clean_source,
+                json.dumps(metrics_obj, ensure_ascii=False),
+                avail_val,
+                pend_val,
+                now,
+            ),
         )
         conn.commit()
         row_id = cur.lastrowid
@@ -1041,7 +1096,9 @@ def save_analytics_snapshot(
         "id": row_id,
         "period_label": clean_period,
         "source": clean_source,
-        "metrics": metrics or {},
+        "metrics": metrics_obj,
+        "available_balance": avail_val,
+        "pending_amount": pend_val,
         "captured_at": now,
     }
 
@@ -1052,16 +1109,30 @@ def list_analytics_snapshots(limit: int = 50, *, db_path: str | Path | None = No
             "SELECT * FROM analytics_snapshots ORDER BY id DESC LIMIT ?",
             (max(1, min(200, int(limit or 50))),),
         ).fetchall()
-    return [
-        {
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        metrics = _safe_json_loads(r["metrics_json"], {})
+        col_keys = set(r.keys())
+        avail = _to_opt_float(r["available_balance"]) if "available_balance" in col_keys else None
+        if avail is None and metrics.get("available_balance") not in (None, ""):
+            avail = _to_opt_float(metrics.get("available_balance"))
+        pend = _to_opt_float(r["pending_amount"]) if "pending_amount" in col_keys else None
+        if pend is None and metrics.get("pending_amount") not in (None, ""):
+            pend = _to_opt_float(metrics.get("pending_amount"))
+        if avail is not None and "available_balance" not in metrics:
+            metrics["available_balance"] = round(avail, 2)
+        if pend is not None and "pending_amount" not in metrics:
+            metrics["pending_amount"] = round(pend, 2)
+        out.append({
             "id": r["id"],
             "period_label": r["period_label"] or "",
             "source": r["source"] or "mcp",
-            "metrics": _safe_json_loads(r["metrics_json"], {}),
+            "metrics": metrics,
+            "available_balance": round(avail, 2) if avail is not None else None,
+            "pending_amount": round(pend, 2) if pend is not None else None,
             "captured_at": r["captured_at"] or "",
-        }
-        for r in rows
-    ]
+        })
+    return out
 
 
 def upsert_transactions(txs: list[dict[str, Any]], *, db_path: str | Path | None = None) -> int:
@@ -1074,28 +1145,68 @@ def upsert_transactions(txs: list[dict[str, Any]], *, db_path: str | Path | None
             tx_date = str(tx.get("tx_date") or "").strip()[:20]
             if not tx_id or not tx_date:
                 continue
+            raw_obj = tx.get("raw") if isinstance(tx.get("raw"), dict) else {}
+            tx_type = sanitize_untrusted_text(tx.get("tx_type") or "other", max_len=40).lower() or "other"
+            invoice_ref = sanitize_untrusted_text(
+                tx.get("invoice_ref") or tx.get("ref_id") or tx.get("reference_id") or "",
+                max_len=80,
+            )
+            status = sanitize_untrusted_text(tx.get("status") or "paid", max_len=40).lower() or "paid"
+            description = sanitize_untrusted_text(
+                tx.get("description")
+                or raw_obj.get("description")
+                or raw_obj.get("memo")
+                or raw_obj.get("title")
+                or "",
+                max_len=300,
+            )
+
+            # Idempotent dedupe by invoice_ref when tx_id is newly generated for the same invoice
+            if invoice_ref:
+                existing_id = conn.execute(
+                    "SELECT tx_id FROM transactions_log WHERE tx_id = ? LIMIT 1",
+                    (tx_id,),
+                ).fetchone()
+                if not existing_id:
+                    existing_ref = conn.execute(
+                        "SELECT tx_id FROM transactions_log WHERE LOWER(invoice_ref) = LOWER(?) AND tx_type = ? LIMIT 1",
+                        (invoice_ref, tx_type),
+                    ).fetchone()
+                    if not existing_ref and tx_id.startswith("inv_"):
+                        existing_ref = conn.execute(
+                            "SELECT tx_id FROM transactions_log WHERE LOWER(invoice_ref) = LOWER(?) "
+                            "AND tx_type NOT IN ('fee', 'connects', 'withdrawal') LIMIT 1",
+                            (invoice_ref,),
+                        ).fetchone()
+                    if existing_ref:
+                        tx_id = str(existing_ref["tx_id"])
+
             conn.execute(
                 """
                 INSERT INTO transactions_log
                     (tx_id, tx_date, tx_type, client_name, contract_type,
-                     gross_amount, fee_amount, net_amount, connects_delta, hours, raw_json)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                     gross_amount, fee_amount, net_amount, connects_delta, hours,
+                     invoice_ref, status, description, raw_json)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT(tx_id) DO UPDATE SET
                     tx_date = excluded.tx_date,
                     tx_type = excluded.tx_type,
-                    client_name = excluded.client_name,
+                    client_name = CASE WHEN excluded.client_name != '' THEN excluded.client_name ELSE transactions_log.client_name END,
                     contract_type = excluded.contract_type,
                     gross_amount = excluded.gross_amount,
                     fee_amount = excluded.fee_amount,
                     net_amount = excluded.net_amount,
                     connects_delta = excluded.connects_delta,
                     hours = excluded.hours,
+                    invoice_ref = CASE WHEN excluded.invoice_ref != '' THEN excluded.invoice_ref ELSE transactions_log.invoice_ref END,
+                    status = CASE WHEN excluded.status != '' THEN excluded.status ELSE transactions_log.status END,
+                    description = CASE WHEN excluded.description != '' THEN excluded.description ELSE transactions_log.description END,
                     raw_json = excluded.raw_json
                 """,
                 (
                     tx_id,
                     tx_date,
-                    sanitize_untrusted_text(tx.get("tx_type") or "other", max_len=40).lower(),
+                    tx_type,
                     sanitize_untrusted_text(tx.get("client_name") or "", max_len=140),
                     sanitize_untrusted_text(tx.get("contract_type") or "other", max_len=40).lower(),
                     _to_float(tx.get("gross_amount"), 0.0),
@@ -1103,7 +1214,10 @@ def upsert_transactions(txs: list[dict[str, Any]], *, db_path: str | Path | None
                     _to_float(tx.get("net_amount"), 0.0),
                     _to_int(tx.get("connects_delta"), 0),
                     _to_float(tx.get("hours"), 0.0),
-                    json.dumps(tx.get("raw") if isinstance(tx.get("raw"), dict) else {}, ensure_ascii=False),
+                    invoice_ref,
+                    status,
+                    description,
+                    json.dumps(raw_obj, ensure_ascii=False),
                 ),
             )
             saved += 1
@@ -1111,14 +1225,62 @@ def upsert_transactions(txs: list[dict[str, Any]], *, db_path: str | Path | None
     return saved
 
 
-def list_transactions(limit: int = 2000, *, db_path: str | Path | None = None) -> list[dict[str, Any]]:
+def list_transactions(
+    limit: int = 2000,
+    *,
+    start_date: str = "",
+    end_date: str = "",
+    client: str = "",
+    tx_type: str = "",
+    order_desc: bool = False,
+    db_path: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    clauses: list[str] = []
+    params: list[Any] = []
+    if start_date.strip():
+        clauses.append("tx_date >= ?")
+        params.append(start_date.strip()[:10])
+    if end_date.strip():
+        clauses.append("tx_date <= ?")
+        params.append(end_date.strip()[:10])
+    if client.strip():
+        clauses.append("LOWER(client_name) LIKE ?")
+        params.append(f"%{client.strip().lower()}%")
+    if tx_type.strip():
+        t_clean = tx_type.strip().lower()
+        if t_clean in {"invoice", "invoices", "earnings", "income"}:
+            clauses.append("tx_type IN ('hourly', 'fixed', 'bonus')")
+        elif t_clean in {"fees", "service_fee"}:
+            clauses.append("tx_type = 'fee'")
+        elif t_clean in {"payout", "payouts", "withdrawals"}:
+            clauses.append("tx_type = 'withdrawal'")
+        else:
+            clauses.append("LOWER(tx_type) = ?")
+            params.append(t_clean)
+
+    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
+    order_sql = "ORDER BY tx_date DESC, tx_id DESC" if order_desc else "ORDER BY tx_date ASC, tx_id ASC"
+    params.append(max(1, min(10000, int(limit or 2000))))
+
     with get_connection(db_path) as conn:
         rows = conn.execute(
-            "SELECT * FROM transactions_log ORDER BY tx_date ASC, tx_id ASC LIMIT ?",
-            (max(1, min(10000, int(limit or 2000))),),
+            f"SELECT * FROM transactions_log {where_sql} {order_sql} LIMIT ?",
+            tuple(params),
         ).fetchall()
-    return [
-        {
+    out: list[dict[str, Any]] = []
+    for r in rows:
+        col_keys = set(r.keys())
+        raw_obj = _safe_json_loads(r["raw_json"], {}) if "raw_json" in col_keys else {}
+        desc = (
+            (r["description"] if "description" in col_keys else "")
+            or raw_obj.get("description")
+            or raw_obj.get("memo")
+            or raw_obj.get("title")
+            or ""
+        )
+        inv_ref = (r["invoice_ref"] if "invoice_ref" in col_keys else "") or ""
+        st = (r["status"] if "status" in col_keys else "") or "paid"
+        out.append({
             "tx_id": r["tx_id"],
             "tx_date": r["tx_date"] or "",
             "tx_type": r["tx_type"] or "",
@@ -1129,9 +1291,11 @@ def list_transactions(limit: int = 2000, *, db_path: str | Path | None = None) -
             "net_amount": float(r["net_amount"] or 0.0),
             "connects_delta": int(r["connects_delta"] or 0),
             "hours": float(r["hours"] or 0.0),
-        }
-        for r in rows
-    ]
+            "invoice_ref": str(inv_ref),
+            "status": str(st),
+            "description": str(desc),
+        })
+    return out
 
 
 # ---- Page Audit ----

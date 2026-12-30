@@ -16,5 +16,6 @@ provides_commands:
   - competitors
   - enrich
   - stats
+  - invoices
   - connect
   - reminders

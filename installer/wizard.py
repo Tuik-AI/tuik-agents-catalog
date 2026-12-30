@@ -3599,6 +3599,7 @@ def step_5_channel_and_launch(
             completed_steps = set(state.get("completed_steps") or [])
 
     # 1-click Notion / Upwork sign-in (with resume skip when already connected)
+    oauth_just_connected = False
     for oauth_spec in _agent_oauth_specs(agent):
         provider_label = oauth_spec["provider_label"]
         server_name = oauth_spec["server_name"]
@@ -3628,6 +3629,8 @@ def step_5_channel_and_launch(
                 dry_run=dry_run,
                 skip_hint=oauth_spec["skip_hint"],
             )
+            if connected or token_file.is_file():
+                oauth_just_connected = True
             if write_files and not dry_run:
                 if connected or token_file.is_file():
                     state = mark_setup_step(profile_dir, "oauth", slug=slug)
@@ -3672,7 +3675,18 @@ def step_5_channel_and_launch(
             [hermes_bin, "--profile", slug, "gateway", "install", "--start-now", "--start-on-login"],
             check=False,
         )
-        if res.returncode == 0 and _verify_gateway_running(hermes_bin, slug):
+        restart_ok = False
+        if oauth_just_connected and (res.returncode == 0 or _verify_gateway_running(hermes_bin, slug)):
+            # Best-effort refresh so an already-running multiplexed gateway picks up
+            # newly saved Upwork or Notion sign-in tokens immediately instead of waiting
+            # on a parked reconnect window.
+            print(dim(f"  Refreshing {agent['title']} so your new connection is live right away..."))
+            r_restart = subprocess.run(
+                [hermes_bin, "--profile", slug, "gateway", "restart"],
+                check=False,
+            )
+            restart_ok = r_restart.returncode == 0
+        if (res.returncode == 0 or restart_ok) and _verify_gateway_running(hermes_bin, slug):
             print(green(f"  {ok_sym} Your {agent['title']} is running in the background!"))
             launch_info["started"] = True
             launch_info["mode"] = "background"

@@ -60,6 +60,17 @@ _TAB_ALIASES: dict[str, str] = {
     "upwork_page": "page",
     "checkup": "page",
     "skills": "page",
+    "invoices": "invoices",
+    "transactions": "invoices",
+    "invoices_and_transactions": "invoices",
+    "invoices_transactions": "invoices",
+    "billing": "invoices",
+    "fees": "invoices",
+    "finances": "invoices",
+    "ledger": "invoices",
+    "tax": "invoices",
+    "taxes": "invoices",
+    "payouts": "invoices",
 }
 
 _TAB_TITLES: dict[str, str] = {
@@ -68,6 +79,7 @@ _TAB_TITLES: dict[str, str] = {
     "clients": "Clients & Income",
     "competitors": "Top Freelancers & Rates",
     "page": "Upwork Page Checkup",
+    "invoices": "Invoices & Transactions",
 }
 
 
@@ -485,6 +497,7 @@ def _load_payload_for_fallback(db_path: Path) -> dict[str, Any]:
         "clients_breakdown": {},
         "competitors_data": {},
         "page_checkup": {},
+        "invoices_transactions": {},
         "action_items": [],
     }
 
@@ -509,7 +522,11 @@ def _esc(val: Any, default: str = "") -> str:
 
 def _money(val: Any, dec: int = 0) -> str:
     n = _fnum(val, 0.0)
-    return f"${n:,.{dec}f}" if dec > 0 else f"${n:,.0f}"
+    if abs(n) < 1e-9:
+        n = 0.0
+    sign = "-" if n < 0 else ""
+    abs_n = abs(n)
+    return f"{sign}${abs_n:,.{dec}f}" if dec > 0 else f"{sign}${abs_n:,.0f}"
 
 
 def _pct(val: Any) -> str:
@@ -640,6 +657,67 @@ def _build_html_page_checkup(ov: dict[str, Any], pc: dict[str, Any]) -> tuple[st
     return cur_title, sug_title, cur_hook, sug_hook, cur_skills_html, tips_html
 
 
+def _build_html_invoices_section(inv: dict[str, Any]) -> tuple[str, str, str, str]:
+    mf = inv.get("monthly_finance") if isinstance(inv.get("monthly_finance"), list) else []
+    if mf:
+        max_g = max(1.0, max(max(_fnum(m.get("gross")), _fnum(m.get("net"))) for m in mf if isinstance(m, dict)))
+        monthly_fin_html = "".join(
+            f'<div class="bar-row"><div class="bar-head"><span>{_esc(m.get("label") or m.get("month"))}</span>'
+            f'<span class="num">Billed {_money(m.get("gross"), 2)} | Fees {_money(m.get("fees"), 2)} | <strong>Net {_money(m.get("net"), 2)}</strong></span></div>'
+            f'<div class="track"><div class="fill" style="width:{min(100, round(_fnum(m.get("net")) * 100 / max_g, 1))}%"></div></div></div>'
+            for m in mf if isinstance(m, dict)
+        )
+    else:
+        monthly_fin_html = '<p class="muted">No monthly billing breakdown synced yet. Upload an invoice or Transaction History file to see gross, fees, and net pay here.</p>'
+
+    ci_list = inv.get("client_invoices") if isinstance(inv.get("client_invoices"), list) else []
+    client_inv_rows = (
+        "".join(
+            f'<tr><td><strong>{_esc(c.get("client"))}</strong></td><td class="num">{int(_fnum(c.get("count")))}</td>'
+            f'<td class="num">{_money(c.get("gross"), 2)}</td><td class="num">{_money(c.get("fees"), 2)}</td>'
+            f'<td class="num kpi-green"><strong>{_money(c.get("net"), 2)}</strong></td></tr>'
+            for c in ci_list if isinstance(c, dict)
+        )
+        or '<tr><td colspan="5" class="muted">No client invoices recorded yet.</td></tr>'
+    )
+
+    tx_list = inv.get("transactions") if isinstance(inv.get("transactions"), list) else []
+    tx_rows_html = (
+        "".join(
+            f'<tr><td class="num">{_esc(t.get("date"), "-")}</td><td><strong>{_esc(t.get("client"), "Upwork")}</strong></td>'
+            f'<td>{_esc(t.get("type"), "Other")}</td><td>{_esc(t.get("invoice_ref"), "-")}</td>'
+            f'<td class="num">{_money(t.get("gross"), 2)}</td><td class="num">{_money(t.get("fee"), 2)}</td>'
+            f'<td class="num"><strong>{_money(t.get("net"), 2)}</strong></td>'
+            f'<td><span class="pill">{_esc(t.get("status"), "Paid")}</span></td></tr>'
+            for t in tx_list[:200] if isinstance(t, dict)
+        )
+        or '<tr><td colspan="8" class="muted">No transactions recorded yet.</td></tr>'
+    )
+
+    csv_payload_rows = [
+        [
+            "Date", "Client", "Type", "Invoice / Ref #", "Description",
+            "Hours", "Gross Billed (USD)", "Upwork Fee (USD)", "Net Take-Home (USD)", "Status",
+        ]
+    ]
+    for t in tx_list[:200]:
+        if isinstance(t, dict):
+            csv_payload_rows.append([
+                str(t.get("date") or ""),
+                str(t.get("client") or "Upwork"),
+                str(t.get("type") or "Other"),
+                str(t.get("invoice_ref") or ""),
+                str(t.get("description") or "").replace("\u2014", " - ").replace("\u2013", "-"),
+                f"{_fnum(t.get('hours')):.2f}",
+                f"{_fnum(t.get('gross')):.2f}",
+                f"{_fnum(t.get('fee')):.2f}",
+                f"{_fnum(t.get('net')):.2f}",
+                str(t.get("status") or "Paid"),
+            ])
+    csv_json = json.dumps(csv_payload_rows, ensure_ascii=False).replace("</", "<\\/")
+    return monthly_fin_html, client_inv_rows, tx_rows_html, csv_json
+
+
 def render_standalone_html(payload: dict[str, Any], focus_tab: str = "overview") -> str:
     """Render a self-contained Upwork-themed HTML report without external assets."""
     tab = _normalize_focus_tab(focus_tab)
@@ -651,6 +729,7 @@ def render_standalone_html(payload: dict[str, Any], focus_tab: str = "overview")
     cb = payload.get("clients_breakdown") if isinstance(payload.get("clients_breakdown"), dict) else {}
     cd = payload.get("competitors_data") if isinstance(payload.get("competitors_data"), dict) else {}
     pc = payload.get("page_checkup") if isinstance(payload.get("page_checkup"), dict) else {}
+    inv = payload.get("invoices_transactions") if isinstance(payload.get("invoices_transactions"), dict) else {}
     actions = payload.get("action_items") if isinstance(payload.get("action_items"), list) else []
 
     updated = _esc(payload.get("generated_label") or payload.get("generated_at") or _utc_now_iso())
@@ -662,6 +741,7 @@ def render_standalone_html(payload: dict[str, Any], focus_tab: str = "overview")
     )
     concentration_banner, clients_rows, rate_bars, missing_badges, loves_html, complains_html = _build_html_clients_and_peers(cb, cd)
     cur_title, sug_title, cur_hook, sug_hook, cur_skills_html, tips_html = _build_html_page_checkup(ov, pc)
+    monthly_fin_html, client_inv_rows, tx_rows_html, csv_json = _build_html_invoices_section(inv)
     sent = int(_fnum(pf.get("sent", ov.get("proposals_sent"))))
     opened = int(_fnum(pf.get("opened", ov.get("proposals_opened"))))
     cur_skills = pc.get("current_skills") if isinstance(pc.get("current_skills"), list) else []
@@ -764,6 +844,7 @@ def render_standalone_html(payload: dict[str, Any], focus_tab: str = "overview")
     <button type="button" class="tab-btn{_active_cls('clients')}" data-tab="clients" onclick="openTab('clients')">Clients &amp; Income</button>
     <button type="button" class="tab-btn{_active_cls('competitors')}" data-tab="competitors" onclick="openTab('competitors')">Top Freelancers &amp; Rates</button>
     <button type="button" class="tab-btn{_active_cls('page')}" data-tab="page" onclick="openTab('page')">Your Upwork Page</button>
+    <button type="button" class="tab-btn{_active_cls('invoices')}" data-tab="invoices" onclick="openTab('invoices')">Invoices &amp; Transactions</button>
   </nav>
 
   <section id="panel-overview" class="panel{_active_cls('overview')}">
@@ -829,8 +910,28 @@ def render_standalone_html(payload: dict[str, Any], focus_tab: str = "overview")
       <div class="card"><h2>Portfolio &amp; Project Catalog Checklist</h2><ul>{tips_html}</ul></div>
     </div>
   </section>
+
+  <section id="panel-invoices" class="panel{_active_cls('invoices')}">
+    <div class="grid">
+      <div class="card card-accent"><div class="muted">AVAILABLE TO WITHDRAW</div><div class="kpi-val kpi-green">{_money(inv.get("available_balance"), 2)}</div><div class="muted">Ready to transfer</div></div>
+      <div class="card"><div class="muted">TOTAL BILLED</div><div class="kpi-val">{_money(inv.get("total_gross"), 2)}</div><div class="muted">{int(_fnum(inv.get("invoice_count")))} billed items</div></div>
+      <div class="card"><div class="muted">UPWORK FEES PAID</div><div class="kpi-val">{_money(inv.get("total_fees"), 2)}</div><div class="muted">{_pct(inv.get("fee_rate_pct"))} of total billed</div></div>
+      <div class="card card-accent"><div class="muted">NET TAKE-HOME</div><div class="kpi-val kpi-green">{_money(inv.get("total_net"), 2)}</div><div class="muted">After Upwork service fees</div></div>
+      <div class="card"><div class="muted">PENDING / ESCROW</div><div class="kpi-val">{_money(inv.get("pending_amount"), 2)}</div><div class="muted">In review or funded milestones</div></div>
+    </div>
+    <div class="card" style="margin-bottom:16px"><h2>Monthly Gross vs Fees vs Net Take-Home</h2>{monthly_fin_html}</div>
+    <div class="card" style="margin-bottom:16px"><h2>Per-Client Invoice Rollup</h2><table><thead><tr><th>Client</th><th>Payments</th><th>Total Billed</th><th>Upwork Fees</th><th>Net Take-Home</th></tr></thead><tbody>{client_inv_rows}</tbody></table></div>
+    <div class="card card-accent">
+      <div style="display:flex;justify-content:space-between;align-items:center;gap:12px;flex-wrap:wrap;margin-bottom:10px">
+        <div><h2>Transactions &amp; Invoices Ledger</h2><p class="muted">Every recorded invoice, payment, fee, and payout ready for your accountant</p></div>
+        <button type="button" class="primary no-print" onclick="downloadTransactionsCsv()">Download CSV</button>
+      </div>
+      <table><thead><tr><th>Date</th><th>Client</th><th>Type</th><th>Invoice / Ref #</th><th>Gross</th><th>Fee</th><th>Net</th><th>Status</th></tr></thead><tbody>{tx_rows_html}</tbody></table>
+    </div>
+  </section>
 </div>
 <script>
+var UPWORK_TX_CSV_ROWS = {csv_json};
 function toggleTheme() {{
   var root = document.documentElement;
   root.setAttribute('data-theme', root.getAttribute('data-theme') === 'light' ? 'dark' : 'light');
@@ -840,6 +941,21 @@ function openTab(name) {{
   document.querySelectorAll('.tab-btn').forEach(function(el) {{ el.classList.toggle('active', el.getAttribute('data-tab') === name); }});
   var panel = document.getElementById('panel-' + name);
   if (panel) panel.classList.add('active');
+}}
+function downloadTransactionsCsv() {{
+  var lines = UPWORK_TX_CSV_ROWS.map(function(row) {{
+    return row.map(function(cell) {{
+      var s = String(cell == null ? '' : cell).replace(/"/g, '""');
+      return /[",\n\r]/.test(s) ? '"' + s + '"' : s;
+    }}).join(',');
+  }});
+  var blob = new Blob([lines.join('\r\n')], {{ type: 'text/csv;charset=utf-8;' }});
+  var link = document.createElement('a');
+  link.href = URL.createObjectURL(blob);
+  link.download = 'upwork-transactions.csv';
+  document.body.appendChild(link);
+  link.click();
+  document.body.removeChild(link);
 }}
 </script>
 </body>
@@ -1024,16 +1140,17 @@ GENERATE_REPORT_SCHEMA: dict[str, Any] = {
     "description": (
         "Build or refresh the user's interactive Upwork Performance Report and return a private "
         "clickable link (plus a clean saved HTML copy if offline). Supports opening directly to "
-        "Overview, Proposals & Connects, Clients & Income, Top Freelancers & Rates, or Your Upwork Page."
+        "Overview, Proposals & Connects, Clients & Income, Top Freelancers & Rates, Your Upwork Page, "
+        "or Invoices & Transactions."
     ),
     "parameters": {
         "type": "object",
         "properties": {
             "focus_tab": {
                 "type": "string",
-                "enum": ["overview", "proposals", "clients", "competitors", "page"],
+                "enum": ["overview", "proposals", "clients", "competitors", "page", "invoices"],
                 "description": (
-                    "Which tab to open first: overview, proposals, clients, competitors, or page. "
+                    "Which tab to open first: overview, proposals, clients, competitors, page, or invoices. "
                     "Defaults to overview."
                 ),
             },

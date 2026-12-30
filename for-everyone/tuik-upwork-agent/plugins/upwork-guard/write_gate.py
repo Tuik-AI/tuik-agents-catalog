@@ -144,6 +144,8 @@ REPORT_TOOLS_NO_HITL = frozenset({
     "up_stop_report_server",
     "up_upwork_auth_start",
     "up_upwork_auth_complete",
+    "up_read_invoice_file",
+    "up_export_transactions_csv",
 })
 
 CALENDAR_READ_ACTIONS = frozenset({

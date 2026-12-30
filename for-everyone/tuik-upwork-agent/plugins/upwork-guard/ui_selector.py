@@ -314,11 +314,11 @@ def format_welcome_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]]
     rows = cap_rows([
         [
             {"text": _t("btn_improve_page", lang), "callback_data": "up:profile"},
-            {"text": _t("btn_find_jobs", lang), "callback_data": "up:jobs"},
+            {"text": _t("btn_invoices_earnings", lang), "callback_data": "up:invoices"},
         ],
         [
-            {"text": _t("btn_open_my_report", lang), "callback_data": "up:stats"},
-            {"text": _t("btn_connect_apps", lang), "callback_data": "up:connect"},
+            {"text": _t("btn_create_report", lang), "callback_data": "up:stats"},
+            {"text": _t("btn_find_jobs", lang), "callback_data": "up:jobs"},
         ],
     ])
     return text, rows
@@ -329,14 +329,28 @@ def format_help_card(lang: str = "") -> tuple[str, list[list[dict[str, str]]]]:
     rows = cap_rows([
         [
             {"text": _t("btn_improve_page", lang), "callback_data": "up:profile"},
-            {"text": _t("btn_find_jobs", lang), "callback_data": "up:jobs"},
+            {"text": _t("btn_invoices_earnings", lang), "callback_data": "up:invoices"},
         ],
         [
-            {"text": _t("btn_open_my_report", lang), "callback_data": "up:stats"},
+            {"text": _t("btn_create_report", lang), "callback_data": "up:stats"},
             {"text": _t("btn_reminders", lang), "callback_data": "up:reminders"},
         ],
     ])
     return text, rows
+
+
+def capability_starter_rows(lang: str = "") -> list[list[dict[str, str]]]:
+    """Up to 4 crisp plain-English starter buttons when introducing capabilities."""
+    return cap_rows([
+        [
+            {"text": _t("btn_audit_page", lang), "callback_data": "up:profile"},
+            {"text": _t("btn_invoices_earnings", lang), "callback_data": "up:invoices"},
+        ],
+        [
+            {"text": _t("btn_create_report", lang), "callback_data": "up:stats"},
+            {"text": _t("btn_top_freelancers", lang), "callback_data": "up:competitors"},
+        ],
+    ], MAX_INLINE_BUTTONS)
 
 
 def hitl_approval_rows(lang: str = "") -> list[list[dict[str, str]]]:
@@ -524,6 +538,67 @@ _CONFIRM_HINT_RE = re.compile(
     r")"
 )
 
+_CAPABILITY_ASK_RE = re.compile(
+    r"(?i)(?:"
+    r"\bwhat\s+(?:can|do)\s+you\s+(?:do|help(?:\s+me)?\s+with|offer)\b"
+    r"|\bhow\s+can\s+you\s+help\b"
+    r"|\bwhat\s+are\s+your\s+(?:features|capabilities|skills|powers)\b"
+    r"|\bshow\s+me\s+what\s+you\s+can\s+do\b"
+    r"|\bo\s+que\s+(?:consegues|podes|voc[eê]\s+pode)\s+fazer\b"
+    r"|\bcomo\s+(?:podes|voc[eê]\s+pode)\s+ajudar\b"
+    r"|\bqu[eé]\s+puedes\s+hacer\b"
+    r"|\bc[oó]mo\s+puedes\s+ayudar\b"
+    r"|\bque\s+peux[- ]tu\s+faire\b"
+    r"|\bwas\s+kannst\s+du\b"
+    r"|\bcosa\s+puoi\s+fare\b"
+    r"|\bwat\s+kun\s+je\b"
+    r"|что\s+ты\s+умеешь"
+    r"|何ができ"
+    r"|무엇을\s+할\s+수"
+    r"|你能做什么|你能做什麼"
+    r")"
+)
+
+_CAPABILITY_THEMES: tuple[re.Pattern[str], ...] = (
+    re.compile(r"(?i)\b(?:upwork\s+page|profile|20\s+skills|portfolio|p[aá]gina|perfil)\b"),
+    re.compile(r"(?i)\b(?:jobs?|proposals?|connects?|vagas|projetos|proyectos|propuestas|propostas)\b"),
+    re.compile(r"(?i)\b(?:invoices?|earnings?|transactions?|fees?|escrow|faturas|facturas|ganhos|ingresos)\b"),
+    re.compile(r"(?i)\b(?:live\s+(?:interactive\s+)?reports?|interactive\s+reports?|relat[oó]rio|informe|reporte)\b"),
+    re.compile(r"(?i)\b(?:top\s+freelancers?|competitors?|peer\s+rates?|concorr[eê]ncia|competencia)\b"),
+)
+
+_STARTER_INVITE_RE = re.compile(
+    r"(?i)(?:"
+    r"\b(?:what\s+would\s+you\s+like\s+to\s+(?:start|work\s+on|try)|where\s+(?:should|would)\s+(?:we|you)\s+(?:like\s+to\s+)?start"
+    r"|which\s+(?:one\s+)?(?:would\s+you\s+like|do\s+you\s+want)\s+to\s+(?:start|try)"
+    r"|want\s+to\s+(?:start|kick\s+off|dive\s+in|jump\s+in)"
+    r"|tell\s+me\s+what\s+you\s+want\s+to\s+(?:start|work\s+on))"
+    r"|por\s+onde\s+(?:queres|quer)\s+come[cç]ar"
+    r"|con\s+qu[eé]\s+quieres\s+empezar"
+    r"|par\s+quoi\s+(?:veux|voulez)"
+    r"|womit\s+(?:m[oö]chtest|willst)\s+du\s+starten"
+    r")"
+)
+
+
+def _is_capability_overview(
+    reply_text: str,
+    user_message: str,
+    tools_called: list[str] | tuple[str, ...],
+) -> bool:
+    """High-precision check for general capability overview replies (never triggers mid-task)."""
+    if tools_called:
+        return False
+    text = (reply_text or "").strip()
+    if len(text) < 80:
+        return False
+    theme_hits = sum(1 for rx in _CAPABILITY_THEMES if rx.search(text))
+    if user_message and _CAPABILITY_ASK_RE.search(user_message) and theme_hits >= 2:
+        return True
+    if theme_hits >= 3 and _STARTER_INVITE_RE.search(text):
+        return True
+    return False
+
 
 def select_buttons_for_reply(
     reply_text: str,
@@ -567,6 +642,7 @@ def select_buttons_for_reply(
     # Fast Decision API classification (`~google/gemini-decision-latest`)
     mode = "none"
     preview_kind = "none"
+    answers: dict[str, Any] | None = None
     api_key = _decision.resolve_openrouter_key(PROFILE_DIR) if _decision is not None else ""
     if api_key and _decision is not None and _decision.decisions_enabled():
         criteria = {
@@ -575,13 +651,18 @@ def select_buttons_for_reply(
                 "message, profile edit, portfolio edit, email to send, CRM sync, calendar booking, or paid "
                 "contact lookup with estimated cost) and explicitly asking the user to approve or confirm before executing."
             ),
+            "capability_overview": (
+                "ONLY if the assistant is introducing what it can do or giving a general overview of its main "
+                "Upwork capabilities (for example answering 'What can you do?' or 'How can you help?' and asking "
+                "what the user wants to start with), with no concrete task already underway."
+            ),
             "after_stats_no_link": (
-                "ONLY if the assistant just summarized the user's Upwork earnings/proposal stats WITHOUT already "
-                "giving a live report link, and opening the visual report is an obvious next tap."
+                "ONLY if the assistant just summarized the user's Upwork earnings, transactions, invoices, or proposal "
+                "stats WITHOUT already giving a live report link, and creating the visual report is an obvious next tap."
             ),
             "none": (
-                "DEFAULT whenever no inline buttons add real value: normal Q&A, job listings, competitor summaries, "
-                "profile tips, already-completed actions, errors, refusals, greetings, or open-ended questions."
+                "DEFAULT whenever no inline buttons add real value: normal mid-conversation Q&A, specific job listings, "
+                "competitor summaries, profile tips, already-completed actions, errors, refusals, or narrow follow-up questions."
             ),
         }
         kind_criteria = {
@@ -605,8 +686,9 @@ def select_buttons_for_reply(
                     "type": "choice",
                     "criteria": criteria,
                     "instructions": (
-                        "Choose 'none' by default. Choose 'confirmation' ONLY when the assistant presents a "
-                        "concrete write/send/paid preview and asks the user to approve before running."
+                        "Choose 'none' by default for normal mid-conversation replies. Choose 'confirmation' ONLY when "
+                        "showing a concrete write/send/paid preview. Choose 'capability_overview' ONLY when giving a "
+                        "general overview of what Upwork Agent can do and inviting the user to pick where to start."
                     ),
                 },
                 "preview_kind": {
@@ -618,20 +700,28 @@ def select_buttons_for_reply(
             timeout=3.2,
             title="Upwork Agent UI Selector",
         )
-        mode = _decision.choice_value(answers, "ui_mode", min_confidence=0.62, default="none")
-        if mode == "confirmation":
-            preview_kind = _decision.choice_value(answers, "preview_kind", default="generic_write")
-    elif gate_blocked or _CONFIRM_HINT_RE.search(text):
-        mode = "confirmation"
-        preview_kind = "generic_write"
+        if answers is not None:
+            mode = _decision.choice_value(answers, "ui_mode", min_confidence=0.62, default="none")
+            if mode == "confirmation":
+                preview_kind = _decision.choice_value(answers, "preview_kind", default="generic_write")
+
+    if answers is None:
+        if gate_blocked or _CONFIRM_HINT_RE.search(text):
+            mode = "confirmation"
+            preview_kind = "generic_write"
+        elif not extracted_urls and _is_capability_overview(text, user_message, tools_called):
+            mode = "capability_overview"
 
     if mode == "confirmation":
         pkind = preview_kind if preview_kind and preview_kind != "none" else "generic_write"
         rows = cap_rows(extracted_urls + hitl_approval_rows(lang), MAX_INLINE_BUTTONS)
         return rows, pkind
 
+    if mode == "capability_overview" and not extracted_urls:
+        return capability_starter_rows(lang), None
+
     if mode == "after_stats_no_link" and not extracted_urls:
-        rows = cap_rows([[{"text": _t("btn_open_my_report", lang), "callback_data": "up:stats"}]], MAX_INLINE_BUTTONS)
+        rows = cap_rows([[{"text": _t("btn_create_report", lang), "callback_data": "up:stats"}]], MAX_INLINE_BUTTONS)
         return rows, None
 
     return cap_rows(extracted_urls, MAX_INLINE_BUTTONS), None

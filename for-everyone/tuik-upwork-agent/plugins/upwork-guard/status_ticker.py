@@ -72,6 +72,8 @@ DEFAULT_TOOL_LABELS: dict[str, str] = {
     "up_upwork_auth_complete": "🔐 Finishing your Upwork sign-in...",
     "up_connect_app": "🔗 Preparing your app connection link...",
     "up_list_connections": "🔗 Checking your connected apps...",
+    "up_read_invoice_file": "🧾 Reading your invoice file...",
+    "up_export_transactions_csv": "📥 Exporting your transactions spreadsheet...",
 }
 
 

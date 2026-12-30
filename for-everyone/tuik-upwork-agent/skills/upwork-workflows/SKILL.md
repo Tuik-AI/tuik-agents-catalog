@@ -47,6 +47,16 @@ Use this skill whenever working directly with the user's connected Upwork accoun
    - Only after the user approves, execute the write with `upwork__confirm_preview(action="confirm", org_uid=..., params={"type": ..., "preview_id": ...})`. You can inspect an active preview without consuming it using `upwork__get_preview`.
    - Remember that money-moving actions (accepting offers, funding or approving milestones, raising weekly hour limits, starting paid profile boosts, or turning on the Availability Badge) finalize on upwork.com via the link returned by Upwork.
 
+## Invoices, Balances, Transactions, Milestones & Accountant Exports
+All financial read, invoice parsing, spreadsheet export, and live report tools run right away with zero approval friction:
+1. **Pull live balances, fees, transactions, and milestones:**
+   - Freelancer / Agency accounts: call `upwork__get_freelancer_financials` (`available_balance`, `summary`, `transactions`, `connects_balance`, `timesheets`) and `upwork__list_milestones` (`list`).
+   - Client accounts: call `upwork__get_client_financials` (`summary`, `transactions`, `net30_invoices`, `timesheets`) and `upwork__list_milestones` (`list`).
+2. **Sync into the ledger and 6-tab live report:** Pass `available_balance`, `pending_amount`, and itemized `transactions` / `invoices` (keeping `invoice_ref`, `status`, and `description`) into `up_ingest_stats(source="mcp", ...)`.
+3. **Read uploaded invoice PDFs, billing CSVs, or text statements:** When the user uploads an invoice file in Telegram, call `up_read_invoice_file(file_path=..., default_client=...)` to extract invoice numbers, dates, client names, gross billed, Upwork fees, and net payouts and save them idempotently into the ledger.
+4. **Export accountant-ready CSV spreadsheets:** Call `up_export_transactions_csv(start_date="", end_date="", client="", tx_type="", period_label="")` and deliver the file directly in Telegram by placing `MEDIA:<csv_path>` (from `media_tag`) alone on its own line without printing local paths in prose.
+5. **Open Tab 6 directly:** Call `up_generate_report(focus_tab="invoices")` to open the private live report straight on the **Invoices & Transactions** tab (including the 1-click CSV download button).
+
 ## Complete Directory of All 53 Upwork Tools
 
 ### 1. Account, Workspace, Help and Settings (8 tools)

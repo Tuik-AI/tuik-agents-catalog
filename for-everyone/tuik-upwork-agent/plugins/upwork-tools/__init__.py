@@ -209,9 +209,34 @@ def _handle_ingest_stats(args: dict[str, Any] | None = None, **_kw: Any) -> str:
         proposals=a.get("proposals") if isinstance(a.get("proposals"), list) else None,
         contracts=a.get("contracts") if isinstance(a.get("contracts"), list) else None,
         timesheets=a.get("timesheets") if isinstance(a.get("timesheets"), list) else None,
+        transactions=a.get("transactions") if isinstance(a.get("transactions"), list) else None,
+        invoices=a.get("invoices") if isinstance(a.get("invoices"), list) else None,
+        milestones=a.get("milestones") if isinstance(a.get("milestones"), list) else None,
+        financials=a.get("financials") if isinstance(a.get("financials"), dict) else None,
+        available_balance=float(a["available_balance"]) if a.get("available_balance") not in (None, "") else None,
+        pending_amount=float(a["pending_amount"]) if a.get("pending_amount") not in (None, "") else None,
         metrics=a.get("metrics") if isinstance(a.get("metrics"), dict) else None,
         csv_path=str(a.get("csv_path") or ""),
         csv_text=str(a.get("csv_text") or ""),
+    ))
+
+
+def _handle_read_invoice_file(args: dict[str, Any] | None = None, **_kw: Any) -> str:
+    a = args or {}
+    return _json(_analytics.up_read_invoice_file(
+        file_path=str(a.get("file_path") or ""),
+        default_client=str(a.get("default_client") or ""),
+    ))
+
+
+def _handle_export_transactions_csv(args: dict[str, Any] | None = None, **_kw: Any) -> str:
+    a = args or {}
+    return _json(_analytics.up_export_transactions_csv(
+        start_date=str(a.get("start_date") or ""),
+        end_date=str(a.get("end_date") or ""),
+        client=str(a.get("client") or ""),
+        tx_type=str(a.get("tx_type") or ""),
+        period_label=str(a.get("period_label") or ""),
     ))
 
 
@@ -523,22 +548,62 @@ TOOL_SPECS: tuple[tuple[str, str, dict[str, Any], Any], ...] = (
     ),
     (
         "up_ingest_stats",
-        "Save Upwork profile snapshots, proposals, contracts, timesheets, Transaction History CSV exports, or Stats screenshot numbers for your live report.",
+        "Save Upwork profile snapshots, proposals, contracts, timesheets, live balances, itemized transactions/invoices, CSV exports, or Stats screenshot numbers for your live report.",
         {
             "type": "object",
             "properties": {
-                "source": {"type": "string", "enum": ["mcp", "csv", "screenshot"]},
+                "source": {"type": "string", "enum": ["mcp", "csv", "screenshot", "pdf", "invoice"]},
                 "period_label": {"type": "string"},
                 "profile": {"type": "object"},
                 "proposals": {"type": "array", "items": {"type": "object"}},
                 "contracts": {"type": "array", "items": {"type": "object"}},
                 "timesheets": {"type": "array", "items": {"type": "object"}},
+                "transactions": {"type": "array", "items": {"type": "object"}},
+                "invoices": {"type": "array", "items": {"type": "object"}},
+                "milestones": {"type": "array", "items": {"type": "object"}},
+                "financials": {"type": "object"},
+                "available_balance": {"type": "number"},
+                "pending_amount": {"type": "number"},
                 "metrics": {"type": "object"},
                 "csv_path": {"type": "string"},
                 "csv_text": {"type": "string"},
             },
         },
         _handle_ingest_stats,
+    ),
+    (
+        "up_read_invoice_file",
+        "Read an uploaded Upwork invoice PDF, Transaction History CSV, or billing text file, extract plain-English totals and fees, and save it to your ledger.",
+        {
+            "type": "object",
+            "properties": {
+                "file_path": {
+                    "type": "string",
+                    "description": "Path to the uploaded invoice PDF, CSV, or TXT file inside your workspace, media, documents, or downloads folder.",
+                },
+                "default_client": {
+                    "type": "string",
+                    "description": "Optional fallback client name if the invoice does not list one clearly.",
+                },
+            },
+            "required": ["file_path"],
+        },
+        _handle_read_invoice_file,
+    ),
+    (
+        "up_export_transactions_csv",
+        "Export your Upwork transactions, invoices, Upwork fees, Connects costs, and net take-home into a clean accountant-ready spreadsheet (CSV) with optional date, client, or type filters.",
+        {
+            "type": "object",
+            "properties": {
+                "start_date": {"type": "string", "description": "Optional start date filter (YYYY-MM-DD)."},
+                "end_date": {"type": "string", "description": "Optional end date filter (YYYY-MM-DD)."},
+                "client": {"type": "string", "description": "Optional client name filter."},
+                "tx_type": {"type": "string", "description": "Optional type filter (hourly, fixed, bonus, fee, connects, withdrawal, refund, or invoices)."},
+                "period_label": {"type": "string", "description": "Optional friendly label for the filename and summary (for example Q1 2026 or 2026 Taxes)."},
+            },
+        },
+        _handle_export_transactions_csv,
     ),
     (
         "up_page_audit",

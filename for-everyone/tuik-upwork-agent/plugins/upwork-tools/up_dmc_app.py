@@ -9,8 +9,10 @@ from __future__ import annotations
 
 import argparse
 import contextlib
+import csv
 from datetime import datetime, UTC
 import hmac
+import io
 import json
 import logging
 import os
@@ -72,7 +74,7 @@ DONUT_PALETTE: list[str] = [
     "#94A3B8",
 ]
 
-VALID_TABS: tuple[str, ...] = ("overview", "proposals", "clients", "competitors", "page")
+VALID_TABS: tuple[str, ...] = ("overview", "proposals", "clients", "competitors", "page", "invoices")
 
 TAB_ALIASES: dict[str, str] = {
     "overview": "overview",
@@ -96,6 +98,17 @@ TAB_ALIASES: dict[str, str] = {
     "upwork_page": "page",
     "checkup": "page",
     "skills": "page",
+    "invoices": "invoices",
+    "transactions": "invoices",
+    "invoices_and_transactions": "invoices",
+    "invoices_transactions": "invoices",
+    "billing": "invoices",
+    "fees": "invoices",
+    "finances": "invoices",
+    "ledger": "invoices",
+    "tax": "invoices",
+    "taxes": "invoices",
+    "payouts": "invoices",
 }
 
 TAB_LABELS: dict[str, str] = {
@@ -104,6 +117,7 @@ TAB_LABELS: dict[str, str] = {
     "clients": "Clients & Income",
     "competitors": "Top Freelancers & Rates",
     "page": "Your Upwork Page",
+    "invoices": "Invoices & Transactions",
 }
 
 _NOT_FOUND_HTML = """<!doctype html>
@@ -374,18 +388,26 @@ def _clean_text(val: Any, fallback: str = "") -> str:
 
 def _fmt_money(amount: Any, decimals: int = 0) -> str:
     val = _safe_float(amount, 0.0)
+    if abs(val) < 1e-9:
+        val = 0.0
+    sign = "-" if val < 0 else ""
+    abs_val = abs(val)
     if decimals > 0:
-        return f"${val:,.{decimals}f}"
-    return f"${val:,.0f}"
+        return f"{sign}${abs_val:,.{decimals}f}"
+    return f"{sign}${abs_val:,.0f}"
 
 
 def _fmt_compact_money(amount: Any) -> str:
     val = _safe_float(amount, 0.0)
-    if abs(val) >= 1_000_000:
-        return f"${val / 1_000_000:.1f}M"
-    if abs(val) >= 1_000:
-        return f"${val / 1_000:.1f}k"
-    return f"${val:,.0f}"
+    if abs(val) < 1e-9:
+        val = 0.0
+    sign = "-" if val < 0 else ""
+    abs_val = abs(val)
+    if abs_val >= 1_000_000:
+        return f"{sign}${abs_val / 1_000_000:.1f}M"
+    if abs_val >= 1_000:
+        return f"{sign}${abs_val / 1_000:.1f}k"
+    return f"{sign}${abs_val:,.0f}"
 
 
 def _fmt_pct(val: Any) -> str:
@@ -563,6 +585,20 @@ def default_empty_payload() -> dict[str, Any]:
                 },
             ],
             "updated_at": now_iso,
+        },
+        "invoices_transactions": {
+            "available_balance": 0.0,
+            "pending_amount": 0.0,
+            "total_gross": 0.0,
+            "total_fees": 0.0,
+            "total_net": 0.0,
+            "connects_cost_usd": 0.0,
+            "fee_rate_pct": 0.0,
+            "transaction_count": 0,
+            "invoice_count": 0,
+            "monthly_finance": [],
+            "client_invoices": [],
+            "transactions": [],
         },
         "action_items": [
             {
@@ -927,6 +963,172 @@ def _norm_page_checkup_and_actions(raw: dict[str, Any], out: dict[str, Any]) -> 
         out["action_items"] = cleaned_actions
 
 
+def _norm_invoices_transactions(raw: dict[str, Any], out: dict[str, Any]) -> None:
+    inv_in = raw.get("invoices_transactions") if isinstance(raw.get("invoices_transactions"), dict) else {}
+    inv = out["invoices_transactions"]
+    ov = out["overview"]
+
+    inv["available_balance"] = round(_safe_float(inv_in.get("available_balance"), 0.0), 2)
+    inv["pending_amount"] = round(_safe_float(inv_in.get("pending_amount"), 0.0), 2)
+    inv["total_gross"] = round(_safe_float(inv_in.get("total_gross"), ov["total_gross"]), 2)
+    inv["total_fees"] = round(_safe_float(inv_in.get("total_fees"), ov["total_fees"]), 2)
+    inv["total_net"] = round(
+        _safe_float(inv_in.get("total_net"), max(0.0, inv["total_gross"] - inv["total_fees"])),
+        2,
+    )
+    inv["connects_cost_usd"] = round(_safe_float(inv_in.get("connects_cost_usd"), ov["connects_cost_usd"]), 2)
+    inv["fee_rate_pct"] = round(
+        _safe_float(
+            inv_in.get("fee_rate_pct"),
+            round((inv["total_fees"] / inv["total_gross"]) * 100.0, 1) if inv["total_gross"] > 0 else 0.0,
+        ),
+        1,
+    )
+
+    mf_in = inv_in.get("monthly_finance") if isinstance(inv_in.get("monthly_finance"), list) else []
+    mf_rows: list[dict[str, Any]] = []
+    for item in mf_in:
+        if not isinstance(item, dict):
+            continue
+        label = _clean_text(item.get("label") or item.get("month"))
+        if not label:
+            continue
+        mf_rows.append({
+            "month": _clean_text(item.get("month"), label),
+            "label": label,
+            "gross": round(_safe_float(item.get("gross"), 0.0), 2),
+            "fees": round(_safe_float(item.get("fees"), 0.0), 2),
+            "net": round(_safe_float(item.get("net", item.get("earned")), 0.0), 2),
+        })
+    if not mf_rows and out["monthly_series"]:
+        mf_rows = [
+            {
+                "month": m["month"],
+                "label": m["label"],
+                "gross": round(_safe_float(m.get("gross"), m.get("earned", 0.0)), 2),
+                "fees": round(_safe_float(m.get("fees"), 0.0), 2),
+                "net": round(_safe_float(m.get("earned"), 0.0), 2),
+            }
+            for m in out["monthly_series"]
+            if _safe_float(m.get("gross"), 0.0) > 0 or _safe_float(m.get("earned"), 0.0) > 0
+        ]
+    inv["monthly_finance"] = mf_rows
+
+    ci_in = inv_in.get("client_invoices") if isinstance(inv_in.get("client_invoices"), list) else []
+    ci_rows: list[dict[str, Any]] = []
+    for item in ci_in:
+        if not isinstance(item, dict):
+            continue
+        cname = _clean_text(item.get("client") or item.get("name"))
+        if not cname:
+            continue
+        gross = round(_safe_float(item.get("gross"), 0.0), 2)
+        fees = round(_safe_float(item.get("fees"), 0.0), 2)
+        net = round(_safe_float(item.get("net"), max(0.0, gross - fees)), 2)
+        ci_rows.append({
+            "client": cname,
+            "count": _safe_int(item.get("count"), 0),
+            "gross": gross,
+            "fees": fees,
+            "net": net,
+            "hours": round(_safe_float(item.get("hours"), 0.0), 2),
+        })
+    inv["client_invoices"] = ci_rows
+
+    tx_in = inv_in.get("transactions") if isinstance(inv_in.get("transactions"), list) else []
+    tx_rows: list[dict[str, Any]] = []
+    for item in tx_in[:200]:
+        if not isinstance(item, dict):
+            continue
+        tx_rows.append({
+            "date": _clean_text(item.get("date") or item.get("tx_date"), ""),
+            "client": _clean_text(item.get("client") or item.get("client_name"), "Upwork"),
+            "type": _clean_text(item.get("type") or item.get("tx_type"), "Other"),
+            "invoice_ref": _clean_text(item.get("invoice_ref"), ""),
+            "description": _clean_text(item.get("description"), ""),
+            "hours": round(_safe_float(item.get("hours"), 0.0), 2),
+            "gross": round(_safe_float(item.get("gross", item.get("gross_amount")), 0.0), 2),
+            "fee": round(_safe_float(item.get("fee", item.get("fee_amount")), 0.0), 2),
+            "net": round(_safe_float(item.get("net", item.get("net_amount")), 0.0), 2),
+            "status": _clean_text(item.get("status"), "Paid"),
+        })
+    inv["transactions"] = tx_rows
+    inv["transaction_count"] = _safe_int(inv_in.get("transaction_count"), len(tx_rows))
+    inv["invoice_count"] = _safe_int(
+        inv_in.get("invoice_count"),
+        sum(c["count"] for c in ci_rows) if ci_rows else 0,
+    )
+
+
+def build_transactions_csv_from_payload(payload: dict[str, Any]) -> str:
+    """Build an accountant-ready UTF-8 CSV directly from the live report payload."""
+    inv = payload.get("invoices_transactions") if isinstance(payload.get("invoices_transactions"), dict) else {}
+    txs = inv.get("transactions") if isinstance(inv.get("transactions"), list) else []
+    totals = {
+        "total_billed": _safe_float(inv.get("total_gross"), 0.0),
+        "upwork_fees_paid": _safe_float(inv.get("total_fees"), 0.0),
+        "connects_cost_usd": _safe_float(inv.get("connects_cost_usd"), 0.0),
+        "net_take_home": _safe_float(inv.get("total_net"), 0.0),
+        "total_hours": sum(_safe_float(t.get("hours"), 0.0) for t in txs if isinstance(t, dict)),
+        "invoice_count": _safe_int(inv.get("invoice_count"), 0),
+    }
+    try:
+        import up_analytics  # type: ignore
+
+        fmt_fn = getattr(up_analytics, "format_transactions_csv", None)
+        if callable(fmt_fn):
+            return str(fmt_fn(txs, totals=totals))
+    except Exception:
+        pass
+
+    def _safe_cell(val: Any) -> str:
+        s = _clean_text(val, "")
+        return ("'" + s) if s and s[0] in ("=", "+", "-", "@", "\t", "\r") else s
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        "Date",
+        "Client",
+        "Type",
+        "Invoice / Ref #",
+        "Description",
+        "Hours",
+        "Gross Billed (USD)",
+        "Upwork Fee (USD)",
+        "Net Take-Home (USD)",
+        "Status",
+    ])
+    for t in txs:
+        if not isinstance(t, dict):
+            continue
+        writer.writerow([
+            _safe_cell(t.get("date")),
+            _safe_cell(t.get("client") or "Upwork"),
+            _safe_cell(t.get("type") or "Other"),
+            _safe_cell(t.get("invoice_ref")),
+            _safe_cell(t.get("description")),
+            f"{_safe_float(t.get('hours'), 0.0):.2f}",
+            f"{_safe_float(t.get('gross'), 0.0):.2f}",
+            f"{_safe_float(t.get('fee'), 0.0):.2f}",
+            f"{_safe_float(t.get('net'), 0.0):.2f}",
+            _safe_cell(t.get("status") or "Paid"),
+        ])
+    writer.writerow([
+        "TOTALS",
+        f"{totals['invoice_count']} invoices",
+        "",
+        "",
+        f"Connects Cost: ${totals['connects_cost_usd']:.2f}",
+        f"{totals['total_hours']:.2f}",
+        f"{totals['total_billed']:.2f}",
+        f"{totals['upwork_fees_paid']:.2f}",
+        f"{totals['net_take_home']:.2f}",
+        "",
+    ])
+    return buf.getvalue()
+
+
 def normalize_report_payload(raw: dict[str, Any] | None) -> dict[str, Any]:
     """Normalize any live, partial, or empty payload into a safe render schema."""
     base = default_empty_payload()
@@ -947,6 +1149,7 @@ def normalize_report_payload(raw: dict[str, Any] | None) -> dict[str, Any]:
     _norm_clients_breakdown(raw, out)
     _norm_competitors_data(raw, base, out)
     _norm_page_checkup_and_actions(raw, out)
+    _norm_invoices_transactions(raw, out)
     return out
 
 
@@ -2636,7 +2839,369 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
     )
 
 
-def _build_all_panels(payload: dict[str, Any]) -> tuple[Any, Any, Any, Any, Any, Any]:
+def _tx_status_badge_color(status: str) -> str:
+    low = (status or "paid").strip().lower()
+    if low in {"paid", "completed", "settled"}:
+        return "upworkGreen"
+    if low in {"pending", "escrow", "in review", "in_review", "open"}:
+        return "yellow"
+    if low in {"overdue", "refunded"}:
+        return "red"
+    return "gray"
+
+
+def _build_invoices_tab(payload: dict[str, Any]) -> Any:
+    inv = payload["invoices_transactions"]
+    monthly_finance = inv["monthly_finance"]
+    client_invoices = inv["client_invoices"]
+    transactions = inv["transactions"]
+
+    billed_sub = (
+        f"{inv['invoice_count']:,} billed items"
+        if inv["invoice_count"] > 0
+        else "Gross client billing"
+    )
+    fees_sub = f"{_fmt_pct(inv['fee_rate_pct'])} of total billed"
+    if inv["connects_cost_usd"] > 0:
+        fees_sub += f" (+ {_fmt_money(inv['connects_cost_usd'], 2)} Connects)"
+
+    kpis = dmc.SimpleGrid(
+        cols={"base": 1, "xs": 2, "sm": 3, "lg": 5},
+        spacing="md",
+        children=[
+            _kpi_card(
+                "Available to Withdraw",
+                _fmt_money(inv["available_balance"], 2),
+                "Ready to transfer to your bank",
+                accent=True,
+            ),
+            _kpi_card(
+                "Total Billed",
+                _fmt_money(inv["total_gross"], 2),
+                billed_sub,
+            ),
+            _kpi_card(
+                "Upwork Fees Paid",
+                _fmt_money(inv["total_fees"], 2),
+                fees_sub,
+            ),
+            _kpi_card(
+                "Net Take-Home",
+                _fmt_money(inv["total_net"], 2),
+                "After Upwork service fees",
+                accent=True,
+            ),
+            _kpi_card(
+                "Pending / Escrow",
+                _fmt_money(inv["pending_amount"], 2),
+                "In review or funded milestones",
+            ),
+        ],
+    )
+
+    if monthly_finance:
+        monthly_chart = dmc.BarChart(
+            h=270,
+            data=monthly_finance,
+            dataKey="label",
+            series=[
+                {"name": "gross", "label": "Total Billed ($)", "color": "gray.4"},
+                {"name": "fees", "label": "Upwork Fees ($)", "color": "gray.6"},
+                {"name": "net", "label": "Net Take-Home ($)", "color": "upworkGreen.6"},
+            ],
+            withLegend=True,
+            unit="$",
+            gridAxis="x",
+            barProps={"radius": 5},
+        )
+    else:
+        monthly_chart = _empty_panel_note(
+            "No monthly billing breakdown yet",
+            "Sync your Upwork finances or upload an invoice PDF or Transaction History sheet to compare gross billing, Upwork fees, and net pay each month.",
+        )
+
+    monthly_card = dmc.Card(
+        className="up-card",
+        radius="md",
+        padding="lg",
+        withBorder=True,
+        children=dmc.Stack(
+            gap="sm",
+            children=[
+                dmc.Group(
+                    justify="space-between",
+                    align="center",
+                    wrap="wrap",
+                    children=[
+                        dmc.Stack(
+                            gap=2,
+                            children=[
+                                dmc.Title("Monthly Gross vs Fees vs Net Take-Home", order=4),
+                                dmc.Text(
+                                    "Compare what you billed, what Upwork charged in service fees, and what you kept each month",
+                                    size="xs",
+                                    className="up-muted",
+                                ),
+                            ],
+                        ),
+                        dmc.Badge(
+                            f"Avg fee: {_fmt_pct(inv['fee_rate_pct'])}",
+                            color="upworkGreen",
+                            variant="light",
+                            radius="sm",
+                            style={"flexShrink": 0},
+                        ),
+                    ],
+                ),
+                monthly_chart,
+            ],
+        ),
+    )
+
+    if client_invoices:
+        client_rows = [
+            dmc.TableTr(
+                children=[
+                    dmc.TableTd(dmc.Text(ci["client"], fw=600, size="sm")),
+                    dmc.TableTd(
+                        dmc.Text(
+                            f"{ci['count']:,}" + (f" ({ci['hours']:,.1f} hrs)" if ci["hours"] > 0 else ""),
+                            size="sm",
+                            className="up-num up-muted",
+                        )
+                    ),
+                    dmc.TableTd(dmc.Text(_fmt_money(ci["gross"], 2), size="sm", className="up-num")),
+                    dmc.TableTd(dmc.Text(_fmt_money(ci["fees"], 2), size="sm", className="up-num up-muted")),
+                    dmc.TableTd(
+                        dmc.Text(
+                            _fmt_money(ci["net"], 2),
+                            fw=700,
+                            size="sm",
+                            c="upworkGreen.5",
+                            className="up-num",
+                        )
+                    ),
+                ]
+            )
+            for ci in client_invoices
+        ]
+        client_rollup_table = html.Div(
+            className="up-table-wrap",
+            children=dmc.Table(
+                striped=True,
+                highlightOnHover=True,
+                withTableBorder=True,
+                horizontalSpacing="md",
+                verticalSpacing="sm",
+                children=[
+                    dmc.TableThead(
+                        dmc.TableTr(
+                            [
+                                dmc.TableTh("Client"),
+                                dmc.TableTh("Payments"),
+                                dmc.TableTh("Total Billed"),
+                                dmc.TableTh("Upwork Fees"),
+                                dmc.TableTh("Net Take-Home"),
+                            ]
+                        )
+                    ),
+                    dmc.TableTbody(client_rows),
+                ],
+            ),
+        )
+    else:
+        client_rollup_table = _empty_panel_note(
+            "No client invoices recorded yet",
+            "Ask your Upwork Copilot to pull your recent Upwork finances or upload client invoice PDFs to see per-client totals here.",
+        )
+
+    client_rollup_card = dmc.Card(
+        className="up-card",
+        radius="md",
+        padding="lg",
+        withBorder=True,
+        children=dmc.Stack(
+            gap="sm",
+            children=[
+                dmc.Group(
+                    justify="space-between",
+                    align="center",
+                    wrap="wrap",
+                    children=[
+                        dmc.Stack(
+                            gap=2,
+                            children=[
+                                dmc.Title("Per-Client Invoice Rollup", order=4),
+                                dmc.Text(
+                                    "Total billed, Upwork fees, and net take-home grouped by client",
+                                    size="xs",
+                                    className="up-muted",
+                                ),
+                            ],
+                        ),
+                        dmc.Badge(
+                            f"{len(client_invoices)} clients",
+                            color="upworkGreen",
+                            variant="light",
+                            radius="sm",
+                            style={"flexShrink": 0},
+                        ),
+                    ],
+                ),
+                client_rollup_table,
+            ],
+        ),
+    )
+
+    if transactions:
+        ledger_rows = []
+        for tx in transactions:
+            net_val = _safe_float(tx.get("net"), 0.0)
+            net_kwargs: dict[str, Any] = {"c": "upworkGreen.5"} if net_val > 0 else {}
+            ref_txt = tx.get("invoice_ref") or "-"
+            desc_txt = tx.get("description") or ""
+            ref_cell = (
+                dmc.Stack(
+                    gap=1,
+                    children=[
+                        dmc.Text(ref_txt, size="xs", fw=600, className="up-num"),
+                        dmc.Text(desc_txt, size="xs", className="up-muted", lineClamp=1),
+                    ],
+                )
+                if desc_txt
+                else dmc.Text(ref_txt, size="xs", className="up-num up-muted")
+            )
+            ledger_rows.append(
+                dmc.TableTr(
+                    children=[
+                        dmc.TableTd(dmc.Text(tx.get("date") or "-", size="xs", className="up-num")),
+                        dmc.TableTd(dmc.Text(tx.get("client") or "Upwork", fw=600, size="sm")),
+                        dmc.TableTd(dmc.Text(tx.get("type") or "Other", size="xs")),
+                        dmc.TableTd(ref_cell),
+                        dmc.TableTd(dmc.Text(_fmt_money(tx.get("gross"), 2), size="xs", className="up-num")),
+                        dmc.TableTd(dmc.Text(_fmt_money(tx.get("fee"), 2), size="xs", className="up-num up-muted")),
+                        dmc.TableTd(
+                            dmc.Text(
+                                _fmt_money(net_val, 2),
+                                fw=700,
+                                size="xs",
+                                className="up-num",
+                                **net_kwargs,
+                            )
+                        ),
+                        dmc.TableTd(
+                            dmc.Badge(
+                                tx.get("status") or "Paid",
+                                color=_tx_status_badge_color(str(tx.get("status") or "Paid")),
+                                variant="light",
+                                radius="sm",
+                                size="xs",
+                                style={"flexShrink": 0},
+                            )
+                        ),
+                    ]
+                )
+            )
+        ledger_table = html.Div(
+            className="up-table-wrap",
+            children=dmc.Table(
+                striped=True,
+                highlightOnHover=True,
+                withTableBorder=True,
+                horizontalSpacing="sm",
+                verticalSpacing="xs",
+                children=[
+                    dmc.TableThead(
+                        dmc.TableTr(
+                            [
+                                dmc.TableTh("Date"),
+                                dmc.TableTh("Client"),
+                                dmc.TableTh("Type"),
+                                dmc.TableTh("Invoice / Ref #"),
+                                dmc.TableTh("Gross"),
+                                dmc.TableTh("Fee"),
+                                dmc.TableTh("Net"),
+                                dmc.TableTh("Status"),
+                            ]
+                        )
+                    ),
+                    dmc.TableTbody(ledger_rows),
+                ],
+            ),
+        )
+    else:
+        ledger_table = _empty_panel_note(
+            "Your transactions ledger is ready",
+            "Sync your Upwork account finances or upload an invoice PDF or Transaction History sheet, then click Download CSV anytime for your accountant.",
+        )
+
+    ledger_card = dmc.Card(
+        className="up-card up-card-accent",
+        radius="md",
+        padding="lg",
+        withBorder=True,
+        children=dmc.Stack(
+            gap="sm",
+            children=[
+                dmc.Group(
+                    justify="space-between",
+                    align="center",
+                    wrap="wrap",
+                    gap="sm",
+                    children=[
+                        dmc.Stack(
+                            gap=2,
+                            children=[
+                                dmc.Title("Transactions & Invoices Ledger", order=4),
+                                dmc.Text(
+                                    "Every recorded invoice, payment, Upwork service fee, and payout ready for your accountant",
+                                    size="xs",
+                                    className="up-muted",
+                                ),
+                            ],
+                        ),
+                        dmc.Group(
+                            gap="xs",
+                            align="center",
+                            wrap="nowrap",
+                            children=[
+                                dmc.Badge(
+                                    f"{inv['transaction_count']:,} entries",
+                                    color="upworkGreen",
+                                    variant="light",
+                                    radius="sm",
+                                    style={"flexShrink": 0},
+                                ),
+                                dmc.Button(
+                                    "Download CSV",
+                                    id="upwork-download-csv-btn",
+                                    color="upworkGreen",
+                                    variant="filled",
+                                    size="xs",
+                                    radius="md",
+                                    className="up-no-print",
+                                ),
+                            ],
+                        ),
+                    ],
+                ),
+                ledger_table,
+            ],
+        ),
+    )
+
+    return dmc.Stack(
+        gap="lg",
+        children=[
+            kpis,
+            monthly_card,
+            client_rollup_card,
+            ledger_card,
+        ],
+    )
+
+
+def _build_all_panels(payload: dict[str, Any]) -> tuple[Any, Any, Any, Any, Any, Any, Any]:
     starter_banner = (
         html.Div()
         if payload.get("has_real_data")
@@ -2659,6 +3224,7 @@ def _build_all_panels(payload: dict[str, Any]) -> tuple[Any, Any, Any, Any, Any,
         _build_clients_tab(payload),
         _build_competitors_tab(payload),
         _build_page_tab(payload),
+        _build_invoices_tab(payload),
     )
 
 
@@ -2666,7 +3232,7 @@ def build_report_layout(payload: dict[str, Any], initial_tab: str = "overview") 
     """Build the full DMC MantineProvider + AppShell multi-tab Upwork report layout."""
     tab_val = normalize_tab_name(initial_tab)
     ov = payload["overview"]
-    starter_banner, p_overview, p_proposals, p_clients, p_comp, p_page = _build_all_panels(payload)
+    starter_banner, p_overview, p_proposals, p_clients, p_comp, p_page, p_invoices = _build_all_panels(payload)
 
     return dmc.MantineProvider(
         id="upwork-mantine-provider",
@@ -2684,6 +3250,7 @@ def build_report_layout(payload: dict[str, Any], initial_tab: str = "overview") 
         },
         children=[
             dcc.Location(id="upwork-url", refresh=False),
+            dcc.Download(id="upwork-transactions-csv-download"),
             html.Div(id="upwork-print-sink", style={"display": "none"}),
             dmc.AppShell(
                 className="up-shell",
@@ -2804,6 +3371,7 @@ def build_report_layout(payload: dict[str, Any], initial_tab: str = "overview") 
                                                     dmc.TabsTab("Clients & Income", value="clients"),
                                                     dmc.TabsTab("Top Freelancers & Rates", value="competitors"),
                                                     dmc.TabsTab("Your Upwork Page", value="page"),
+                                                    dmc.TabsTab("Invoices & Transactions", value="invoices"),
                                                 ],
                                             ),
                                             dmc.TabsPanel(p_overview, id="upwork-panel-overview", value="overview"),
@@ -2811,6 +3379,7 @@ def build_report_layout(payload: dict[str, Any], initial_tab: str = "overview") 
                                             dmc.TabsPanel(p_clients, id="upwork-panel-clients", value="clients"),
                                             dmc.TabsPanel(p_comp, id="upwork-panel-competitors", value="competitors"),
                                             dmc.TabsPanel(p_page, id="upwork-panel-page", value="page"),
+                                            dmc.TabsPanel(p_invoices, id="upwork-panel-invoices", value="invoices"),
                                         ],
                                     ),
                                     dmc.Divider(my="sm"),
@@ -2986,6 +3555,7 @@ def create_dash_app(
         Output("upwork-panel-clients", "children"),
         Output("upwork-panel-competitors", "children"),
         Output("upwork-panel-page", "children"),
+        Output("upwork-panel-invoices", "children"),
         Output("upwork-updated-label", "children"),
         Input("upwork-refresh-btn", "n_clicks"),
         prevent_initial_call=True,
@@ -2994,6 +3564,20 @@ def create_dash_app(
         payload = load_report_payload(db_path=db_path)
         panels = _build_all_panels(payload)
         return (*panels, payload["generated_label"])
+
+    # 1-Click Download CSV for Invoices & Transactions tab
+    @app.callback(
+        Output("upwork-transactions-csv-download", "data"),
+        Input("upwork-download-csv-btn", "n_clicks"),
+        prevent_initial_call=True,
+    )
+    def _download_transactions_csv(n_clicks: int | None) -> Any:
+        if not n_clicks:
+            return dash.no_update
+        payload = load_report_payload(db_path=db_path)
+        csv_text = build_transactions_csv_from_payload(payload)
+        stamp = datetime.now(UTC).strftime("%Y%m%d")
+        return dcc.send_string(csv_text, f"upwork-transactions-{stamp}.csv")
 
     return app
 

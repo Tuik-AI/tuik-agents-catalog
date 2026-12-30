@@ -101,8 +101,13 @@ ACTION_PROMPTS: dict[str, str] = {
         "Always show an estimated cost preview and wait for my approval before running any paid lookup."
     ),
     "up:stats": (
-        "Pull my latest Upwork earnings, proposals, and client numbers, summarize the highlights in plain English, "
-        "and open my live interactive report."
+        "Pull my latest Upwork earnings, transactions, proposals, and client numbers, summarize the highlights in plain English, "
+        "and create and open my live interactive report."
+    ),
+    "up:invoices": (
+        "Check my Upwork available balance, pending escrow, recent transactions, Upwork fees, and invoices. "
+        "Summarize the totals in plain English, offer an accountant-ready spreadsheet export, "
+        "and open my live report on the Invoices & Transactions tab."
     ),
     "up:connect": (
         "Check whether Upwork and my other apps are connected (Upwork, CRM, Calendar, Email, and Meeting Notes) "
@@ -120,19 +125,19 @@ ACTION_PROMPTS: dict[str, str] = {
 
 _TELEGRAM_COMMANDS: tuple[tuple[str, str], ...] = (
     ("start", "Welcome menu and quick start"),
+    ("profile", "Review and upgrade your Upwork page"),
     ("jobs", "Find good Upwork jobs with client quality scores"),
     ("proposals", "Check your proposals or draft a new one"),
-    ("profile", "Review and upgrade your Upwork page"),
     ("competitors", "Compare top freelancers and rates in your field"),
     ("voice", "Save real writing samples so drafts sound like you"),
     ("enrich", "Look up client contact details from Upwork chats"),
-    ("stats", "Open your live interactive Upwork report"),
+    ("stats", "Create and open your live Upwork report"),
+    ("invoices", "Check earnings, transactions, fees, and invoices"),
     ("connect", "Connect your CRM, calendar, email, or meeting notes"),
     ("reminders", "View or manage your scheduled reminders"),
     ("credits", "Check your AI usage and balance"),
-    ("keys", "View, add, or update your provider API keys"),
+    ("keys", "View, add, or update your service keys"),
     ("new", "Start a fresh chat while keeping your saved data"),
-    ("stop", "Pause the current reply"),
     ("help", "See everything Upwork Agent can help with"),
 )
 
@@ -145,6 +150,7 @@ _REGISTER_PLUGIN_COMMANDS: frozenset[str] = frozenset({
     "competitors",
     "enrich",
     "stats",
+    "invoices",
     "connect",
     "reminders",
 })
@@ -722,8 +728,31 @@ _PROFILE_CMD = _rewrite_cmd("up:profile", "Review and improve my Upwork page foc
 _COMPETITORS_CMD = _rewrite_cmd("up:competitors", "Compare 5 to 10 top Upwork freelancers in this niche: {arg} (rates, skills, opening hooks, and client reviews).")
 _VOICE_CMD = _rewrite_cmd("up:voice", "Update or review my writing voice settings and samples: {arg}.")
 _ENRICH_CMD = _rewrite_cmd("up:enrich", "Look up contact details for: {arg}. Always show the estimated cost first and wait for my approval before any paid lookup.")
-_STATS_CMD = _rewrite_cmd("up:stats", "Pull my Upwork numbers for {arg} and open my live interactive report.")
+_STATS_CMD = _rewrite_cmd("up:stats", "Pull my Upwork numbers for {arg} and create and open my live interactive report.")
 _CONNECT_CMD = _rewrite_cmd("up:connect", "Check or connect this app for my Upwork workflow: {arg}.")
+
+
+async def _cmd_invoices(
+    gateway: Any,
+    event: Any,
+    source: Any,
+    *,
+    adapter: Any,
+    metadata: Any = None,
+) -> dict[str, Any]:
+    lang = _lang_for(source, event)
+    arg = _command_arg(event)
+    if arg:
+        return {
+            "action": "rewrite",
+            "text": (
+                f"Check my Upwork earnings, transactions, fees, and invoices for: {arg}. "
+                "Summarize the totals in plain English, offer an accountant-ready spreadsheet export, "
+                "and open my live report on the Invoices & Transactions tab."
+            ),
+        }
+    return {"action": "rewrite", "text": _i18n.t("cmd_invoices_prompt", lang=lang)}
+
 
 COMMAND_HANDLERS: dict[str, Any] = {
     "start": _cmd_start,
@@ -739,6 +768,11 @@ COMMAND_HANDLERS: dict[str, Any] = {
     "voice": _VOICE_CMD,
     "enrich": _ENRICH_CMD,
     "stats": _STATS_CMD,
+    "reports": _STATS_CMD,
+    "report": _STATS_CMD,
+    "invoices": _cmd_invoices,
+    "invoice": _cmd_invoices,
+    "transactions": _cmd_invoices,
     "connect": _CONNECT_CMD,
     # Convenient multilingual aliases
     "ajuda": _cmd_help,
@@ -752,6 +786,12 @@ COMMAND_HANDLERS: dict[str, Any] = {
     "propuestas": _PROPOSALS_CMD,
     "vagas": _JOBS_CMD,
     "trabajos": _JOBS_CMD,
+    "faturas": _cmd_invoices,
+    "facturas": _cmd_invoices,
+    "relatorios": _STATS_CMD,
+    "relatorio": _STATS_CMD,
+    "informes": _STATS_CMD,
+    "reportes": _STATS_CMD,
     "conectar": _CONNECT_CMD,
 }
 
@@ -1029,7 +1069,7 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
     if data.startswith("rem_") and await _handle_reminder_callback(query, adapter, chat_id, data, lang):
         return True
 
-    prompt = ACTION_PROMPTS.get(data, "")
+    prompt = _i18n.t("cmd_invoices_prompt", lang=lang) if data == "up:invoices" else ACTION_PROMPTS.get(data, "")
     if not prompt:
         await _answer_callback(query, _i18n.t("cb_done", lang=lang))
         return True
@@ -1089,11 +1129,53 @@ def install_callback_handler(adapter: Any) -> bool:
     return True
 
 
+async def sync_telegram_menu(bot: Any) -> None:
+    """Push slash commands and activate Telegram's ≡ Menu button (best-effort)."""
+    if bot is None:
+        return
+    if hasattr(bot, "set_my_commands"):
+        with contextlib.suppress(Exception):
+            try:
+                from telegram import (
+                    BotCommand,
+                    BotCommandScopeAllGroupChats,
+                    BotCommandScopeAllPrivateChats,
+                    BotCommandScopeDefault,
+                )
+
+                cmds: Any = [BotCommand(c, d) for c, d in _TELEGRAM_COMMANDS]
+                scopes: tuple[Any, ...] = (
+                    BotCommandScopeDefault(),
+                    BotCommandScopeAllPrivateChats(),
+                    BotCommandScopeAllGroupChats(),
+                )
+            except Exception:
+                cmds = [{"command": c, "description": d} for c, d in _TELEGRAM_COMMANDS]
+                scopes = (
+                    {"type": "default"},
+                    {"type": "all_private_chats"},
+                    {"type": "all_group_chats"},
+                )
+            for scope in scopes:
+                with contextlib.suppress(Exception):
+                    await bot.set_my_commands(cmds, scope=scope)
+    if hasattr(bot, "set_chat_menu_button"):
+        with contextlib.suppress(Exception):
+            try:
+                from telegram import MenuButtonCommands
+
+                menu_btn: Any = MenuButtonCommands()
+            except Exception:
+                menu_btn = {"type": "commands"}
+            await bot.set_chat_menu_button(menu_button=menu_btn)
+
+
 def _schedule_menu_sync(adapter: Any) -> None:
     if adapter is None or id(adapter) in _MENU_SYNC_SCHEDULED:
         return
-    bot = getattr(adapter, "_bot", None) or getattr(adapter, "bot", None)
-    if bot is None or not hasattr(bot, "set_my_commands"):
+    app = getattr(adapter, "_app", None) or getattr(adapter, "app", None)
+    bot = getattr(adapter, "_bot", None) or getattr(adapter, "bot", None) or getattr(app, "bot", None)
+    if bot is None or not (hasattr(bot, "set_my_commands") or hasattr(bot, "set_chat_menu_button")):
         return
     try:
         loop = asyncio.get_running_loop()
@@ -1103,22 +1185,7 @@ def _schedule_menu_sync(adapter: Any) -> None:
 
     async def _push() -> None:
         await asyncio.sleep(4.0)
-        with contextlib.suppress(Exception):
-            from telegram import (
-                BotCommand,
-                BotCommandScopeAllGroupChats,
-                BotCommandScopeAllPrivateChats,
-                BotCommandScopeDefault,
-            )
-
-            cmds = [BotCommand(c, d) for c, d in _TELEGRAM_COMMANDS]
-            for scope in (
-                BotCommandScopeDefault(),
-                BotCommandScopeAllPrivateChats(),
-                BotCommandScopeAllGroupChats(),
-            ):
-                with contextlib.suppress(Exception):
-                    await bot.set_my_commands(cmds, scope=scope)
+        await sync_telegram_menu(bot)
 
     task = loop.create_task(_push())
     _BG_TASKS.add(task)
@@ -1162,7 +1229,7 @@ def wire_telegram_ux(app: Any = None, adapter: Any = None) -> bool:
     if adapter is None and app is not None:
         from types import SimpleNamespace
 
-        adapter = SimpleNamespace(_app=app, send=None)
+        adapter = SimpleNamespace(_app=app, _bot=getattr(app, "bot", None), send=None)
     if adapter is None:
         return False
     ensure_telegram_ux_hooks(adapter)
@@ -1207,6 +1274,7 @@ async def on_pre_gateway_dispatch(
     if adapter is not None:
         ensure_telegram_ux_hooks(adapter)
         install_callback_handler(adapter)
+        _schedule_menu_sync(adapter)
 
     if _leak.is_stt_transcript_echo(text):
         return None

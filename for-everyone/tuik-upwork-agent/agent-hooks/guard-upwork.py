@@ -43,13 +43,15 @@ MAX_TOOL_CALL_DEPTH = 3
 DUPLICATE_WINDOW_SEC = 10 * 60
 DEFAULT_SCOPE = "default"
 
-# ── Custom Upwork Tools (18) ─────────────────────────────────────────────────────────────────
+# ── Custom Upwork Tools (20) ─────────────────────────────────────────────────────────────────
 
 UPWORK_CUSTOM_TOOLS = frozenset({
     "up_upwork_auth_start",
     "up_upwork_auth_complete",
     "up_generate_report",
     "up_stop_report_server",
+    "up_read_invoice_file",
+    "up_export_transactions_csv",
     "up_connect_app",
     "up_list_connections",
     "up_crm_sync_contact",
@@ -71,6 +73,8 @@ REPORT_TOOLS_NO_HITL = frozenset({
     "up_stop_report_server",
     "up_upwork_auth_start",
     "up_upwork_auth_complete",
+    "up_read_invoice_file",
+    "up_export_transactions_csv",
 })
 
 # ── Upwork MCP Tools (canonicalized to upwork__* / mcp__upwork__*_resource*) ────────────────
@@ -428,13 +432,18 @@ def _allowed_local_roots() -> tuple[Path, ...]:
     candidates = [
         PROFILE_DIR / "image_cache",
         PROFILE_DIR / "audio_cache",
+        PROFILE_DIR / "document_cache",
+        PROFILE_DIR / "media",
+        PROFILE_DIR / "downloads",
         PROFILE_DIR / "cache",
         PROFILE_DIR / "workspace" / "reports",
         PROFILE_DIR / "workspace" / "uploads",
         PROFILE_DIR / "workspace" / "exports",
         PROFILE_DIR / "workspace",
         Path.home() / ".hermes" / "cache" / "images",
+        Path.home() / ".hermes" / "cache" / "documents",
         Path.home() / ".hermes" / "image_cache",
+        Path.home() / ".hermes" / "document_cache",
     ]
     roots: list[Path] = []
     for c in candidates:
@@ -589,7 +598,7 @@ def _check_path_smuggling(canon_name: str, args: dict[str, Any]) -> str | None:
     skip_keys: frozenset[str] = frozenset()
     if canon_name == "vision_analyze":
         skip_keys = frozenset({"image_url", "image_path", "path", "url", "file_path", "images"})
-    elif canon_name == "up_ingest_stats":
+    elif canon_name in {"up_ingest_stats", "up_read_invoice_file"}:
         skip_keys = frozenset({"file_path", "csv_path", "path", "image_path"})
     filtered = {k: v for k, v in args.items() if k not in skip_keys} if skip_keys else args
     check_config = canon_name not in _FREE_TEXT_TOOLS
@@ -961,7 +970,7 @@ def _validate_single_call(
         return _check_web_extract(args)
     if canon == "vision_analyze":
         return _check_vision_analyze(args)
-    if canon == "up_ingest_stats":
+    if canon in {"up_ingest_stats", "up_read_invoice_file"}:
         return _check_ingest_stats(args)
     if canon == "delegate_task":
         return _check_delegate_task(args)
