@@ -154,6 +154,40 @@ jobs:
               assert '"user-job"' in cron_p.read_text(encoding="utf-8"), f"{slug} cron/jobs.json overwritten"
 
           assert (sb / ".hermes/profiles/default/sentinel.txt").read_text(encoding="utf-8") == "DO_NOT_TOUCH\n"
-          print("Fresh install (Tier-1 + Tier-2) + --upgrade sandbox E2E PASS across all 3 categories.")
+
+          # Verify tailored command stops immediately with zero prompts when already installed
+          comp_dir = sb / ".hermes/profiles/tuik-competitor-analysis-agent"
+          (comp_dir / ".tuik_setup_state.json").write_text(
+              '{"status": "complete", "slug": "tuik-competitor-analysis-agent", "completed_steps": ["launch"]}\n',
+              encoding="utf-8",
+          )
+          dup_res = subprocess.run(
+              ["bash", "install.sh", "tuik-competitor-analysis-agent", "--home", str(sb)],
+              input="",
+              capture_output=True,
+              text=True,
+              start_new_session=True,
+              check=True,
+          )
+          assert "Onboarding stopped because Competitor Analysis Agent is already installed." in dup_res.stdout
+          assert "Choose 1 or 2" not in dup_res.stdout
+
+          # Verify general command presents categories first, isolates chosen category, and supports Back (0)
+          sb_cat = sb / "cat-test-home"
+          sb_cat.mkdir(parents=True, exist_ok=True)
+          gen_res = subprocess.run(
+              ["bash", "install.sh", "--dry-run", "--lang", "en-US", "--home", str(sb_cat)],
+              input="2\n0\n1\n2\n",
+              capture_output=True,
+              text=True,
+              start_new_session=True,
+              check=True,
+          )
+          assert "Choose a category" in gen_res.stdout
+          assert "Back to categories" in gen_res.stdout
+          assert "Project Manager Agent" in gen_res.stdout
+          assert "Selected LinkedIn Agent" in gen_res.stdout
+
+          print("Fresh install (Tier-1 + Tier-2), --upgrade, already-installed stop, and category-first E2E PASS.")
           PY
           rm -rf "$SANDBOX"

@@ -42,7 +42,7 @@ try:
 except ImportError:  # pragma: no cover - Windows fallback
     termios = None  # type: ignore[assignment]
 
-HERMES_INSTALL_CMD = "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash"
+HERMES_INSTALL_CMD = "curl -fsSL https://hermes-agent.nousresearch.com/install.sh | bash -s -- --skip-setup --no-gateway-service"
 UV_INSTALL_CMD = "curl -LsSf https://astral.sh/uv/install.sh | sh"
 TUIK_RELAY_BASE_URL = os.environ.get("TUIK_RELAY_BASE_URL", "https://tuik.ai/brain-relay").rstrip("/")
 
@@ -1656,7 +1656,7 @@ def find_uv_binary(home_dir: Path) -> str | None:
     if direct:
         return direct
     for base in dict.fromkeys((home_dir, Path.home())):
-        for rel in ((".local", "bin", "uv"), (".cargo", "bin", "uv")):
+        for rel in ((".local", "bin", "uv"), (".cargo", "bin", "uv"), (".hermes", "bin", "uv")):
             local_uv = base.joinpath(*rel)
             if local_uv.is_file() and os.access(local_uv, os.X_OK):
                 return str(local_uv)
@@ -1670,6 +1670,9 @@ def find_uv_binary(home_dir: Path) -> str | None:
             for m in matches:
                 if m.is_file() and os.access(m, os.X_OK):
                     return str(m)
+    for system_uv in ("/opt/homebrew/bin/uv", "/usr/local/bin/uv"):
+        if os.path.isfile(system_uv) and os.access(system_uv, os.X_OK):
+            return system_uv
     return None
 
 
@@ -1933,14 +1936,112 @@ def find_hermes_venv_python(hermes_bin: str | None, home_dir: Path) -> str:
     return sys.executable
 
 
+def _has_usable_git() -> bool:
+    git_bin = shutil.which("git")
+    if not git_bin:
+        return False
+    if sys.platform == "darwin" and git_bin == "/usr/bin/git":
+        try:
+            chk = subprocess.run(
+                ["xcode-select", "-p"],
+                capture_output=True,
+                timeout=5,
+                check=False,
+            )
+            if chk.returncode != 0:
+                return False
+        except Exception:
+            return False
+    try:
+        res = subprocess.run(
+            [git_bin, "--version"],
+            capture_output=True,
+            timeout=5,
+            check=False,
+        )
+        return res.returncode == 0
+    except Exception:
+        return False
+
+
+def _ensure_git_installed() -> bool:
+    """Ensure git is available before installing the agent engine."""
+    if _has_usable_git():
+        return True
+
+    if sys.platform == "darwin":
+        brew_bin = shutil.which("brew") or (
+            "/opt/homebrew/bin/brew" if os.path.isfile("/opt/homebrew/bin/brew")
+            else "/usr/local/bin/brew" if os.path.isfile("/usr/local/bin/brew")
+            else None
+        )
+        if brew_bin:
+            print("  Installing git automatically via Homebrew...")
+            env = {**os.environ, "HOMEBREW_NO_AUTO_UPDATE": "1"}
+            subprocess.run([brew_bin, "install", "git"], env=env, capture_output=True, check=False)
+            if _has_usable_git():
+                return True
+        if shutil.which("xcode-select"):
+            print("  Installing Apple Command Line Tools (one-time macOS prerequisite)...")
+            print("  Click Install in the macOS window if prompted. Setup will continue automatically.")
+            subprocess.run(["xcode-select", "--install"], capture_output=True, check=False)
+            deadline = time.time() + 900
+            while time.time() < deadline:
+                if _has_usable_git():
+                    return True
+                time.sleep(3)
+        return _has_usable_git()
+
+    if sys.platform.startswith("linux"):
+        sudo = _sudo_prefix()
+        if sudo:
+            try:
+                chk = subprocess.run(["sudo", "-n", "true"], capture_output=True, timeout=3, check=False)
+                if chk.returncode != 0:
+                    return False
+            except Exception:
+                return False
+        if shutil.which("apt-get"):
+            env = {**os.environ, "DEBIAN_FRONTEND": "noninteractive"}
+            subprocess.run([*sudo, "apt-get", "update", "-qq"], env=env, capture_output=True, check=False)
+            subprocess.run([*sudo, "apt-get", "install", "-y", "-qq", "git"], env=env, capture_output=True, check=False)
+        elif shutil.which("dnf"):
+            subprocess.run([*sudo, "dnf", "install", "-y", "-q", "git"], capture_output=True, check=False)
+        elif shutil.which("yum"):
+            subprocess.run([*sudo, "yum", "install", "-y", "-q", "git"], capture_output=True, check=False)
+        elif shutil.which("pacman"):
+            subprocess.run([*sudo, "pacman", "-Sy", "--noconfirm", "git"], capture_output=True, check=False)
+        elif shutil.which("apk"):
+            subprocess.run([*sudo, "apk", "add", "--no-cache", "git"], capture_output=True, check=False)
+        return _has_usable_git()
+
+    return False
+
+
+def _ensure_uv_binary(home_dir: Path) -> str | None:
+    uv_bin = find_uv_binary(home_dir)
+    if uv_bin:
+        return uv_bin
+    subprocess.run(
+        ["bash", "-lc", UV_INSTALL_CMD],
+        stdin=subprocess.DEVNULL,
+        capture_output=True,
+        text=True,
+        check=False,
+    )
+    return find_uv_binary(home_dir)
+
+
 def install_python_packages(py_target: str, deps: list[str], home_dir: Path) -> bool:
-    """Install plugin Python dependencies into Hermes's active venv (uv-aware + pip fallback)."""
+    """Install plugin Python dependencies into the active runtime (uv-aware + pip fallback)."""
     if not deps:
         return True
+    uv_env = {**os.environ, "UV_NO_CONFIG": "1", "UV_NO_PROJECT": "1"}
     uv_bin = find_uv_binary(home_dir)
     if uv_bin:
         res = subprocess.run(
             [uv_bin, "pip", "install", "--quiet", "--python", py_target, *deps],
+            env=uv_env,
             check=False,
         )
         if res.returncode == 0:
@@ -1949,7 +2050,18 @@ def install_python_packages(py_target: str, deps: list[str], home_dir: Path) -> 
         [py_target, "-m", "pip", "install", "-q", *deps],
         check=False,
     )
-    return res.returncode == 0
+    if res.returncode == 0:
+        return True
+    if not uv_bin:
+        uv_bin = _ensure_uv_binary(home_dir)
+        if uv_bin:
+            res = subprocess.run(
+                [uv_bin, "pip", "install", "--quiet", "--python", py_target, *deps],
+                env=uv_env,
+                check=False,
+            )
+            return res.returncode == 0
+    return False
 
 
 # Paths preserved verbatim during --upgrade so user secrets, settings, DBs, and notes are never overwritten.
@@ -2161,7 +2273,13 @@ def stage_isolated_profile(
 # ── Wizard Steps ──────────────────────────────────────────────────────────────────────────────
 
 
-def step_0_vps_check(catalog: dict[str, Any], io: PromptIO, *, dry_run: bool) -> bool:
+def step_0_vps_check(
+    catalog: dict[str, Any],
+    io: PromptIO,
+    *,
+    dry_run: bool,
+    target_agent: dict[str, Any] | None = None,
+) -> bool:
     print_step(0, 5, "Where will this agent run?")
     print("  Your agent runs privately on your own computer or a small 24/7 server.")
     print("  A 24/7 server keeps Telegram and Slack replies instant even when your laptop is closed.")
@@ -2184,10 +2302,210 @@ def step_0_vps_check(catalog: dict[str, Any], io: PromptIO, *, dry_run: bool) ->
     print("  3. I want to grab a 24/7 server first and come back")
     choice = io.ask("  Choose 1, 2, or 3", default="1")
     if choice == "3":
+        rerun_cmd = (
+            f"{catalog['install_command']} -s -- {target_agent['slug']}"
+            if target_agent is not None
+            else catalog["install_command"]
+        )
         print("\n  Grab a server from one of the links above, sign in to it, and run this command again:")
-        print(f"    {bold(catalog['install_command'])}\n")
+        print(f"    {bold(rerun_cmd)}\n")
         return False
     return True
+
+
+def _build_category_groups(catalog: dict[str, Any]) -> list[tuple[dict[str, Any], list[dict[str, Any]]]]:
+    by_cat: dict[str, list[dict[str, Any]]] = {}
+    for ag in catalog.get("agents", []):
+        by_cat.setdefault(str(ag.get("category") or "other"), []).append(ag)
+
+    groups: list[tuple[dict[str, Any], list[dict[str, Any]]]] = []
+    seen_ids: set[str] = set()
+    for cat in catalog.get("categories", []):
+        cat_id = str(cat.get("id") or "")
+        cat_agents = by_cat.get(cat_id, [])
+        if cat_agents:
+            groups.append((cat, cat_agents))
+            seen_ids.add(cat_id)
+
+    for cat_id, cat_agents in by_cat.items():
+        if cat_id not in seen_ids and cat_agents:
+            fallback_cat = {
+                "id": cat_id,
+                "label": cat_agents[0].get("category_label") or cat_id.replace("-", " ").title(),
+                "description": "",
+            }
+            groups.append((fallback_cat, cat_agents))
+    return groups
+
+
+def resolve_category(
+    groups: list[tuple[dict[str, Any], list[dict[str, Any]]]],
+    raw_query: str,
+) -> tuple[dict[str, Any], list[dict[str, Any]]] | None:
+    q = " ".join((raw_query or "").strip().lower().replace("_", "-").split())
+    if not q:
+        return None
+    q_nodash = q.replace("-", " ")
+    for cat, agents in groups:
+        cat_id = str(cat.get("id") or "").strip().lower()
+        cat_label = str(cat.get("label") or "").strip().lower()
+        short_id = cat_id[4:] if cat_id.startswith("for-") else cat_id
+        short_label = cat_label[4:] if cat_label.startswith("for ") else cat_label
+        candidates = {
+            cat_id,
+            cat_id.replace("-", " "),
+            cat_label,
+            short_id,
+            short_id.replace("-", " "),
+            short_label,
+        }
+        if q in candidates or q_nodash in candidates:
+            return cat, agents
+    return None
+
+
+def _pick_agent_from_category(
+    catalog: dict[str, Any],
+    cat: dict[str, Any],
+    cat_agents: list[dict[str, Any]],
+    io: PromptIO,
+    effective_home: Path,
+    *,
+    allow_back: bool = True,
+) -> dict[str, Any] | None:
+    """Display agents for a single category (with automatic pagination/search for large lists)."""
+    arrow = _sym("→", "->")
+    page_size = 10
+    use_paging = len(cat_agents) > 12
+    page = 0
+    query = ""
+
+    while True:
+        if query:
+            q_low = query.lower()
+            visible = [
+                ag for ag in cat_agents
+                if q_low in ag["title"].lower()
+                or q_low in ag["slug"].lower()
+                or q_low in ag.get("one_liner", "").lower()
+            ]
+        else:
+            visible = cat_agents
+
+        total_visible = len(visible)
+        total_pages = max(1, (total_visible + page_size - 1) // page_size) if use_paging else 1
+        page = max(0, min(page, total_pages - 1))
+
+        if use_paging:
+            start = page * page_size
+            end = min(start + page_size, total_visible)
+            page_agents = visible[start:end]
+        else:
+            start = 0
+            end = total_visible
+            page_agents = visible
+
+        header_meta = f"{total_visible} {'agent' if total_visible == 1 else 'agents'}"
+        if use_paging and total_pages > 1:
+            header_meta = f"showing {start + 1}-{end} of {total_visible}"
+        if query:
+            header_meta = f"filter '{query}': {header_meta}"
+
+        print()
+        print(bold(cyan(f"  {cat['label']}")) + dim(f" ({header_meta})"))
+        if cat.get("description") and not query:
+            print(dim(f"  {cat['description']}"))
+        print()
+
+        if not page_agents:
+            print(yellow(f"  No agents matched '{query}' in {cat['label']}."))
+        else:
+            for offset, ag in enumerate(page_agents, start=start + 1):
+                channels = " / ".join(c.title() for c in ag["channels"])
+                status_badge = _agent_status_badge(effective_home, ag)
+                print(f"    {bold(str(offset))}. {bold(ag['title'])} {dim(f'[{channels}]')}{status_badge}")
+                print(f"       {ag['one_liner']}")
+
+        print()
+        if use_paging and total_pages > 1:
+            nav_parts: list[str] = []
+            if page > 0:
+                nav_parts.append("p = previous page")
+            if page + 1 < total_pages:
+                nav_parts.append("n = next page")
+            nav_parts.append("type a word to filter")
+            print(dim("    " + " | ".join(nav_parts)))
+        if query:
+            print(f"    {bold('0')}. Clear filter")
+            print()
+        elif allow_back:
+            print(f"    {bold('0')}. Back to categories")
+            print()
+
+        default_choice = str(start + 1) if page_agents else "0"
+        if query:
+            prompt_text = f"  Pick a number (1-{total_visible}) or 0 to clear filter" if total_visible else "  Enter 0 to clear filter"
+        elif allow_back:
+            prompt_text = f"  Pick an agent (1-{total_visible}, or 0 for categories)"
+        else:
+            prompt_text = f"  Pick an agent (1-{total_visible})"
+
+        raw = io.ask(prompt_text, default=default_choice).strip()
+        raw_low = raw.lower()
+
+        if raw_low in ("0", "b", "back", "categories"):
+            if query:
+                query = ""
+                page = 0
+                continue
+            if allow_back:
+                return None
+
+        if use_paging and raw_low in ("n", "next"):
+            if page + 1 < total_pages:
+                page += 1
+            else:
+                print(yellow("  Already on the last page."))
+            continue
+
+        if use_paging and raw_low in ("p", "prev", "previous"):
+            if page > 0:
+                page -= 1
+            else:
+                print(yellow("  Already on the first page."))
+            continue
+
+        if raw.isdigit():
+            num = int(raw)
+            if 1 <= num <= total_visible:
+                chosen = visible[num - 1]
+                print(f"  {green(arrow)} Selected {bold(chosen['title'])}")
+                return chosen
+            print(yellow(f"  Please enter a number from 1 to {total_visible}" + (", or 0 to go back." if allow_back else ".")))
+            continue
+
+        # Direct match by exact slug or alias (within this category or globally)
+        found = resolve_agent(catalog, raw)
+        if found is not None:
+            print(f"  {green(arrow)} Selected {bold(found['title'])}")
+            return found
+
+        if use_paging:
+            query = raw
+            page = 0
+            continue
+
+        # Allow substring match within this category if unambiguous
+        sub_matches = [
+            ag for ag in visible
+            if raw_low in ag["title"].lower() or raw_low in ag["slug"].lower()
+        ]
+        if len(sub_matches) == 1:
+            chosen = sub_matches[0]
+            print(f"  {green(arrow)} Selected {bold(chosen['title'])}")
+            return chosen
+
+        print(yellow(f"  Please enter a number from 1 to {total_visible}" + (", or 0 to go back." if allow_back else ".")))
 
 
 def step_1_pick_agent(
@@ -2195,6 +2513,7 @@ def step_1_pick_agent(
     io: PromptIO,
     requested: str | None,
     home_dir: Path | None = None,
+    requested_category: str | None = None,
 ) -> dict[str, Any]:
     arrow = _sym("→", "->")
     effective_home = home_dir if home_dir is not None else Path.home()
@@ -2214,38 +2533,77 @@ def step_1_pick_agent(
         print(red("  Pass --agent <name> when running in automated mode."), file=sys.stderr)
         raise SystemExit(2)
 
-    print_step(1, 5, "Pick a free Tuik agent")
-    print()
-    by_cat: dict[str, list[dict[str, Any]]] = {}
-    for ag in catalog["agents"]:
-        by_cat.setdefault(ag["category"], []).append(ag)
+    groups = _build_category_groups(catalog)
+    if not groups:
+        print(red("  No agents found in catalog."), file=sys.stderr)
+        raise SystemExit(2)
 
-    ordered: list[dict[str, Any]] = []
-    idx = 1
-    for cat in catalog["categories"]:
-        print(bold(cyan(f"  {cat['label']}")) + dim(f" ({cat['description']})"))
-        for ag in by_cat.get(cat["id"], []):
-            channels = " / ".join(c.title() for c in ag["channels"])
-            status_badge = _agent_status_badge(effective_home, ag)
-            print(f"    {bold(str(idx))}. {bold(ag['title'])} {dim(f'[{channels}]')}{status_badge}")
-            print(f"       {ag['one_liner']}")
-            ordered.append(ag)
-            idx += 1
-        print()
+    # If the user passed --category, jump directly into that category (still allowing 0 -> Back to categories)
+    preselected: tuple[dict[str, Any], list[dict[str, Any]]] | None = None
+    if requested_category:
+        preselected = resolve_category(groups, requested_category)
+        if preselected is None:
+            valid = ", ".join(cat["id"] for cat, _ in groups)
+            print(red(f"\n  Could not find category '{requested_category}'. Available categories: {valid}"))
+            raise SystemExit(2)
+
+    if len(groups) == 1:
+        cat, cat_agents = groups[0]
+        print_step(1, 5, "Pick a free Tuik agent")
+        picked = _pick_agent_from_category(catalog, cat, cat_agents, io, effective_home, allow_back=False)
+        assert picked is not None
+        return picked
 
     while True:
-        raw = io.ask(f"  Pick a number (1-{len(ordered)})", default="1")
-        if raw.isdigit():
-            num = int(raw)
-            if 1 <= num <= len(ordered):
-                chosen = ordered[num - 1]
-                print(f"  {green(arrow)} Selected {bold(chosen['title'])}")
-                return chosen
-        found = resolve_agent(catalog, raw)
-        if found is not None:
-            print(f"  {green(arrow)} Selected {bold(found['title'])}")
-            return found
-        print(yellow(f"  Please enter a number from 1 to {len(ordered)}."))
+        if preselected is not None:
+            selected_cat, selected_agents = preselected
+            preselected = None
+            print_step(1, 5, "Pick a free Tuik agent")
+        else:
+            print_step(1, 5, "Choose a category")
+            print()
+            for idx, (cat, cat_agents) in enumerate(groups, start=1):
+                total_in_cat = len(cat_agents)
+                installed_in_cat = sum(
+                    1 for ag in cat_agents if get_agent_install_status(effective_home, ag) == "installed"
+                )
+                count_text = f"{total_in_cat} {'agent' if total_in_cat == 1 else 'agents'}"
+                if installed_in_cat > 0:
+                    count_text += f", {installed_in_cat} installed"
+                print(f"    {bold(str(idx))}. {bold(cyan(cat['label']))} {dim(f'({count_text})')}")
+                if cat.get("description"):
+                    print(f"       {cat['description']}")
+            print()
+
+            selected_cat = None
+            selected_agents = []
+            while selected_cat is None:
+                raw_cat = io.ask(f"  Pick a category (1-{len(groups)})", default="1").strip()
+                if raw_cat.isdigit():
+                    cnum = int(raw_cat)
+                    if 1 <= cnum <= len(groups):
+                        selected_cat, selected_agents = groups[cnum - 1]
+                        break
+                cat_match = resolve_category(groups, raw_cat)
+                if cat_match is not None:
+                    selected_cat, selected_agents = cat_match
+                    break
+                direct_agent = resolve_agent(catalog, raw_cat)
+                if direct_agent is not None:
+                    print(f"  {green(arrow)} Selected {bold(direct_agent['title'])}")
+                    return direct_agent
+                print(yellow(f"  Please enter a number from 1 to {len(groups)}."))
+
+        picked = _pick_agent_from_category(
+            catalog,
+            selected_cat,
+            selected_agents,
+            io,
+            effective_home,
+            allow_back=True,
+        )
+        if picked is not None:
+            return picked
 
 
 def _render_language_grid() -> None:
@@ -2364,6 +2722,8 @@ def step_1b_pick_language(
 
 def _uv_tool_env(home_dir: Path) -> dict[str, str]:
     env = dict(os.environ)
+    env["UV_NO_CONFIG"] = "1"
+    env["UV_NO_PROJECT"] = "1"
     if home_dir.resolve() != Path.home().resolve():
         env["UV_TOOL_BIN_DIR"] = str(home_dir / ".local" / "bin")
         env["UV_TOOL_DIR"] = str(home_dir / ".local" / "share" / "uv" / "tools")
@@ -2878,7 +3238,7 @@ def _setup_tuikbrain_engine(io: PromptIO, *, home_dir: Path, dry_run: bool) -> N
         print("\n  Second Brain Agent stores your notes privately on your own machine.")
         if dry_run or io.non_interactive:
             print(dim("  [preview] Would install Second Brain note storage."))
-        elif io.confirm("  Install Second Brain note storage now?", default=True):
+        else:
             print("  Installing Second Brain note storage...")
             tb_bin = _install_tuikbrain_cli(home_dir)
             if tb_bin:
@@ -2887,9 +3247,6 @@ def _setup_tuikbrain_engine(io: PromptIO, *, home_dir: Path, dry_run: bool) -> N
                 print(yellow("  Could not finish installing Second Brain note storage right now."))
                 print("  Setup guide: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
                 return
-        else:
-            print("  You can set it up anytime later: " + cyan("https://github.com/Tuik-AI/tuikbrain"))
-            return
 
     _prepare_tuikbrain_database(io, home_dir=home_dir, dry_run=dry_run)
 
@@ -2973,10 +3330,11 @@ def step_2_engine_check(
     if hermes_bin:
         print(green(f"  {ok_sym} The agent engine is already installed."))
     else:
-        print(yellow("  We need to install the free engine that runs your agent (takes about 1 minute)."))
+        print("  Installing the free engine that runs your agent (takes about 1 minute)...")
         if dry_run or io.non_interactive:
             print(dim("  [preview] Would install the agent engine."))
-        elif io.confirm("  Install it now?", default=True):
+        else:
+            _ensure_git_installed()
             res = subprocess.run(["bash", "-lc", HERMES_INSTALL_CMD], check=False)
             if res.returncode != 0:
                 print(yellow("  Engine setup did not finish cleanly. You can re-run setup anytime to retry."))
@@ -2992,7 +3350,8 @@ def step_2_engine_check(
         py_target = find_hermes_venv_python(hermes_bin, home_dir)
         if dry_run or io.non_interactive:
             print(dim(f"  [preview] Would install extra components needed for {agent['title']}."))
-        elif io.confirm(f"  Install the extra components needed for {agent['title']} now?", default=True):
+        else:
+            print(f"  Installing extra components needed for {agent['title']}...")
             if install_python_packages(py_target, pip_deps, home_dir):
                 print(green(f"  {ok_sym} Extra components for {agent['title']} are ready."))
             else:
@@ -3795,6 +4154,7 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     )
     parser.add_argument("positional_agent", nargs="?", default=None, help="Agent name (e.g. linkedin, recruiter, parenting)")
     parser.add_argument("--agent", "-a", dest="agent_flag", default=None, help="Agent name to install")
+    parser.add_argument("--category", "-c", dest="category", default=None, help="Pre-select an agent category (e.g. for-founders, for-companies, for-everyone)")
     parser.add_argument("--lang", "-l", dest="lang", default=None, help="Default language (any of 29 built-in languages like de-DE, pt-BR, es-MX, ja-JP, ko-KR, or any other language name)")
     parser.add_argument("--channel", default=None, help="Chat app for dual-channel agents: telegram, slack, or telegram,slack")
     parser.add_argument("--home", type=Path, default=None, help="Custom home directory for testing")
@@ -3875,7 +4235,13 @@ def main(argv: list[str] | None = None) -> int:
     io = PromptIO(non_interactive=args.non_interactive)
     try:
         if args.upgrade:
-            agent = step_1_pick_agent(catalog, io, requested_agent, home_dir=home_dir)
+            agent = step_1_pick_agent(
+                catalog,
+                io,
+                requested_agent,
+                home_dir=home_dir,
+                requested_category=args.category,
+            )
             return _run_safe_upgrade(catalog_dir, agent, home_dir, io, args.dry_run, write_files)
 
         agent: dict[str, Any] | None = None
@@ -3890,19 +4256,13 @@ def main(argv: list[str] | None = None) -> int:
             target_status = get_agent_install_status(home_dir, target_agent)
             if target_status == "installed":
                 _print_already_installed_notice(target_agent)
-                if io.non_interactive or args.dry_run:
-                    print("  To update it without touching your keys, settings, or history, run setup with --upgrade.\n")
-                    return 0
-                print(f"  1. Update {target_agent['title']} safely (keeps your keys, settings, and history)")
-                print("  2. Exit and keep my current setup as is")
-                while True:
-                    dup_choice = io.ask("  Choose 1 or 2", default="2").strip()
-                    if dup_choice in ("1", "2"):
-                        break
-                    print(yellow("  Please enter 1 or 2."))
-                if dup_choice == "1":
-                    return _run_safe_upgrade(catalog_dir, target_agent, home_dir, io, args.dry_run, write_files)
-                print(dim(f"\n  Kept your current {target_agent['title']} setup as is.\n"))
+                print(f"  Onboarding stopped because {target_agent['title']} is already installed.")
+                print(
+                    dim(
+                        f"  To update it safely later, run: "
+                        f"curl -fsSL https://tuik.ai/install.sh | bash -s -- --agent {target_agent['slug']} --upgrade\n"
+                    )
+                )
                 return 0
             if target_status == "incomplete":
                 resume_action = _prompt_resume_action(
@@ -3922,6 +4282,16 @@ def main(argv: list[str] | None = None) -> int:
                     if write_files and not args.dry_run:
                         _remove_setup_state(home_dir / ".hermes" / "profiles" / target_agent["slug"])
                     resuming = False
+            else:
+                # Direct tailored command for a fresh install: point straight to the agent without asking
+                arrow = _sym("→", "->")
+                cat_label = target_agent["category_label"]
+                print(f"\n  {green(arrow)} Selected agent: {bold(target_agent['title'])} {dim(f'({cat_label})')}")
+                print(f"    {target_agent['one_liner']}")
+                if not step_0_vps_check(catalog, io, dry_run=args.dry_run, target_agent=target_agent):
+                    return 0
+                print_step(1, 5, f"Configure {target_agent['title']}")
+                agent = target_agent
         else:
             if io.non_interactive:
                 print(red("  Pass --agent <name> when running in automated mode."), file=sys.stderr)
@@ -3949,7 +4319,13 @@ def main(argv: list[str] | None = None) -> int:
                         break
                     print(yellow("  Please enter 1 or 2."))
                 if all_choice == "1":
-                    agent_to_update = step_1_pick_agent(catalog, io, None, home_dir=home_dir)
+                    agent_to_update = step_1_pick_agent(
+                        catalog,
+                        io,
+                        None,
+                        home_dir=home_dir,
+                        requested_category=args.category,
+                    )
                     return _run_safe_upgrade(catalog_dir, agent_to_update, home_dir, io, args.dry_run, write_files)
                 print(dim("\n  No changes made. Your existing agents were kept as is.\n"))
                 return 0
@@ -3979,7 +4355,13 @@ def main(argv: list[str] | None = None) -> int:
                 return 0
 
             while True:
-                picked = step_1_pick_agent(catalog, io, requested_agent, home_dir=home_dir)
+                picked = step_1_pick_agent(
+                    catalog,
+                    io,
+                    None,
+                    home_dir=home_dir,
+                    requested_category=args.category,
+                )
                 picked_status = get_agent_install_status(home_dir, picked)
                 if picked_status == "not_installed":
                     agent = picked
