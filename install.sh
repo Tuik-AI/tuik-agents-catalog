@@ -11,8 +11,8 @@
 #   curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-linkedin-agent
 #   curl -fsSL https://tuik.ai/install.sh | bash -s -- --agent linkedin --lang pt-PT
 #
-# Safe in-place template upgrade (preserves .env, config.yaml, DBs, workspace):
-#   curl -fsSL https://tuik.ai/install.sh | bash -s -- --agent linkedin --upgrade
+# Safe in-place update (re-run the exact same install command; keeps your keys, settings, and history safe):
+#   curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-linkedin-agent
 #
 # Sandbox / dry-run test:
 #   bash install.sh --agent linkedin --lang pt-PT --dry-run --home /tmp/tuik-test-home

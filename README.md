@@ -32,14 +32,14 @@ curl -fsSL https://tuik.ai/install.sh | bash
 <details>
 <summary>More install options (pick one agent, set language, update, or inspect first)</summary>
 
-Jump straight to a specific agent, pick your language, or safely update an existing setup:
+Jump straight to a specific agent or pick your language:
 
 ```bash
 curl -fsSL https://tuik.ai/install.sh | bash -s -- tuik-linkedin-agent
 curl -fsSL https://tuik.ai/install.sh | bash -s -- --agent tuik-pm-agent --lang pt-PT
-curl -fsSL https://tuik.ai/install.sh | bash -s -- --agent tuik-linkedin-agent --upgrade
 ```
 
+- **Safe updates:** Already installed an agent? Run its exact same 1-line install command again to update it safely in place (your keys, settings, and history stay untouched).
 - **Telegram setup in 1 tap:** The guided installer gives you a single `@tuikmanagerbot` link to create your private bot in Telegram, hands the token directly to your machine (immediately wiping it from `tuik.ai`), and starts your bot live. Prefer zero contact with `tuik.ai` during setup? You can paste an existing Telegram bot token instead.
 - **Slack setup in 1 click:** For Slack agents, the installer opens a pre-filled Slack app link so you connect your workspace in minutes without editing config files.
 

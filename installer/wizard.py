@@ -1584,6 +1584,7 @@ def hydrate_profile_placeholders(
     home_dir: Path,
     *,
     skip_rel_paths: frozenset[str] = frozenset(),
+    skip_dirs: frozenset[str] = frozenset(),
 ) -> int:
     """Replace __HERMES_PROFILE_DIR__ and __TUIKBRAIN_VAULT__ in config & scripts."""
     replacements = {
@@ -1591,9 +1592,15 @@ def hydrate_profile_placeholders(
         "__TUIKBRAIN_VAULT__": str(home_dir / "brain"),
     }
     hydrated_files = 0
-    for root_str, _, filenames in os.walk(profile_dir):
+    for root_str, dirnames, filenames in os.walk(profile_dir):
         root_path = Path(root_str)
         rel_root = root_path.relative_to(profile_dir)
+        if skip_dirs:
+            if rel_root == Path("."):
+                dirnames[:] = [d for d in dirnames if d not in skip_dirs]
+            elif rel_root.parts and rel_root.parts[0] in skip_dirs:
+                dirnames[:] = []
+                continue
         for fname in filenames:
             rel_posix = (rel_root / fname).as_posix() if rel_root != Path(".") else fname
             if rel_posix in skip_rel_paths:
@@ -2064,7 +2071,7 @@ def install_python_packages(py_target: str, deps: list[str], home_dir: Path) -> 
     return False
 
 
-# Paths preserved verbatim during --upgrade so user secrets, settings, DBs, and notes are never overwritten.
+# Paths preserved verbatim during in-place updates so user secrets, settings, DBs, and notes are never overwritten.
 UPGRADE_PROTECTED_FILES = frozenset({
     ".env",
     SETUP_STATE_FILENAME,
@@ -2089,6 +2096,35 @@ UPGRADE_PROTECTED_DIRS = frozenset({
     "pairing",
     "mcp-tokens",
 })
+
+
+def _replace_managed_dir(src_dir: Path, dest_dir: Path) -> None:
+    """Stage and atomically replace a catalog-managed directory without leaving stale files."""
+    if not src_dir.is_dir():
+        return
+    dest_dir.parent.mkdir(parents=True, exist_ok=True)
+    tmp_root = Path(tempfile.mkdtemp(prefix=f".tuik-upgrade-{dest_dir.name}-", dir=str(dest_dir.parent)))
+    staged = tmp_root / dest_dir.name
+    backup = tmp_root / "previous"
+    moved_old = False
+    try:
+        shutil.copytree(src_dir, staged)
+        if dest_dir.is_symlink() or dest_dir.is_file():
+            dest_dir.unlink()
+        elif dest_dir.exists():
+            os.replace(dest_dir, backup)
+            moved_old = True
+        os.replace(staged, dest_dir)
+        moved_old = False
+    except Exception:
+        if moved_old and backup.exists() and not dest_dir.exists():
+            try:
+                os.replace(backup, dest_dir)
+            except OSError:
+                pass
+        raise
+    finally:
+        shutil.rmtree(tmp_root, ignore_errors=True)
 
 
 def upgrade_isolated_profile(
@@ -2118,11 +2154,44 @@ def upgrade_isolated_profile(
         print(dim(f"  [preview] Would update {agent['title']} while keeping your keys, settings, and history safe."))
         return profile_dir
 
-    for root_str, _, filenames in os.walk(src_agent_dir):
+    # Cleanly replace catalog-managed directories so renamed or deleted template files never linger.
+    replaced_top_dirs: set[str] = set()
+    for managed_top in ("skills", "agent-hooks"):
+        src_managed = src_agent_dir / managed_top
+        if src_managed.is_dir() and managed_top not in UPGRADE_PROTECTED_DIRS:
+            _replace_managed_dir(src_managed, profile_dir / managed_top)
+            replaced_top_dirs.add(managed_top)
+
+    # Replace only catalog-owned subdirs under plugins/ and hooks/, preserving any user-added plugins/hooks.
+    replaced_nested_dirs: set[tuple[str, str]] = set()
+    for container_name in ("plugins", "hooks"):
+        src_container = src_agent_dir / container_name
+        if src_container.is_dir() and container_name not in UPGRADE_PROTECTED_DIRS:
+            dest_container = profile_dir / container_name
+            dest_container.mkdir(parents=True, exist_ok=True)
+            for child in sorted(src_container.iterdir()):
+                if child.is_dir() and child.name not in UPGRADE_PROTECTED_DIRS:
+                    _replace_managed_dir(child, dest_container / child.name)
+                    replaced_nested_dirs.add((container_name, child.name))
+
+    for root_str, dirnames, filenames in os.walk(src_agent_dir):
         root_path = Path(root_str)
         rel_root = root_path.relative_to(src_agent_dir)
-        if rel_root.parts and rel_root.parts[0] in UPGRADE_PROTECTED_DIRS:
+        if rel_root == Path("."):
+            dirnames[:] = [
+                d for d in sorted(dirnames)
+                if d not in UPGRADE_PROTECTED_DIRS and d not in replaced_top_dirs
+            ]
+        elif len(rel_root.parts) == 1 and rel_root.parts[0] in ("plugins", "hooks"):
+            parent_name = rel_root.parts[0]
+            dirnames[:] = [
+                d for d in sorted(dirnames)
+                if (parent_name, d) not in replaced_nested_dirs
+            ]
+        elif rel_root.parts and rel_root.parts[0] in UPGRADE_PROTECTED_DIRS:
+            dirnames[:] = []
             continue
+
         dest_root = profile_dir / rel_root
         dest_root.mkdir(parents=True, exist_ok=True)
         for fname in filenames:
@@ -2140,11 +2209,14 @@ def upgrade_isolated_profile(
         src_plugin = shared_src_root / plugin_rel
         dest_plugin = profile_dir / "plugins" / plugin_rel
         if src_plugin.is_dir():
-            if dest_plugin.exists():
-                shutil.rmtree(dest_plugin)
-            shutil.copytree(src_plugin, dest_plugin)
+            _replace_managed_dir(src_plugin, dest_plugin)
 
-    hydrate_profile_placeholders(profile_dir, home_dir, skip_rel_paths=UPGRADE_PROTECTED_FILES)
+    hydrate_profile_placeholders(
+        profile_dir,
+        home_dir,
+        skip_rel_paths=UPGRADE_PROTECTED_FILES,
+        skip_dirs=UPGRADE_PROTECTED_DIRS,
+    )
 
     for folder in ("agent-hooks", "scripts"):
         fdir = profile_dir / folder
@@ -2154,7 +2226,7 @@ def upgrade_isolated_profile(
                     os.chmod(item, 0o755)
 
     env_file = profile_dir / ".env"
-    if env_file.is_file():
+    if env_file.is_file() and (env_file.stat().st_mode & 0o777) != 0o600:
         os.chmod(env_file, 0o600)
 
     tag = "[preview] Updated" if dry_run else "Updated"
@@ -4166,16 +4238,182 @@ def parse_args(argv: list[str]) -> argparse.Namespace:
     return parser.parse_args(argv)
 
 
-def _print_already_installed_notice(agent: dict[str, Any]) -> None:
+def _print_already_installed_notice(agent: dict[str, Any], *, updating_in_place: bool = False) -> None:
     ok_sym = _sym("✓", "[ok]")
+    detail_line = (
+        "Updating it in place with the latest improvements (your keys, settings, and history stay safe)."
+        if updating_in_place
+        else "Your existing keys, settings, and history are protected from being overwritten."
+    )
     print_box(
         [
             green(f"{ok_sym} {agent['title']} is already installed on this machine."),
-            "Your existing keys, settings, and history are protected from being overwritten.",
+            detail_line,
         ],
         title="Already Installed",
         border_fn=green,
     )
+
+
+def _upgrade_agent_pip_deps(
+    agent: dict[str, Any],
+    hermes_bin: str | None,
+    home_dir: Path,
+    io: PromptIO,
+    *,
+    dry_run: bool,
+    installed_deps_seen: set[str] | None = None,
+) -> None:
+    """Install any catalog pip_deps for an upgraded agent into the active Hermes runtime."""
+    pip_deps = list(agent.get("pip_deps") or [])
+    if not pip_deps:
+        return
+    if installed_deps_seen is not None:
+        pip_deps = [d for d in pip_deps if d not in installed_deps_seen]
+        if not pip_deps:
+            return
+    if dry_run:
+        print(dim(f"  [preview] Would ensure extra components for {agent['title']} are installed."))
+        return
+    if io.non_interactive:
+        return
+    ok_sym = _sym("✓", "[ok]")
+    py_target = find_hermes_venv_python(hermes_bin, home_dir)
+    print(f"  Checking extra components for {agent['title']}...")
+    if install_python_packages(py_target, pip_deps, home_dir):
+        print(green(f"  {ok_sym} Extra components for {agent['title']} are ready."))
+        if installed_deps_seen is not None:
+            installed_deps_seen.update(pip_deps)
+    else:
+        print(yellow(f"  Could not finish installing extra components for {agent['title']}. You can re-run setup to retry."))
+
+
+def _prompt_missing_upgrade_keys(
+    agent: dict[str, Any],
+    *,
+    profile_dir: Path,
+    home_dir: Path,
+    io: PromptIO,
+    dry_run: bool,
+    write_files: bool,
+) -> dict[str, str]:
+    """Gently offer to add any newly required provider keys missing from profile_dir/.env."""
+    all_specs = list(agent.get("required_env", []))
+    if not all_specs:
+        return {}
+
+    profile_env = read_env_file(profile_dir / ".env")
+    missing_specs = [
+        spec for spec in all_specs
+        if spec.get("env_var") and not profile_env.get(spec["env_var"], "").strip()
+    ]
+    if not missing_specs:
+        return {}
+
+    if dry_run:
+        labels = ", ".join(spec["label"] for spec in missing_specs)
+        print(dim(f"  [preview] This update uses new account key(s): {labels}"))
+        return {}
+    if io.non_interactive:
+        return {}
+
+    ok_sym = _sym("✓", "[ok]")
+    added: dict[str, str] = {}
+    if len(missing_specs) == 1:
+        print(bold(f"\n  This update uses one new account key: {missing_specs[0]['label']}"))
+    else:
+        labels = ", ".join(spec["label"] for spec in missing_specs)
+        print(bold(f"\n  This update uses {len(missing_specs)} new account keys: {labels}"))
+    print("  Your existing keys were kept untouched.")
+
+    for spec in missing_specs:
+        env_var = spec["env_var"]
+        label = spec["label"]
+        print()
+        print(f"  {bold(label)}")
+        if spec.get("why"):
+            print(f"    Why: {spec['why']}")
+        if spec.get("url"):
+            print(f"    Get key: {cyan(spec['url'])}")
+        if spec.get("credits_url"):
+            print(f"    Add $10 to $20 credits: {cyan(spec['credits_url'])}")
+
+        if not io.confirm(f"    Add your {label} now? (Or skip and add it later with /keys)", default=True):
+            print(dim(f"    Skipped for now. You can add {label} anytime in chat with /keys."))
+            continue
+
+        while True:
+            val = io.ask_secret(f"    Paste your {label} (or press Enter to skip and add via /keys later)")
+            if not val:
+                print(dim(f"    Skipped for now. You can add {label} anytime in chat with /keys."))
+                break
+
+            status, detail = validate_provider_key(spec["provider"], val)
+            if status == "valid":
+                print(green(f"    {ok_sym} Connected: {detail}"))
+                added[env_var] = val
+                break
+            if status == "unverified":
+                print(yellow(f"    Note: {detail}"))
+                added[env_var] = val
+                break
+            print(red(f"    That key did not work: {detail}"))
+            if io.confirm("    Try pasting it again?", default=True):
+                continue
+            if io.confirm("    Save it anyway?", default=False):
+                added[env_var] = val
+                break
+            print(dim(f"    Skipped for now. You can add {label} anytime in chat with /keys."))
+            break
+
+        if write_files and env_var in added:
+            write_env_atomic(
+                profile_dir / ".env",
+                {env_var: added[env_var]},
+                template_path=profile_dir / ".env.example",
+            )
+            if agent.get("needs_tuikbrain_engine") and env_var in ("OPENROUTER_API_KEY", "COMPOSIO_API_KEY", "TREG_TOKEN"):
+                write_env_atomic(home_dir / ".tuikbrain" / ".env", {env_var: added[env_var]})
+
+    return added
+
+
+def _upgrade_single_agent_steps(
+    *,
+    catalog_dir: Path,
+    agent: dict[str, Any],
+    home_dir: Path,
+    io: PromptIO,
+    dry_run: bool,
+    write_files: bool,
+    hermes_bin: str | None,
+    installed_deps_seen: set[str] | None = None,
+) -> Path:
+    """Sync managed files, ensure pip_deps, and notice any newly required keys for one agent."""
+    profile_dir = upgrade_isolated_profile(
+        catalog_dir=catalog_dir,
+        agent=agent,
+        home_dir=home_dir,
+        dry_run=dry_run,
+        write_files=write_files,
+    )
+    _upgrade_agent_pip_deps(
+        agent,
+        hermes_bin,
+        home_dir,
+        io,
+        dry_run=dry_run,
+        installed_deps_seen=installed_deps_seen,
+    )
+    _prompt_missing_upgrade_keys(
+        agent,
+        profile_dir=profile_dir,
+        home_dir=home_dir,
+        io=io,
+        dry_run=dry_run,
+        write_files=write_files,
+    )
+    return profile_dir
 
 
 def _run_safe_upgrade(
@@ -4188,14 +4426,16 @@ def _run_safe_upgrade(
 ) -> int:
     """Update an already-installed agent safely without touching keys, settings, or history."""
     print(bold(f"\n  Updating your {agent['title']} (your keys, settings, and history stay safe)"))
-    upgrade_isolated_profile(
+    hermes_bin = find_hermes_binary(home_dir)
+    _upgrade_single_agent_steps(
         catalog_dir=catalog_dir,
         agent=agent,
         home_dir=home_dir,
+        io=io,
         dry_run=dry_run,
         write_files=write_files,
+        hermes_bin=hermes_bin,
     )
-    hermes_bin = find_hermes_binary(home_dir)
     restarted = False
     if not dry_run and not io.non_interactive and hermes_bin:
         if io.confirm(f"  Restart your {agent['title']} now so updates take effect?", default=True):
@@ -4205,6 +4445,55 @@ def _run_safe_upgrade(
         f"{_sym('✓', '[ok]')} Your {agent['title']} is updated and running!"
         if restarted
         else f"{_sym('✓', '[ok]')} Your {agent['title']} is up to date!"
+    )
+    print_box([green(msg)], title="Update Complete", border_fn=green)
+    print()
+    return 0
+
+
+def _run_safe_upgrade_all(
+    catalog_dir: Path,
+    agents: list[dict[str, Any]],
+    home_dir: Path,
+    io: PromptIO,
+    dry_run: bool,
+    write_files: bool,
+) -> int:
+    """Update all installed catalog agents safely in place and restart once cleanly at the end."""
+    installed_agents = [
+        ag for ag in agents if get_agent_install_status(home_dir, ag) == "installed"
+    ]
+    if not installed_agents:
+        print(dim("\n  No installed agents found to update.\n"))
+        return 0
+
+    count = len(installed_agents)
+    print(bold(f"\n  Updating all {count} installed Tuik agents (your keys, settings, and history stay safe)"))
+    hermes_bin = find_hermes_binary(home_dir)
+    installed_deps_seen: set[str] = set()
+    for ag in installed_agents:
+        _upgrade_single_agent_steps(
+            catalog_dir=catalog_dir,
+            agent=ag,
+            home_dir=home_dir,
+            io=io,
+            dry_run=dry_run,
+            write_files=write_files,
+            hermes_bin=hermes_bin,
+            installed_deps_seen=installed_deps_seen,
+        )
+
+    restarted = False
+    if not dry_run and not io.non_interactive and hermes_bin:
+        if io.confirm("  Restart your agents now so updates take effect?", default=True):
+            r = subprocess.run([hermes_bin, "gateway", "restart"], check=False)
+            restarted = r.returncode == 0
+
+    ok_sym = _sym("✓", "[ok]")
+    msg = (
+        f"{ok_sym} All {count} installed Tuik agents are updated and running!"
+        if restarted
+        else f"{ok_sym} All {count} installed Tuik agents are up to date!"
     )
     print_box([green(msg)], title="Update Complete", border_fn=green)
     print()
@@ -4255,15 +4544,15 @@ def main(argv: list[str] | None = None) -> int:
                 raise SystemExit(2)
             target_status = get_agent_install_status(home_dir, target_agent)
             if target_status == "installed":
-                _print_already_installed_notice(target_agent)
-                print(f"  Onboarding stopped because {target_agent['title']} is already installed.")
-                print(
-                    dim(
-                        f"  To update it safely later, run: "
-                        f"curl -fsSL https://tuik.ai/install.sh | bash -s -- --agent {target_agent['slug']} --upgrade\n"
-                    )
+                _print_already_installed_notice(target_agent, updating_in_place=True)
+                return _run_safe_upgrade(
+                    catalog_dir,
+                    target_agent,
+                    home_dir,
+                    io,
+                    args.dry_run,
+                    write_files,
                 )
-                return 0
             if target_status == "incomplete":
                 resume_action = _prompt_resume_action(
                     home_dir,
@@ -4304,21 +4593,31 @@ def main(argv: list[str] | None = None) -> int:
                 print_box(
                     [
                         green(f"{ok_sym} All Tuik agents are already installed on this machine."),
-                        "Run setup with --upgrade to update one safely.",
+                        "Your existing keys, settings, and history stay safe when you update.",
                     ],
                     title="All Agents Installed",
                     border_fn=green,
                 )
                 if args.dry_run:
                     return 0
-                print("  1. Pick an agent to update safely (keeps your keys, settings, and history)")
-                print("  2. Exit")
+                print("  1. Update all installed agents safely (recommended)")
+                print("  2. Pick one agent to update")
+                print("  3. Exit")
                 while True:
-                    all_choice = io.ask("  Choose 1 or 2", default="2").strip()
-                    if all_choice in ("1", "2"):
+                    all_choice = io.ask("  Choose 1, 2, or 3", default="1").strip()
+                    if all_choice in ("1", "2", "3"):
                         break
-                    print(yellow("  Please enter 1 or 2."))
+                    print(yellow("  Please enter 1, 2, or 3."))
                 if all_choice == "1":
+                    return _run_safe_upgrade_all(
+                        catalog_dir,
+                        list(catalog["agents"]),
+                        home_dir,
+                        io,
+                        args.dry_run,
+                        write_files,
+                    )
+                if all_choice == "2":
                     agent_to_update = step_1_pick_agent(
                         catalog,
                         io,
@@ -4386,8 +4685,8 @@ def main(argv: list[str] | None = None) -> int:
                         resuming = False
                     break
                 _print_already_installed_notice(picked)
-                print("  1. Pick a different agent")
-                print(f"  2. Update {picked['title']} safely (keeps your keys, settings, and history)")
+                print(f"  1. Update {picked['title']} safely (recommended, keeps your keys, settings, and history)")
+                print("  2. Pick a different agent")
                 print("  3. Exit")
                 while True:
                     dup_choice = io.ask("  Choose 1, 2, or 3", default="1").strip()
@@ -4395,9 +4694,9 @@ def main(argv: list[str] | None = None) -> int:
                         break
                     print(yellow("  Please enter 1, 2, or 3."))
                 if dup_choice == "1":
-                    continue
-                if dup_choice == "2":
                     return _run_safe_upgrade(catalog_dir, picked, home_dir, io, args.dry_run, write_files)
+                if dup_choice == "2":
+                    continue
                 print(dim(f"\n  Kept your current {picked['title']} setup as is.\n"))
                 return 0
 
