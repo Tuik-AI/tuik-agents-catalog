@@ -28,6 +28,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any
 
@@ -565,7 +566,7 @@ class PromptIO:
         ans = self.ask(f"{prompt} ({hint})", default="y" if default else "n").lower()
         if ans in ("y", "yes"):
             return True
-        if ans in ("n", "no"):
+        if ans in ("n", "no", "skip"):
             return False
         return default
 
@@ -595,14 +596,479 @@ def resolve_agent(catalog: dict[str, Any], raw_query: str) -> dict[str, Any] | N
     return None
 
 
-def is_agent_installed(home_dir: Path, slug: str) -> bool:
-    """Return True when an agent is already installed under home_dir."""
+SETUP_STATE_FILENAME = ".tuik_setup_state.json"
+SETUP_STEP_MILESTONES: tuple[str, ...] = (
+    "language",
+    "engine",
+    "files",
+    "keys",
+    "channel",
+    "oauth",
+    "launch",
+)
+
+
+def _utc_now_iso() -> str:
+    return datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+
+
+def load_setup_state(profile_dir: Path) -> dict[str, Any] | None:
+    """Load <profile_dir>/.tuik_setup_state.json if present and valid."""
+    state_path = profile_dir / SETUP_STATE_FILENAME
+    if not state_path.is_file():
+        return None
+    try:
+        raw = json.loads(state_path.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        return None
+    if not isinstance(raw, dict):
+        return None
+    state = dict(raw)
+    raw_steps = state.get("completed_steps")
+    if isinstance(raw_steps, list):
+        dedup_steps: list[str] = []
+        for item in raw_steps:
+            step = str(item).strip()
+            if step and step not in dedup_steps:
+                dedup_steps.append(step)
+        state["completed_steps"] = dedup_steps
+    else:
+        state["completed_steps"] = []
+    raw_channels = state.get("channels")
+    if isinstance(raw_channels, list):
+        state["channels"] = [str(c).strip().lower() for c in raw_channels if str(c).strip()]
+    else:
+        state["channels"] = []
+    return state
+
+
+def save_setup_state(profile_dir: Path, state: dict[str, Any]) -> dict[str, Any]:
+    """Atomically save <profile_dir>/.tuik_setup_state.json with 0600 permissions."""
+    profile_dir.mkdir(parents=True, exist_ok=True)
+    payload: dict[str, Any] = dict(state)
+    payload.setdefault("status", "in_progress")
+    payload.setdefault("slug", profile_dir.name)
+    payload.setdefault("lang", None)
+    payload["channels"] = [
+        str(c).strip().lower() for c in (payload.get("channels") or []) if str(c).strip()
+    ]
+    dedup_steps: list[str] = []
+    for item in payload.get("completed_steps") or []:
+        step = str(item).strip()
+        if step and step not in dedup_steps:
+            dedup_steps.append(step)
+    payload["completed_steps"] = dedup_steps
+    payload["updated_at"] = _utc_now_iso()
+
+    state_path = profile_dir / SETUP_STATE_FILENAME
+    data = json.dumps(payload, indent=2, ensure_ascii=False) + "\n"
+    fd, tmp_name = tempfile.mkstemp(prefix=".tuik_setup_state.tmp.", dir=str(profile_dir))
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            fh.write(data)
+        os.replace(tmp_name, state_path)
+        os.chmod(state_path, 0o600)
+    except Exception:
+        try:
+            os.unlink(tmp_name)
+        except OSError:
+            pass
+        raise
+    return payload
+
+
+def _mark_setup_steps(
+    profile_dir: Path,
+    step_names: tuple[str, ...] | list[str],
+    *,
+    slug: str | None = None,
+    lang: str | None = None,
+    channels: list[str] | None = None,
+    status: str | None = None,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    state = load_setup_state(profile_dir)
+    if state is None:
+        state = {
+            "status": "in_progress",
+            "slug": slug or profile_dir.name,
+            "lang": None,
+            "channels": [],
+            "completed_steps": [],
+            "updated_at": "",
+        }
+    if slug:
+        state["slug"] = slug
+    if lang is not None:
+        state["lang"] = lang
+    if channels is not None:
+        state["channels"] = [str(c).strip().lower() for c in channels if str(c).strip()]
+    steps = list(state.get("completed_steps") or [])
+    for step_name in step_names:
+        cleaned = str(step_name).strip()
+        if cleaned and cleaned not in steps:
+            steps.append(cleaned)
+    state["completed_steps"] = steps
+    if status is not None:
+        state["status"] = status
+    elif str(state.get("status") or "").strip().lower() not in ("in_progress", "complete"):
+        state["status"] = "in_progress"
+    if extra:
+        for k, v in extra.items():
+            if v is not None:
+                state[k] = v
+    return save_setup_state(profile_dir, state)
+
+
+def mark_setup_step(
+    profile_dir: Path,
+    step_name: str,
+    *,
+    slug: str | None = None,
+    lang: str | None = None,
+    channels: list[str] | None = None,
+    status: str | None = None,
+    extra: dict[str, Any] | None = None,
+) -> dict[str, Any]:
+    """Record a completed setup milestone in <profile_dir>/.tuik_setup_state.json."""
+    return _mark_setup_steps(
+        profile_dir,
+        (step_name,) if step_name else (),
+        slug=slug,
+        lang=lang,
+        channels=channels,
+        status=status,
+        extra=extra,
+    )
+
+
+def _remove_setup_state(profile_dir: Path) -> None:
+    state_path = profile_dir / SETUP_STATE_FILENAME
+    try:
+        if state_path.is_file():
+            state_path.unlink()
+    except OSError:
+        pass
+
+
+LEGACY_RUNTIME_MARKERS: tuple[str, ...] = (
+    "state.db",
+    "gateway.lock",
+    "auth.json",
+    "projects.db",
+    "bot_relay/roster.json",
+)
+
+
+def _is_specific_channel_configured(env_data: dict[str, str], channel: str) -> bool:
+    ch = (channel or "").strip().lower()
+    if ch == "telegram":
+        return bool(env_data.get("TELEGRAM_BOT_TOKEN", "").strip())
+    if ch == "slack":
+        return bool(
+            env_data.get("SLACK_BOT_TOKEN", "").strip()
+            and env_data.get("SLACK_APP_TOKEN", "").strip()
+        )
+    return False
+
+
+def _has_configured_channel(env_data: dict[str, str], agent: dict[str, Any] | None = None) -> bool:
+    allowed = {str(c).strip().lower() for c in (agent.get("channels") or [])} if agent else {"telegram", "slack"}
+    return any(_is_specific_channel_configured(env_data, ch) for ch in allowed)
+
+
+def _has_legacy_runtime_evidence(profile_dir: Path) -> bool:
+    return any((profile_dir / rel).is_file() for rel in LEGACY_RUNTIME_MARKERS)
+
+
+def _resolve_agent_from_hint(slug: str, catalog_or_agent: dict[str, Any] | None) -> dict[str, Any] | None:
+    if not isinstance(catalog_or_agent, dict):
+        return None
+    agents_list = catalog_or_agent.get("agents")
+    if isinstance(agents_list, list):
+        for ag in agents_list:
+            if isinstance(ag, dict) and ag.get("slug") == slug:
+                return ag
+        return None
+    return catalog_or_agent
+
+
+def _get_slug_install_status(home_dir: Path, slug: str, agent: dict[str, Any] | None = None) -> str:
     if not slug or slug == "default":
-        return False
+        return "not_installed"
     profile_dir = home_dir / ".hermes" / "profiles" / slug
     if not profile_dir.is_dir():
-        return False
-    return any((profile_dir / marker).is_file() for marker in ("config.yaml", "SOUL.md", ".env"))
+        return "not_installed"
+
+    state = load_setup_state(profile_dir)
+    if state is not None:
+        st = str(state.get("status") or "").strip().lower()
+        if st == "complete":
+            return "installed"
+        if st == "in_progress":
+            return "incomplete"
+
+    has_files = any((profile_dir / marker).is_file() for marker in ("config.yaml", "SOUL.md", ".env"))
+    if not has_files:
+        return "not_installed"
+
+    # Legacy installed profiles that already launched under Hermes carry runtime files
+    # (never created by staging templates) and should always remain "installed".
+    if _has_legacy_runtime_evidence(profile_dir):
+        return "installed"
+
+    env_data = read_env_file(profile_dir / ".env")
+    if agent is not None:
+        for spec in agent.get("required_env", []):
+            env_var = spec.get("env_var", "")
+            if env_var and not env_data.get(env_var, "").strip():
+                return "incomplete"
+
+    if _has_configured_channel(env_data, agent):
+        return "installed"
+    return "incomplete"
+
+
+def get_agent_install_status(home_dir: Path, agent: dict[str, Any]) -> str:
+    """Return 'not_installed', 'incomplete', or 'installed' for a catalog agent."""
+    return _get_slug_install_status(home_dir, str(agent.get("slug") or ""), agent=agent)
+
+
+def is_agent_installed(
+    home_dir: Path,
+    slug: str,
+    catalog_or_agent: dict[str, Any] | None = None,
+) -> bool:
+    """Return True when an agent is fully installed under home_dir."""
+    agent_obj = _resolve_agent_from_hint(slug, catalog_or_agent)
+    return _get_slug_install_status(home_dir, slug, agent=agent_obj) == "installed"
+
+
+def is_agent_incomplete(
+    home_dir: Path,
+    slug: str,
+    agent: dict[str, Any] | None = None,
+) -> bool:
+    """Return True when an agent setup was started but not finished yet."""
+    agent_obj = _resolve_agent_from_hint(slug, agent)
+    return _get_slug_install_status(home_dir, slug, agent=agent_obj) == "incomplete"
+
+
+def _agent_status_badge(home_dir: Path, agent: dict[str, Any]) -> str:
+    status = get_agent_install_status(home_dir, agent)
+    if status == "installed":
+        return green(" (Already installed)")
+    if status == "incomplete":
+        return yellow(" (Setup incomplete)")
+    return ""
+
+
+def _agent_oauth_specs(agent: dict[str, Any]) -> list[dict[str, str]]:
+    specs: list[dict[str, str]] = []
+    if agent.get("needs_notion_oauth"):
+        specs.append({
+            "provider_label": "Notion",
+            "server_name": "notion",
+            "server_url": "https://mcp.notion.com/mcp",
+            "intro": "",
+            "confirm": "Sign in to your Notion workspace now?",
+            "preview": "Will open Notion 1-click sign-in so your agent can access your workspace.",
+            "skip_hint": "finish this later",
+        })
+    if agent.get("needs_upwork_oauth"):
+        specs.append({
+            "provider_label": "Upwork",
+            "server_name": "upwork",
+            "server_url": "https://mcp.upwork.com/mcp",
+            "intro": "Sign in to Upwork once so your agent can check your Upwork page, jobs, messages, and stats.",
+            "confirm": "Sign in to your Upwork account now?",
+            "preview": "Will open Upwork 1-click sign-in so your agent can access your Upwork account.",
+            "skip_hint": "do this later inside Telegram",
+        })
+    return specs
+
+
+def _incomplete_sort_key(home_dir: Path, agent: dict[str, Any]) -> float:
+    profile_dir = home_dir / ".hermes" / "profiles" / agent["slug"]
+    state = load_setup_state(profile_dir)
+    if state and state.get("updated_at"):
+        try:
+            ts = str(state["updated_at"]).replace("Z", "+00:00")
+            return datetime.fromisoformat(ts).timestamp()
+        except ValueError:
+            pass
+    best = 0.0
+    for cand in (
+        profile_dir / SETUP_STATE_FILENAME,
+        profile_dir / ".env",
+        profile_dir / "config.yaml",
+        profile_dir,
+    ):
+        try:
+            if cand.exists():
+                best = max(best, cand.stat().st_mtime)
+        except OSError:
+            pass
+    return best
+
+
+def _find_incomplete_agents(catalog: dict[str, Any], home_dir: Path) -> list[dict[str, Any]]:
+    incomplete = [
+        ag for ag in catalog.get("agents", [])
+        if get_agent_install_status(home_dir, ag) == "incomplete"
+    ]
+    incomplete.sort(key=lambda ag: _incomplete_sort_key(home_dir, ag), reverse=True)
+    return incomplete
+
+
+def _summarize_setup_progress(home_dir: Path, agent: dict[str, Any]) -> tuple[str, str]:
+    """Return plain-English (completed_summary, next_up_summary) for an unfinished setup."""
+    profile_dir = home_dir / ".hermes" / "profiles" / agent["slug"]
+    state = load_setup_state(profile_dir) or {}
+    completed_set = set(state.get("completed_steps") or [])
+    env_data = read_env_file(profile_dir / ".env")
+
+    done_items: list[str] = []
+    next_parts: list[str] = []
+
+    has_lang = (
+        "language" in completed_set
+        or bool(state.get("lang"))
+        or bool(env_data.get("TUIK_AGENT_LANG", "").strip())
+    )
+    if has_lang:
+        done_items.append("Language")
+
+    has_engine = bool(find_hermes_binary(home_dir))
+    if has_engine:
+        done_items.append("Agent engine")
+    else:
+        next_parts.append("install the agent engine")
+
+    has_files = "files" in completed_set or (profile_dir / "config.yaml").is_file()
+    if has_files:
+        done_items.append("Files")
+    else:
+        next_parts.append("set up agent files")
+
+    req_specs = list(agent.get("required_env", []))
+    total_keys = len(req_specs)
+    saved_keys = sum(1 for spec in req_specs if env_data.get(spec["env_var"], "").strip())
+    if total_keys > 0:
+        if saved_keys == total_keys:
+            done_items.append("Account keys")
+        elif saved_keys > 0:
+            done_items.append(f"Account keys ({saved_keys} of {total_keys} saved)")
+            remaining = total_keys - saved_keys
+            next_parts.append(f"finish account keys ({remaining} remaining)")
+        else:
+            next_parts.append("enter your account keys")
+
+    allowed_channels = [str(c).strip().lower() for c in (agent.get("channels") or [])]
+    chosen_state_channels = [
+        str(c).strip().lower()
+        for c in (state.get("channels") or [])
+        if str(c).strip().lower() in allowed_channels
+    ]
+    configured_channels = [
+        ch for ch in allowed_channels if _is_specific_channel_configured(env_data, ch)
+    ]
+    connect_targets: list[str] = []
+    if configured_channels:
+        done_items.append(" & ".join(c.title() for c in configured_channels))
+    if chosen_state_channels:
+        pending_channels = [ch for ch in chosen_state_channels if ch not in configured_channels]
+        if pending_channels:
+            connect_targets.append(" & ".join(c.title() for c in pending_channels))
+    elif not configured_channels:
+        ch_labels = [c.title() for c in allowed_channels]
+        ch_phrase = " or ".join(ch_labels) if len(ch_labels) > 1 else (ch_labels[0] if ch_labels else "your chat app")
+        connect_targets.append(ch_phrase)
+
+    for spec in _agent_oauth_specs(agent):
+        token_file = profile_dir / "mcp-tokens" / f"{spec['server_name']}.json"
+        if token_file.is_file() or "oauth" in completed_set:
+            done_items.append(spec["provider_label"])
+        else:
+            connect_targets.append(spec["provider_label"])
+
+    if connect_targets:
+        next_parts.append("connect " + " & ".join(connect_targets))
+
+    completed_text = ", ".join(done_items) if done_items else "Started"
+    if not next_parts:
+        next_up_text = "Start your agent"
+    else:
+        first = next_parts[0][0].upper() + next_parts[0][1:]
+        prefix = ", ".join([first, *next_parts[1:]])
+        next_up_text = f"{prefix}, then start your agent"
+    return completed_text, next_up_text
+
+
+def _print_resume_box(
+    home_dir: Path,
+    agent: dict[str, Any],
+    *,
+    extra_incomplete: list[dict[str, Any]] | None = None,
+) -> None:
+    completed_text, next_up_text = _summarize_setup_progress(home_dir, agent)
+    lines = [
+        bold(f"Unfinished setup found for {agent['title']}."),
+        "",
+        f"Completed: {completed_text}",
+        f"Next up: {next_up_text}",
+    ]
+    if extra_incomplete:
+        others = ", ".join(ag["title"] for ag in extra_incomplete)
+        lines.extend(["", dim(f"Also unfinished: {others}")])
+    print_box(lines, title="Resume Setup", border_fn=yellow)
+
+
+def _prompt_resume_action(
+    home_dir: Path,
+    agent: dict[str, Any],
+    io: PromptIO,
+    *,
+    dry_run: bool,
+    allow_pick_different: bool,
+    extra_incomplete: list[dict[str, Any]] | None = None,
+) -> str:
+    """Show the Resume Setup box and return 'resume', 'fresh', 'different', or 'exit'."""
+    _print_resume_box(home_dir, agent, extra_incomplete=extra_incomplete)
+    if io.non_interactive or dry_run:
+        if dry_run:
+            print(dim(f"  [preview] Would continue setting up {agent['title']} where you left off."))
+        else:
+            print(dim(f"  Continuing {agent['title']} setup where you left off."))
+        return "resume"
+
+    if allow_pick_different:
+        print(f"  1. Continue setting up {agent['title']} where you left off (recommended)")
+        print("  2. Pick a different agent")
+        print(f"  3. Start {agent['title']} setup fresh")
+        while True:
+            pick = io.ask("  Choose 1, 2, or 3", default="1").strip()
+            if pick == "1":
+                return "resume"
+            if pick == "2":
+                return "different"
+            if pick == "3":
+                return "fresh"
+            print(yellow("  Please enter 1, 2, or 3."))
+
+    print("  1. Continue where you left off (recommended)")
+    print("  2. Start fresh")
+    print("  3. Exit")
+    while True:
+        pick = io.ask("  Choose 1, 2, or 3", default="1").strip()
+        if pick == "1":
+            return "resume"
+        if pick == "2":
+            return "fresh"
+        if pick == "3":
+            return "exit"
+        print(yellow("  Please enter 1, 2, or 3."))
 
 
 def print_agent_list(catalog: dict[str, Any], home_dir: Path | None = None) -> None:
@@ -618,8 +1084,8 @@ def print_agent_list(catalog: dict[str, Any], home_dir: Path | None = None) -> N
         print(bold(cyan(f"  {cat['label']}")) + dim(f" - {cat['description']}"))
         for ag in by_cat.get(cat["id"], []):
             ch = " + ".join(c.title() for c in ag["channels"])
-            installed_badge = green(" (Already installed)") if is_agent_installed(effective_home, ag["slug"]) else ""
-            print(f"    {bullet} {bold(ag['title'])} ({ch})  {dim(ag['short_slug'])}{installed_badge}")
+            status_badge = _agent_status_badge(effective_home, ag)
+            print(f"    {bullet} {bold(ag['title'])} ({ch})  {dim(ag['short_slug'])}{status_badge}")
             print(f"      {ag['one_liner']}")
         print()
 
@@ -1489,6 +1955,7 @@ def install_python_packages(py_target: str, deps: list[str], home_dir: Path) -> 
 # Paths preserved verbatim during --upgrade so user secrets, settings, DBs, and notes are never overwritten.
 UPGRADE_PROTECTED_FILES = frozenset({
     ".env",
+    SETUP_STATE_FILENAME,
     "config.yaml",
     "auth.json",
     "state.db",
@@ -1666,6 +2133,23 @@ def stage_isolated_profile(
         template_path=profile_dir / ".env.example",
     )
 
+    if not dry_run:
+        agent_channels = list(agent.get("channels") or [])
+        initial_channels = agent_channels if len(agent_channels) == 1 else []
+        initial_milestones = (
+            ("language", "engine", "files")
+            if find_hermes_binary(home_dir)
+            else ("language", "files")
+        )
+        _mark_setup_steps(
+            profile_dir,
+            initial_milestones,
+            slug=slug,
+            lang=lang,
+            channels=initial_channels,
+            status="in_progress",
+        )
+
     ok_sym = _sym("✓", "[ok]")
     if dry_run:
         print(green(f"  {ok_sym} [preview] Set up {agent['title']} in its own private space."))
@@ -1721,8 +2205,8 @@ def step_1_pick_agent(
             print_agent_list(catalog, effective_home)
             raise SystemExit(2)
         print_step(1, 5, "Selected agent")
-        installed_badge = green(" (Already installed)") if is_agent_installed(effective_home, found["slug"]) else ""
-        print(f"  {green(arrow)} {bold(found['title'])} ({found['category_label']}){installed_badge}")
+        status_badge = _agent_status_badge(effective_home, found)
+        print(f"  {green(arrow)} {bold(found['title'])} ({found['category_label']}){status_badge}")
         print(f"    {found['one_liner']}")
         return found
 
@@ -1742,8 +2226,8 @@ def step_1_pick_agent(
         print(bold(cyan(f"  {cat['label']}")) + dim(f" ({cat['description']})"))
         for ag in by_cat.get(cat["id"], []):
             channels = " / ".join(c.title() for c in ag["channels"])
-            installed_badge = green(" (Already installed)") if is_agent_installed(effective_home, ag["slug"]) else ""
-            print(f"    {bold(str(idx))}. {bold(ag['title'])} {dim(f'[{channels}]')}{installed_badge}")
+            status_badge = _agent_status_badge(effective_home, ag)
+            print(f"    {bold(str(idx))}. {bold(ag['title'])} {dim(f'[{channels}]')}{status_badge}")
             print(f"       {ag['one_liner']}")
             ordered.append(ag)
             idx += 1
@@ -1793,8 +2277,15 @@ def step_1b_pick_language(
     *,
     dry_run: bool,
     agent: dict[str, Any] | None = None,
+    resuming: bool = False,
+    saved_lang: str | None = None,
 ) -> str:
     arrow = _sym("→", "->")
+    ok_sym = _sym("✓", "[ok]")
+    if resuming and requested_lang is None and saved_lang:
+        print(f"  {green(ok_sym)} Language: {bold(language_label(saved_lang))} {dim('(saved)')}")
+        return saved_lang
+
     if requested_lang is not None:
         choice = resolve_language_choice(requested_lang)
         if choice is None:
@@ -2466,9 +2957,18 @@ def step_2_engine_check(
     *,
     home_dir: Path,
     dry_run: bool,
+    resuming: bool = False,
+    resume_state: dict[str, Any] | None = None,
 ) -> str | None:
-    print_step(2, 5, "Getting everything ready")
     ok_sym = _sym("✓", "[ok]")
+    completed_steps = set((resume_state or {}).get("completed_steps") or [])
+    if resuming and "engine" in completed_steps:
+        existing_hermes = find_hermes_binary(home_dir)
+        if existing_hermes:
+            print(green(f"  {ok_sym} Agent engine and components already ready"))
+            return existing_hermes
+
+    print_step(2, 5, "Getting everything ready")
     hermes_bin = find_hermes_binary(home_dir)
     if hermes_bin:
         print(green(f"  {ok_sym} The agent engine is already installed."))
@@ -2531,18 +3031,43 @@ def step_4_api_keys(
     dry_run: bool,
     write_files: bool,
     prefill_env: dict[str, str],
+    resuming: bool = False,
 ) -> dict[str, str]:
+    ok_sym = _sym("✓", "[ok]")
+    collected: dict[str, str] = {}
+    all_specs = list(agent.get("required_env", []))
+    profile_env = read_env_file(profile_dir / ".env")
+
+    if resuming and all(profile_env.get(spec["env_var"], "").strip() for spec in all_specs):
+        for spec in all_specs:
+            env_var = spec["env_var"]
+            collected[env_var] = profile_env[env_var].strip()
+            print(green(f"  {ok_sym} {spec['label']} already saved"))
+        if write_files and not dry_run:
+            if agent.get("needs_tuikbrain_engine"):
+                tb_keys = {
+                    k: v for k, v in collected.items()
+                    if k in ("OPENROUTER_API_KEY", "COMPOSIO_API_KEY", "TREG_TOKEN")
+                }
+                if tb_keys:
+                    write_env_atomic(home_dir / ".tuikbrain" / ".env", tb_keys)
+            mark_setup_step(profile_dir, "keys", slug=agent["slug"])
+        return collected
+
     print_step(4, 5, f"Connect your accounts for {agent['title']}")
     print("  Your keys stay strictly on your own machine and are never shared with Tuik.")
     print("  Input is hidden as you type or paste.")
     print()
 
-    ok_sym = _sym("✓", "[ok]")
-    collected: dict[str, str] = {}
-    all_specs = list(agent.get("required_env", []))
-
     for spec in all_specs:
         env_var = spec["env_var"]
+        existing_profile_val = profile_env.get(env_var, "").strip()
+        if resuming and existing_profile_val:
+            collected[env_var] = existing_profile_val
+            print(green(f"  {ok_sym} {spec['label']} already saved"))
+            print()
+            continue
+
         print(f"  {bold(spec['label'])}")
         print(f"    Why: {spec['why']}")
         print(f"    Get key: {cyan(spec['url'])}")
@@ -2562,6 +3087,12 @@ def step_4_api_keys(
         if io.non_interactive:
             if saved_val:
                 collected[env_var] = saved_val
+                if write_files:
+                    write_env_atomic(
+                        profile_dir / ".env",
+                        {env_var: saved_val},
+                        template_path=profile_dir / ".env.example",
+                    )
             print()
             continue
 
@@ -2597,6 +3128,15 @@ def step_4_api_keys(
                 collected[env_var] = val
                 break
             print(yellow(f"    We need your {spec['label']} to continue. Get one here: {spec['url']}"))
+
+        if write_files and env_var in collected:
+            write_env_atomic(
+                profile_dir / ".env",
+                {env_var: collected[env_var]},
+                template_path=profile_dir / ".env.example",
+            )
+            if agent.get("needs_tuikbrain_engine") and env_var in ("OPENROUTER_API_KEY", "COMPOSIO_API_KEY", "TREG_TOKEN"):
+                write_env_atomic(home_dir / ".tuikbrain" / ".env", {env_var: collected[env_var]})
         print()
 
     if write_files and collected:
@@ -2606,6 +3146,11 @@ def step_4_api_keys(
             tb_keys = {k: v for k, v in collected.items() if k in ("OPENROUTER_API_KEY", "COMPOSIO_API_KEY", "TREG_TOKEN")}
             if tb_keys:
                 write_env_atomic(tb_env, tb_keys)
+
+    if write_files and not dry_run:
+        latest_env = read_env_file(profile_dir / ".env")
+        if all(latest_env.get(spec["env_var"], "").strip() for spec in all_specs):
+            mark_setup_step(profile_dir, "keys", slug=agent["slug"])
 
     return collected
 
@@ -2858,17 +3403,57 @@ def step_5_channel_and_launch(
     existing_env: dict[str, str],
     dry_run: bool,
     write_files: bool,
+    resuming: bool = False,
+    resume_state: dict[str, Any] | None = None,
 ) -> dict[str, Any]:
     slug = agent["slug"]
+    ok_sym = _sym("✓", "[ok]")
     effective_home = home_dir if home_dir is not None else profile_dir.parent.parent.parent
     channels: list[str] = list(agent["channels"])
     ch_title = " or ".join(c.title() for c in channels)
     print_step(5, 5, f"Connect {ch_title} and start your agent")
 
+    live_env = read_env_file(profile_dir / ".env")
+    merged_env = {**existing_env, **live_env}
+    state = load_setup_state(profile_dir) or dict(resume_state or {})
+    completed_steps = set(state.get("completed_steps") or [])
+    state_channels = [str(c).strip().lower() for c in (state.get("channels") or []) if str(c).strip()]
+
     if channel_override:
         chosen_channels = [c.strip().lower() for c in channel_override.split(",") if c.strip()]
     elif len(channels) == 1:
         chosen_channels = channels
+    elif resuming:
+        detected_channels: list[str] = []
+        if "telegram" in channels and merged_env.get("TELEGRAM_BOT_TOKEN", "").strip():
+            detected_channels.append("telegram")
+        if (
+            "slack" in channels
+            and merged_env.get("SLACK_BOT_TOKEN", "").strip()
+            and merged_env.get("SLACK_APP_TOKEN", "").strip()
+        ):
+            detected_channels.append("slack")
+        saved_channels = [c for c in state_channels if c in channels]
+        if saved_channels and set(detected_channels).issubset(set(saved_channels)):
+            chosen_channels = saved_channels
+        elif detected_channels:
+            chosen_channels = detected_channels
+        elif saved_channels:
+            chosen_channels = saved_channels
+        elif dry_run or io.non_interactive:
+            chosen_channels = [channels[0]]
+        else:
+            print("  Where do you want to chat with your agent?")
+            print("    1. Telegram (fastest for solo use)")
+            print("    2. Slack (best for teams)")
+            print("    3. Both Telegram and Slack")
+            pick = io.ask("  Choose 1, 2, or 3", default="1")
+            if pick == "2":
+                chosen_channels = ["slack"]
+            elif pick == "3":
+                chosen_channels = ["telegram", "slack"]
+            else:
+                chosen_channels = ["telegram"]
     elif dry_run or io.non_interactive:
         chosen_channels = [channels[0]]
     else:
@@ -2891,64 +3476,168 @@ def step_5_channel_and_launch(
     slack_team = ""
 
     if "telegram" in chosen_channels:
-        tg_username, tg_url = _connect_telegram(
-            agent,
-            io,
-            existing_env=existing_env,
-            env_updates=env_updates,
-            dry_run=dry_run,
-        )
+        saved_tg_tok = merged_env.get("TELEGRAM_BOT_TOKEN", "").strip()
+        tg_already_connected = resuming and bool(saved_tg_tok)
+        if tg_already_connected:
+            tg_username = str(state.get("telegram_username") or "").strip().lstrip("@")
+            tg_url = str(state.get("telegram_url") or "").strip()
+            if not tg_username and saved_tg_tok and not dry_run and not io.non_interactive:
+                ok_me, live_user = telegram_get_me(saved_tg_tok)
+                if ok_me and live_user:
+                    tg_username = live_user
+            if tg_username and not tg_url:
+                tg_url = f"https://t.me/{tg_username}"
+            if tg_username and tg_url:
+                print(green(f"  {ok_sym} Telegram already connected (@{tg_username}, {tg_url})"))
+            elif tg_username:
+                print(green(f"  {ok_sym} Telegram already connected (@{tg_username})"))
+            else:
+                print(green(f"  {ok_sym} Telegram already connected"))
+        else:
+            tg_username, tg_url = _connect_telegram(
+                agent,
+                io,
+                existing_env=merged_env,
+                env_updates=env_updates,
+                dry_run=dry_run,
+            )
+            if write_files and env_updates:
+                write_env_atomic(profile_dir / ".env", env_updates, template_path=profile_dir / ".env.example")
+                merged_env.update(env_updates)
+                env_updates.clear()
+            if write_files and not dry_run and merged_env.get("TELEGRAM_BOT_TOKEN", "").strip():
+                tg_extra: dict[str, Any] = {}
+                if tg_username:
+                    tg_extra["telegram_username"] = tg_username
+                if tg_url:
+                    tg_extra["telegram_url"] = tg_url
+                if len(chosen_channels) == 1:
+                    state = mark_setup_step(
+                        profile_dir,
+                        "channel",
+                        slug=slug,
+                        channels=chosen_channels,
+                        extra=tg_extra,
+                    )
+                    completed_steps = set(state.get("completed_steps") or [])
+                else:
+                    state = _mark_setup_steps(
+                        profile_dir,
+                        (),
+                        slug=slug,
+                        channels=chosen_channels,
+                        extra=tg_extra,
+                    )
 
     if "slack" in chosen_channels:
-        slack_url, slack_team = _connect_slack(
-            agent,
-            io,
-            catalog_dir=catalog_dir,
-            profile_dir=profile_dir,
-            existing_env=existing_env,
-            env_updates=env_updates,
-            dry_run=dry_run,
-            write_files=write_files,
-        )
+        saved_slack_bot = merged_env.get("SLACK_BOT_TOKEN", "").strip()
+        saved_slack_app = merged_env.get("SLACK_APP_TOKEN", "").strip()
+        slack_already_connected = resuming and bool(saved_slack_bot and saved_slack_app)
+        if slack_already_connected:
+            slack_url = str(state.get("slack_url") or "").strip()
+            slack_team = str(state.get("slack_team") or "").strip()
+            if (not slack_url or not slack_team) and saved_slack_bot and not dry_run and not io.non_interactive:
+                ok_sl, _, ws_url, team = slack_auth_test(saved_slack_bot)
+                if ok_sl:
+                    slack_url = slack_url or ws_url
+                    slack_team = slack_team or team
+            if slack_team and slack_url:
+                print(green(f"  {ok_sym} Slack already connected ({slack_team}, {slack_url})"))
+            elif slack_team:
+                print(green(f"  {ok_sym} Slack already connected ({slack_team})"))
+            else:
+                print(green(f"  {ok_sym} Slack already connected"))
+        else:
+            slack_url, slack_team = _connect_slack(
+                agent,
+                io,
+                catalog_dir=catalog_dir,
+                profile_dir=profile_dir,
+                existing_env=merged_env,
+                env_updates=env_updates,
+                dry_run=dry_run,
+                write_files=write_files,
+            )
 
     if write_files and env_updates:
         write_env_atomic(profile_dir / ".env", env_updates, template_path=profile_dir / ".env.example")
+        merged_env.update(env_updates)
 
-    # 1-click Notion sign-in for Project Manager Agent
-    if agent.get("needs_notion_oauth"):
-        print(bold("\n  Notion 1-click sign-in:"))
+    channel_extra: dict[str, Any] = {}
+    if tg_username:
+        channel_extra["telegram_username"] = tg_username
+    if tg_url:
+        channel_extra["telegram_url"] = tg_url
+    if slack_url:
+        channel_extra["slack_url"] = slack_url
+    if slack_team:
+        channel_extra["slack_team"] = slack_team
+
+    post_channel_env = read_env_file(profile_dir / ".env") if write_files else merged_env
+    configured_chosen = [
+        ch for ch in chosen_channels if _is_specific_channel_configured(post_channel_env, ch)
+    ]
+    all_chosen_configured = bool(chosen_channels) and len(configured_chosen) == len(chosen_channels)
+    if write_files and not dry_run:
+        if all_chosen_configured:
+            state = mark_setup_step(
+                profile_dir,
+                "channel",
+                slug=slug,
+                channels=chosen_channels,
+                extra=channel_extra,
+            )
+            completed_steps = set(state.get("completed_steps") or [])
+        elif configured_chosen:
+            state = _mark_setup_steps(
+                profile_dir,
+                (),
+                slug=slug,
+                channels=chosen_channels,
+                extra=channel_extra,
+            )
+            completed_steps = set(state.get("completed_steps") or [])
+
+    # 1-click Notion / Upwork sign-in (with resume skip when already connected)
+    for oauth_spec in _agent_oauth_specs(agent):
+        provider_label = oauth_spec["provider_label"]
+        server_name = oauth_spec["server_name"]
+        token_file = profile_dir / "mcp-tokens" / f"{server_name}.json"
+        if resuming and (token_file.is_file() or "oauth" in completed_steps):
+            print(green(f"  {ok_sym} {provider_label} already connected"))
+            if write_files and not dry_run and "oauth" not in completed_steps:
+                state = mark_setup_step(profile_dir, "oauth", slug=slug)
+                completed_steps = set(state.get("completed_steps") or [])
+            continue
+
+        print(bold(f"\n  {provider_label} 1-click sign-in:"))
         if dry_run or io.non_interactive:
-            print(dim("    [preview] Will open Notion 1-click sign-in so your agent can access your workspace."))
-        elif io.confirm("    Sign in to your Notion workspace now?", default=True):
-            oauth_helper.run_mcp_oauth_signin(
-                provider_label="Notion",
-                server_name="notion",
-                server_url="https://mcp.notion.com/mcp",
+            print(dim(f"    [preview] {oauth_spec['preview']}"))
+            continue
+
+        if oauth_spec["intro"]:
+            print(f"    {oauth_spec['intro']}")
+        if io.confirm(f"    {oauth_spec['confirm']}", default=True):
+            connected = oauth_helper.run_mcp_oauth_signin(
+                provider_label=provider_label,
+                server_name=server_name,
+                server_url=oauth_spec["server_url"],
                 profile_dir=profile_dir,
                 home_dir=effective_home,
                 io=io,
                 dry_run=dry_run,
-                skip_hint="finish this later",
+                skip_hint=oauth_spec["skip_hint"],
             )
-
-    # 1-click Upwork sign-in for Upwork Agent
-    if agent.get("needs_upwork_oauth"):
-        print(bold("\n  Upwork 1-click sign-in:"))
-        if dry_run or io.non_interactive:
-            print(dim("    [preview] Will open Upwork 1-click sign-in so your agent can access your Upwork account."))
+            if write_files and not dry_run:
+                if connected or token_file.is_file():
+                    state = mark_setup_step(profile_dir, "oauth", slug=slug)
+                else:
+                    state = mark_setup_step(profile_dir, "oauth_skipped", slug=slug)
+                completed_steps = set(state.get("completed_steps") or [])
         else:
-            print("    Sign in to Upwork once so your agent can check your Upwork page, jobs, messages, and stats.")
-            if io.confirm("    Sign in to your Upwork account now?", default=True):
-                oauth_helper.run_mcp_oauth_signin(
-                    provider_label="Upwork",
-                    server_name="upwork",
-                    server_url="https://mcp.upwork.com/mcp",
-                    profile_dir=profile_dir,
-                    home_dir=effective_home,
-                    io=io,
-                    dry_run=dry_run,
-                    skip_hint="do this later inside Telegram",
-                )
+            if write_files and not dry_run:
+                state = mark_setup_step(profile_dir, "oauth_skipped", slug=slug)
+                completed_steps = set(state.get("completed_steps") or [])
 
     # Start and verify agent
     print(bold("\n  Start your agent:"))
@@ -2984,7 +3673,7 @@ def step_5_channel_and_launch(
             check=False,
         )
         if res.returncode == 0 and _verify_gateway_running(hermes_bin, slug):
-            print(green(f"  {_sym('✓', '[ok]')} Your {agent['title']} is running in the background!"))
+            print(green(f"  {ok_sym} Your {agent['title']} is running in the background!"))
             launch_info["started"] = True
             launch_info["mode"] = "background"
         else:
@@ -2999,6 +3688,28 @@ def step_5_channel_and_launch(
     else:
         launch_info["started"] = False
         launch_info["mode"] = "skipped"
+
+    if write_files and not dry_run and launch_info["mode"] in ("background", "foreground", "skipped"):
+        final_env = read_env_file(profile_dir / ".env")
+        has_all_keys = all(
+            final_env.get(spec["env_var"], "").strip()
+            for spec in agent.get("required_env", [])
+        )
+        configured_final_channels = [
+            ch for ch in chosen_channels if _is_specific_channel_configured(final_env, ch)
+        ]
+        if has_all_keys and configured_final_channels:
+            final_milestones = (
+                ("channel", "launch") if "channel" not in completed_steps else ("launch",)
+            )
+            _mark_setup_steps(
+                profile_dir,
+                final_milestones,
+                slug=slug,
+                channels=configured_final_channels,
+                status="complete",
+                extra=channel_extra,
+            )
 
     return launch_info
 
@@ -3153,13 +3864,17 @@ def main(argv: list[str] | None = None) -> int:
             agent = step_1_pick_agent(catalog, io, requested_agent, home_dir=home_dir)
             return _run_safe_upgrade(catalog_dir, agent, home_dir, io, args.dry_run, write_files)
 
+        agent: dict[str, Any] | None = None
+        resuming = False
+
         if requested_agent:
             target_agent = resolve_agent(catalog, requested_agent)
             if target_agent is None:
                 print(red(f"\n  Could not find an agent named '{requested_agent}'."))
                 print_agent_list(catalog, home_dir)
                 raise SystemExit(2)
-            if is_agent_installed(home_dir, target_agent["slug"]):
+            target_status = get_agent_install_status(home_dir, target_agent)
+            if target_status == "installed":
                 _print_already_installed_notice(target_agent)
                 if io.non_interactive or args.dry_run:
                     print("  To update it without touching your keys, settings, or history, run setup with --upgrade.\n")
@@ -3175,12 +3890,30 @@ def main(argv: list[str] | None = None) -> int:
                     return _run_safe_upgrade(catalog_dir, target_agent, home_dir, io, args.dry_run, write_files)
                 print(dim(f"\n  Kept your current {target_agent['title']} setup as is.\n"))
                 return 0
+            if target_status == "incomplete":
+                resume_action = _prompt_resume_action(
+                    home_dir,
+                    target_agent,
+                    io,
+                    dry_run=args.dry_run,
+                    allow_pick_different=False,
+                )
+                if resume_action == "exit":
+                    print(dim(f"\n  No changes made. Run the setup command again anytime to finish setting up {target_agent['title']}.\n"))
+                    return 0
+                agent = target_agent
+                if resume_action == "resume":
+                    resuming = True
+                else:
+                    if write_files and not args.dry_run:
+                        _remove_setup_state(home_dir / ".hermes" / "profiles" / target_agent["slug"])
+                    resuming = False
         else:
             if io.non_interactive:
                 print(red("  Pass --agent <name> when running in automated mode."), file=sys.stderr)
                 raise SystemExit(2)
             all_installed = bool(catalog.get("agents")) and all(
-                is_agent_installed(home_dir, ag["slug"]) for ag in catalog["agents"]
+                is_agent_installed(home_dir, ag["slug"], ag) for ag in catalog["agents"]
             )
             if all_installed:
                 ok_sym = _sym("✓", "[ok]")
@@ -3207,45 +3940,124 @@ def main(argv: list[str] | None = None) -> int:
                 print(dim("\n  No changes made. Your existing agents were kept as is.\n"))
                 return 0
 
-        if not step_0_vps_check(catalog, io, dry_run=args.dry_run):
-            return 0
+            incomplete_agents = _find_incomplete_agents(catalog, home_dir)
+            if incomplete_agents:
+                primary_incomplete = incomplete_agents[0]
+                resume_action = _prompt_resume_action(
+                    home_dir,
+                    primary_incomplete,
+                    io,
+                    dry_run=args.dry_run,
+                    allow_pick_different=True,
+                    extra_incomplete=incomplete_agents[1:],
+                )
+                if resume_action == "resume":
+                    agent = primary_incomplete
+                    resuming = True
+                elif resume_action == "fresh":
+                    if write_files and not args.dry_run:
+                        _remove_setup_state(home_dir / ".hermes" / "profiles" / primary_incomplete["slug"])
+                    agent = primary_incomplete
+                    resuming = False
 
-        while True:
-            agent = step_1_pick_agent(catalog, io, requested_agent, home_dir=home_dir)
-            if not is_agent_installed(home_dir, agent["slug"]):
-                break
-            _print_already_installed_notice(agent)
-            print("  1. Pick a different agent")
-            print(f"  2. Update {agent['title']} safely (keeps your keys, settings, and history)")
-            print("  3. Exit")
+        if agent is None:
+            if not step_0_vps_check(catalog, io, dry_run=args.dry_run):
+                return 0
+
             while True:
-                dup_choice = io.ask("  Choose 1, 2, or 3", default="1").strip()
-                if dup_choice in ("1", "2", "3"):
+                picked = step_1_pick_agent(catalog, io, requested_agent, home_dir=home_dir)
+                picked_status = get_agent_install_status(home_dir, picked)
+                if picked_status == "not_installed":
+                    agent = picked
                     break
-                print(yellow("  Please enter 1, 2, or 3."))
-            if dup_choice == "1":
-                continue
-            if dup_choice == "2":
-                return _run_safe_upgrade(catalog_dir, agent, home_dir, io, args.dry_run, write_files)
-            print(dim(f"\n  Kept your current {agent['title']} setup as is.\n"))
-            return 0
+                if picked_status == "incomplete":
+                    resume_action = _prompt_resume_action(
+                        home_dir,
+                        picked,
+                        io,
+                        dry_run=args.dry_run,
+                        allow_pick_different=False,
+                    )
+                    if resume_action == "exit":
+                        print(dim(f"\n  No changes made. Run the setup command again anytime to finish setting up {picked['title']}.\n"))
+                        return 0
+                    agent = picked
+                    if resume_action == "resume":
+                        resuming = True
+                    else:
+                        if write_files and not args.dry_run:
+                            _remove_setup_state(home_dir / ".hermes" / "profiles" / picked["slug"])
+                        resuming = False
+                    break
+                _print_already_installed_notice(picked)
+                print("  1. Pick a different agent")
+                print(f"  2. Update {picked['title']} safely (keeps your keys, settings, and history)")
+                print("  3. Exit")
+                while True:
+                    dup_choice = io.ask("  Choose 1, 2, or 3", default="1").strip()
+                    if dup_choice in ("1", "2", "3"):
+                        break
+                    print(yellow("  Please enter 1, 2, or 3."))
+                if dup_choice == "1":
+                    continue
+                if dup_choice == "2":
+                    return _run_safe_upgrade(catalog_dir, picked, home_dir, io, args.dry_run, write_files)
+                print(dim(f"\n  Kept your current {picked['title']} setup as is.\n"))
+                return 0
 
-        chosen_lang = step_1b_pick_language(io, args.lang, dry_run=args.dry_run, agent=agent)
-        hermes_bin = step_2_engine_check(agent, io, home_dir=home_dir, dry_run=args.dry_run)
-
-        # Load any existing keys from previous setup BEFORE staging
         existing_profile_dir = home_dir / ".hermes" / "profiles" / agent["slug"]
         existing_env = read_env_file(existing_profile_dir / ".env")
+        resume_state = load_setup_state(existing_profile_dir) if resuming else None
+        completed_steps = set((resume_state or {}).get("completed_steps") or [])
 
-        print_step(3, 5, f"Setting up your {agent['title']}")
-        profile_dir = stage_isolated_profile(
-            catalog_dir=catalog_dir,
-            agent=agent,
-            home_dir=home_dir,
-            lang=chosen_lang,
-            dry_run=args.dry_run,
-            write_files=write_files,
+        saved_lang = (
+            (str(resume_state.get("lang") or "").strip() if resume_state else "")
+            or existing_env.get("TUIK_AGENT_LANG", "").strip()
+            or None
         )
+        chosen_lang = step_1b_pick_language(
+            io,
+            args.lang,
+            dry_run=args.dry_run,
+            agent=agent,
+            resuming=resuming,
+            saved_lang=saved_lang,
+        )
+        hermes_bin = step_2_engine_check(
+            agent,
+            io,
+            home_dir=home_dir,
+            dry_run=args.dry_run,
+            resuming=resuming,
+            resume_state=resume_state,
+        )
+
+        # Load any existing keys from previous setup BEFORE staging
+        existing_env = read_env_file(existing_profile_dir / ".env")
+
+        if resuming and "files" in completed_steps and (existing_profile_dir / "config.yaml").is_file():
+            profile_dir = existing_profile_dir
+            print(green(f"  {_sym('✓', '[ok]')} Agent files already set up"))
+            if write_files and not args.dry_run:
+                if hermes_bin and "engine" not in completed_steps:
+                    mark_setup_step(profile_dir, "engine", slug=agent["slug"])
+                if args.lang is not None:
+                    write_env_atomic(
+                        profile_dir / ".env",
+                        {"TUIK_AGENT_LANG": chosen_lang},
+                        template_path=profile_dir / ".env.example",
+                    )
+                    mark_setup_step(profile_dir, "language", slug=agent["slug"], lang=chosen_lang)
+        else:
+            print_step(3, 5, f"Setting up your {agent['title']}")
+            profile_dir = stage_isolated_profile(
+                catalog_dir=catalog_dir,
+                agent=agent,
+                home_dir=home_dir,
+                lang=chosen_lang,
+                dry_run=args.dry_run,
+                write_files=write_files,
+            )
 
         # Merge saved keys from existing profile .env (and ~/.tuikbrain/.env if relevant) with env vars
         tb_existing_env = read_env_file(home_dir / ".tuikbrain" / ".env") if agent.get("needs_tuikbrain_engine") else {}
@@ -3272,10 +4084,12 @@ def main(argv: list[str] | None = None) -> int:
             dry_run=args.dry_run,
             write_files=write_files,
             prefill_env=prefill_env,
+            resuming=resuming,
         )
 
         if agent.get("needs_tuikbrain_engine"):
-            _finalize_tuikbrain_vault(io, home_dir=home_dir, dry_run=args.dry_run)
+            if not (resuming and "keys" in completed_steps and (home_dir / "brain").is_dir()):
+                _finalize_tuikbrain_vault(io, home_dir=home_dir, dry_run=args.dry_run)
 
         launch_info = step_5_channel_and_launch(
             agent,
@@ -3285,9 +4099,11 @@ def main(argv: list[str] | None = None) -> int:
             home_dir=home_dir,
             hermes_bin=hermes_bin,
             channel_override=args.channel,
-            existing_env=existing_env,
+            existing_env=read_env_file(profile_dir / ".env"),
             dry_run=args.dry_run,
             write_files=write_files,
+            resuming=resuming,
+            resume_state=load_setup_state(profile_dir) if resuming else None,
         )
 
         _print_final_banner(catalog, agent, launch_info)
