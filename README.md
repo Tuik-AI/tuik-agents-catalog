@@ -2,7 +2,7 @@
 
 <p align="center">
   <strong>Free self-hosted AI agents that run on Telegram and Slack.</strong><br/>
-  Installed in one command on your own computer or a $9/month cloud server, with new agents added regularly.
+  Installed in one command on your own computer or cloud server, with new agents added regularly
 </p>
 
 <p align="center">
