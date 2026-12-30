@@ -12,6 +12,7 @@ import contextlib
 from datetime import datetime, UTC
 import fcntl
 import html as html_lib
+import importlib.util
 import json
 import logging
 
@@ -36,7 +37,7 @@ if str(_PLUGIN_DIR) not in sys.path:
 
 TOOLSET = "upwork_tools"
 DEFAULT_IDLE_SECONDS = 7200  # 2 hours
-TUNNEL_WAIT_SECONDS = 12.0
+TUNNEL_WAIT_SECONDS = 15.0
 SERVER_WAIT_SECONDS = 12.0
 
 _TRYCLOUDFLARE_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
@@ -319,11 +320,229 @@ def _find_cloudflared() -> str | None:
     return None
 
 
-def _resolve_python_executable() -> str:
+def _is_executable_file(path: Path) -> bool:
+    try:
+        return path.is_file() and os.access(path, os.X_OK)
+    except OSError:
+        return False
+
+
+def _has_dash_packages(site_dir: Path) -> bool:
+    try:
+        return (site_dir / "dash").is_dir() and (site_dir / "dash_mantine_components").is_dir()
+    except OSError:
+        return False
+
+
+def _venv_python_for_root(venv_root: Path) -> str | None:
+    """Return an executable interpreter path inside a venv without dereferencing symlinks."""
+    for rel in (
+        Path("bin") / "python3",
+        Path("bin") / "python",
+        Path("Scripts") / "python.exe",
+        Path("Scripts") / "python",
+    ):
+        cand = venv_root / rel
+        if _is_executable_file(cand):
+            return str(cand)
+    return None
+
+
+def _venv_python_for_site_packages(site_dir: Path) -> str | None:
+    """Resolve the sibling venv interpreter for a site-packages directory."""
+    parents = site_dir.parents
+    candidate_roots: list[Path] = []
+    # POSIX venv layout: <venv>/lib[64]/pythonX.Y/site-packages -> parents[2] is <venv>
+    if len(parents) >= 3 and parents[0].name.startswith("python") and parents[1].name in ("lib", "lib64"):
+        candidate_roots.append(parents[2])
+    # Windows venv layout: <venv>/Lib/site-packages -> parents[1] is <venv>
+    if len(parents) >= 2 and parents[0].name.lower() in ("lib", "lib64"):
+        candidate_roots.append(parents[1])
+    # Generic fallback when a parent directory holds pyvenv.cfg
+    for idx in (2, 1):
+        if len(parents) > idx and parents[idx] not in candidate_roots:
+            with contextlib.suppress(OSError):
+                if (parents[idx] / "pyvenv.cfg").is_file():
+                    candidate_roots.append(parents[idx])
+
+    for root in candidate_roots:
+        py_exe = _venv_python_for_root(root)
+        if py_exe:
+            return py_exe
+    return None
+
+
+def _iter_venv_site_packages(venv_root: Path) -> list[Path]:
+    """Return existing site-packages directories inside a virtual environment or prefix."""
+    found: list[Path] = []
+    seen: set[str] = set()
+    for pattern in ("lib/python*/site-packages", "lib64/python*/site-packages"):
+        with contextlib.suppress(OSError):
+            for sp in sorted(venv_root.glob(pattern), reverse=True):
+                if sp.is_dir():
+                    key = str(sp)
+                    if key not in seen:
+                        seen.add(key)
+                        found.append(sp)
+    win_sp = venv_root / "Lib" / "site-packages"
+    with contextlib.suppress(OSError):
+        if win_sp.is_dir() and str(win_sp) not in seen:
+            found.append(win_sp)
+    return found
+
+
+def _spec_in_prefix(module_name: str, prefix: Path) -> bool:
+    """Return True if module_name resolves inside prefix (not injected onto a bare Python)."""
+    try:
+        spec = importlib.util.find_spec(module_name)
+    except (ImportError, ValueError, AttributeError):
+        return False
+    if spec is None:
+        return False
+    locations: list[str] = []
+    if spec.origin:
+        locations.append(spec.origin)
+    if spec.submodule_search_locations:
+        locations.extend(str(loc) for loc in spec.submodule_search_locations)
+    try:
+        resolved_prefix = prefix.resolve()
+    except OSError:
+        resolved_prefix = prefix
+    for item in locations:
+        try:
+            item_path = Path(item).resolve()
+            if item_path == resolved_prefix or item_path.is_relative_to(resolved_prefix):
+                return True
+        except (OSError, ValueError):
+            continue
+    return False
+
+
+def _safe_mtime(path: Path) -> float:
+    try:
+        return float(path.stat().st_mtime)
+    except OSError:
+        return 0.0
+
+
+def _collect_hermes_venv_candidates() -> list[Path]:
+    """Collect candidate venv roots from VIRTUAL_ENV and Hermes environments, newest-first."""
+    ordered: list[Path] = []
+    seen: set[str] = set()
+
+    def _add(p: Path) -> None:
+        key = str(p)
+        if key not in seen:
+            seen.add(key)
+            ordered.append(p)
+
+    # Active VIRTUAL_ENV if set
+    venv_env = os.environ.get("VIRTUAL_ENV", "").strip()
+    if venv_env:
+        ve_path = Path(venv_env).expanduser()
+        with contextlib.suppress(OSError):
+            if ve_path.is_dir():
+                _add(ve_path)
+
+    # Hermes environments newest-first (installs/*/environments/*/venv + ~/.hermes/venv)
+    hermes_homes: list[Path] = []
+    env_hermes_home = os.environ.get("HERMES_HOME", "").strip()
+    if env_hermes_home:
+        hermes_homes.append(Path(env_hermes_home).expanduser())
+    with contextlib.suppress(RuntimeError, OSError):
+        default_hermes_home = Path.home() / ".hermes"
+        if default_hermes_home not in hermes_homes:
+            hermes_homes.append(default_hermes_home)
+
+    discovered_hermes: list[tuple[float, Path]] = []
+    for h_home in hermes_homes:
+        with contextlib.suppress(OSError):
+            for venv_dir in h_home.glob("installs/*/environments/*/venv"):
+                if venv_dir.is_dir():
+                    recency = max(
+                        _safe_mtime(venv_dir),
+                        *(_safe_mtime(sp) for sp in _iter_venv_site_packages(venv_dir)),
+                    )
+                    discovered_hermes.append((recency, venv_dir))
+        direct_venv = h_home / "venv"
+        with contextlib.suppress(OSError):
+            if direct_venv.is_dir():
+                recency = max(
+                    _safe_mtime(direct_venv),
+                    *(_safe_mtime(sp) for sp in _iter_venv_site_packages(direct_venv)),
+                )
+                discovered_hermes.append((recency, direct_venv))
+
+    discovered_hermes.sort(key=lambda item: item[0], reverse=True)
+    for _mtime, venv_dir in discovered_hermes:
+        _add(venv_dir)
+
+    return ordered
+
+
+def _resolve_dash_runtime() -> tuple[str, list[str]]:
+    """Resolve the best Python interpreter and extra site-packages for Dash + DMC."""
+    # Priority 1: Explicit override via UPWORK_REPORT_PYTHON
     override = os.environ.get("UPWORK_REPORT_PYTHON", "").strip()
-    if override and Path(override).is_file():
-        return override
-    return sys.executable
+    if override:
+        override_path = Path(override).expanduser()
+        if _is_executable_file(override_path):
+            return str(override_path), []
+
+    extra_site_packages: list[str] = []
+
+    def _record_site_dir(p: Path) -> None:
+        s = str(p)
+        if s not in extra_site_packages:
+            extra_site_packages.append(s)
+
+    # Priority 2: Inspect current sys.path and sys.prefix for both dash and dash_mantine_components
+    candidate_dirs: list[Path] = []
+    seen_dirs: set[str] = set()
+    for raw_entry in sys.path:
+        if not raw_entry:
+            continue
+        p = Path(raw_entry)
+        key = str(p)
+        if key not in seen_dirs:
+            seen_dirs.add(key)
+            candidate_dirs.append(p)
+    if sys.prefix:
+        for sp in _iter_venv_site_packages(Path(sys.prefix)):
+            key = str(sp)
+            if key not in seen_dirs:
+                seen_dirs.add(key)
+                candidate_dirs.append(sp)
+
+    for site_dir in candidate_dirs:
+        if _has_dash_packages(site_dir):
+            _record_site_dir(site_dir)
+            venv_py = _venv_python_for_site_packages(site_dir)
+            if venv_py:
+                return venv_py, extra_site_packages
+
+    # Priority 3: Check sys.executable directly when dash + DMC live in its own sys.prefix
+    if sys.executable and sys.prefix:
+        prefix_path = Path(sys.prefix)
+        if _spec_in_prefix("dash", prefix_path) and _spec_in_prefix("dash_mantine_components", prefix_path):
+            return sys.executable, extra_site_packages
+
+    # Priority 4: Scan VIRTUAL_ENV and Hermes environments newest-first
+    for venv_root in _collect_hermes_venv_candidates():
+        for site_dir in _iter_venv_site_packages(venv_root):
+            if _has_dash_packages(site_dir):
+                _record_site_dir(site_dir)
+                venv_py = _venv_python_for_root(venv_root)
+                if venv_py:
+                    return venv_py, extra_site_packages
+
+    # Fallback: current interpreter + any discovered Dash site-packages
+    return sys.executable, extra_site_packages
+
+
+def _resolve_python_executable() -> str:
+    py_exe, _extra_paths = _resolve_dash_runtime()
+    return py_exe
 
 
 def _build_tab_url(base_url: str, focus_tab: str) -> str:
@@ -345,11 +564,19 @@ def _start_dash_process(
     if not app_script.is_file():
         return None, "Report viewer script is missing."
 
-    py_exe = _resolve_python_executable()
+    py_exe, extra_site_packages = _resolve_dash_runtime()
     log_path = get_workspace_dir() / ".report_server.log"
     child_env = dict(os.environ)
     child_env["UPWORK_REPORT_TOKEN"] = token
     child_env["UPWORK_REPORT_DB_PATH"] = str(db_path)
+    if extra_site_packages and py_exe == sys.executable:
+        existing_pp = child_env.get("PYTHONPATH", "")
+        existing_parts = [p for p in existing_pp.split(os.pathsep) if p]
+        merged_parts: list[str] = []
+        for entry in [*extra_site_packages, *existing_parts]:
+            if entry and entry not in merged_parts:
+                merged_parts.append(entry)
+        child_env["PYTHONPATH"] = os.pathsep.join(merged_parts)
 
     cmd = [
         py_exe,
