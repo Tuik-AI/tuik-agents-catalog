@@ -1,7 +1,7 @@
 """Local report server, live link manager, and standalone HTML fallback for Upwork Agent.
 
 Manages the private Upwork analytics report process bound strictly to 127.0.0.1,
-publishes a private shareable link automatically when cloudflared is available,
+publishes a private shareable HTTPS link automatically via a verified 3-tier tunnel cascade,
 falls back gracefully to a standalone Upwork-themed HTML report file when offline,
 and exports ``register_report_tools(ctx)`` for the Upwork Agent plugin.
 """
@@ -40,6 +40,10 @@ DEFAULT_IDLE_SECONDS = 7200  # 2 hours
 TUNNEL_WAIT_SECONDS = 15.0
 SERVER_WAIT_SECONDS = 12.0
 
+_TUNNEL_PID_TOKENS: tuple[str, ...] = ("cloudflared", "ssh", "serveo", "localhost.run")
+
+_SERVEO_URL_RE = re.compile(r"https://[a-zA-Z0-9.-]+\.(?:serveousercontent\.com|serveo\.net)")
+_LHR_URL_RE = re.compile(r"https://[a-zA-Z0-9.-]+\.lhr\.life")
 _TRYCLOUDFLARE_RE = re.compile(r"https://[a-zA-Z0-9-]+\.trycloudflare\.com")
 
 _TAB_ALIASES: dict[str, str] = {
@@ -273,7 +277,9 @@ def _terminate_pid(pid: Any, expected_tokens: tuple[str, ...]) -> bool:
     _reap_child(pid)
     if not _pid_alive(pid):
         return False
-    if not _pid_matches(pid, expected_tokens):
+    owned_proc = _SPAWNED_PROCS.get(pid)
+    is_owned_child = owned_proc is not None and owned_proc.poll() is None
+    if not is_owned_child and not _pid_matches(pid, expected_tokens):
         return False
     with contextlib.suppress(OSError):
         os.kill(pid, signal.SIGTERM)
@@ -300,9 +306,28 @@ def _http_ok(url: str, timeout: float = 1.5) -> bool:
     try:
         req = Request(url, headers={"User-Agent": "upwork-report-health"})  # noqa: S310  # nosec B310
         with urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            return int(getattr(resp, "status", 0)) == 200
+            if int(getattr(resp, "status", 0)) != 200:
+                return False
+            if url.startswith("https://") and "/_health" in url:
+                body = resp.read(256)
+                try:
+                    parsed = json.loads(body.decode("utf-8", errors="ignore"))
+                    return isinstance(parsed, dict) and parsed.get("ok") is True
+                except ValueError:
+                    return False
+            return True
     except (URLError, OSError, ValueError):
         return False
+
+
+def _find_ssh() -> str | None:
+    found = shutil.which("ssh")
+    if found:
+        return found
+    for path in (Path("/usr/bin/ssh"), Path("/bin/ssh"), Path("/usr/local/bin/ssh")):
+        if path.is_file() and os.access(path, os.X_OK):
+            return str(path)
+    return None
 
 
 def _find_cloudflared() -> str | None:
@@ -629,20 +654,43 @@ def _start_dash_process(
     return None, "Timed out waiting for the local report viewer to start."
 
 
-def _start_tunnel_process(port: int, token: str, wait_seconds: float = TUNNEL_WAIT_SECONDS) -> tuple[int | None, str]:
-    cf_bin = _find_cloudflared()
-    if not cf_bin:
-        return None, ""
+def _verify_tunnel_reachable(
+    found_host: str,
+    token: str,
+    proc: subprocess.Popen[Any],
+    probe_seconds: float,
+) -> bool:
+    """Verify the minted HTTPS tunnel serves HTTP 200 on the private token health endpoint."""
+    health_url = f"{found_host.rstrip('/')}/r/{token}/_health?probe=1"
+    deadline = time.monotonic() + max(1.0, float(probe_seconds))
+    while time.monotonic() < deadline:
+        if proc.poll() is not None:
+            return False
+        remaining = deadline - time.monotonic()
+        if remaining <= 0:
+            break
+        if _http_ok(health_url, timeout=min(2.0, max(0.6, remaining))):
+            return True
+        if proc.poll() is not None:
+            return False
+        time.sleep(min(0.25, max(0.0, deadline - time.monotonic())))
+    return False
 
-    log_path = get_workspace_dir() / ".report_tunnel.log"
-    cmd = [
-        cf_bin,
-        "tunnel",
-        "--url",
-        f"http://127.0.0.1:{port}",
-        "--no-autoupdate",
-    ]
+
+def _start_single_tunnel_tier(
+    *,
+    provider: str,
+    cmd: list[str],
+    url_re: re.Pattern[str],
+    token: str,
+    log_path: Path,
+    mint_seconds: float,
+    probe_seconds: float,
+    ready_marker: str = "",
+) -> tuple[int | None, str]:
+    """Launch one tunnel tier, wait for its HTTPS URL, and verify live HTTP 200 reachability."""
     try:
+        log_path.parent.mkdir(parents=True, exist_ok=True)
         with log_path.open("wb") as log_fh:
             proc = subprocess.Popen(  # noqa: S603
                 cmd,
@@ -652,10 +700,14 @@ def _start_tunnel_process(port: int, token: str, wait_seconds: float = TUNNEL_WA
                 start_new_session=True,
                 close_fds=True,
             )
-    except OSError:
+    except OSError as exc:
+        logger.debug("Tunnel tier %s failed to spawn: %s", provider, exc)
         return None, ""
 
-    deadline = time.monotonic() + max(2.0, float(wait_seconds))
+    pid = int(proc.pid)
+    _SPAWNED_PROCS[pid] = proc
+
+    deadline = time.monotonic() + max(2.0, float(mint_seconds))
     found_host = ""
     reg_deadline = 0.0
     while time.monotonic() < deadline:
@@ -665,23 +717,111 @@ def _start_tunnel_process(port: int, token: str, wait_seconds: float = TUNNEL_WA
             except OSError:
                 text = ""
             if not found_host:
-                match = _TRYCLOUDFLARE_RE.search(text)
+                match = url_re.search(text)
                 if match:
-                    found_host = match.group(0).rstrip("/")
-                    reg_deadline = min(deadline, time.monotonic() + 2.5)
-            if found_host and ("Registered tunnel connection" in text or time.monotonic() >= reg_deadline):
+                    candidate = match.group(0).rstrip("/")
+                    if candidate:
+                        found_host = candidate
+                        if not ready_marker:
+                            break
+                        reg_deadline = min(deadline, time.monotonic() + 2.5)
+            if found_host and (ready_marker in text or time.monotonic() >= reg_deadline):
                 break
         if proc.poll() is not None:
             break
-        time.sleep(0.25)
+        time.sleep(0.15)
 
-    if found_host and _pid_alive(int(proc.pid)):
-        _SPAWNED_PROCS[int(proc.pid)] = proc
-        return int(proc.pid), f"{found_host}/r/{token}"
+    if found_host and _pid_alive(pid) and _verify_tunnel_reachable(found_host, token, proc, probe_seconds):
+        return pid, f"{found_host}/r/{token}"
 
-    _SPAWNED_PROCS[int(proc.pid)] = proc
-    _terminate_pid(int(proc.pid), ("cloudflared",))
+    logger.debug("Tunnel tier %s failed mint or live HTTP 200 probe (host=%r)", provider, found_host)
+    _terminate_pid(pid, _TUNNEL_PID_TOKENS)
     return None, ""
+
+
+def _start_tunnel_cascade(
+    port: int,
+    token: str,
+    wait_seconds: float = TUNNEL_WAIT_SECONDS,
+) -> tuple[int | None, str, str]:
+    """Start the first live-verified HTTPS tunnel across serveo -> localhost.run -> cloudflared."""
+    log_path = get_workspace_dir() / ".report_tunnel.log"
+    tiers: list[tuple[str, list[str], re.Pattern[str], float, float, str]] = []
+
+    ssh_bin = _find_ssh()
+    if ssh_bin:
+        tiers.append((
+            "serveo",
+            [
+                ssh_bin,
+                "-o", "StrictHostKeyChecking=no",
+                "-o", "UserKnownHostsFile=/dev/null",
+                "-o", "ServerAliveInterval=30",
+                "-o", "ServerAliveCountMax=3",
+                "-o", "ExitOnForwardFailure=yes",
+                "-o", "BatchMode=no",
+                "-R", f"80:127.0.0.1:{port}",
+                "serveo.net",
+            ],
+            _SERVEO_URL_RE,
+            min(6.0, max(2.5, float(wait_seconds))),
+            3.5,
+            "",
+        ))
+        tiers.append((
+            "localhost.run",
+            [
+                ssh_bin,
+                "-o", "StrictHostKeyChecking=no",
+                "-o", "UserKnownHostsFile=/dev/null",
+                "-o", "ServerAliveInterval=30",
+                "-o", "ServerAliveCountMax=3",
+                "-o", "ExitOnForwardFailure=yes",
+                "-o", "IdentitiesOnly=yes",
+                "-R", f"80:127.0.0.1:{port}",
+                "nokey@localhost.run",
+                "--",
+                "--output",
+                "json",
+            ],
+            _LHR_URL_RE,
+            min(7.0, max(3.0, float(wait_seconds))),
+            3.5,
+            "",
+        ))
+
+    cf_bin = _find_cloudflared()
+    if cf_bin:
+        tiers.append((
+            "cloudflared",
+            [
+                cf_bin,
+                "tunnel",
+                "--url",
+                f"http://127.0.0.1:{port}",
+                "--no-autoupdate",
+            ],
+            _TRYCLOUDFLARE_RE,
+            min(10.0, max(3.5, float(wait_seconds))),
+            5.0,
+            "Registered tunnel connection",
+        ))
+
+    for provider, cmd, url_re, mint_sec, probe_sec, marker in tiers:
+        pid, public_base = _start_single_tunnel_tier(
+            provider=provider,
+            cmd=cmd,
+            url_re=url_re,
+            token=token,
+            log_path=log_path,
+            mint_seconds=mint_sec,
+            probe_seconds=probe_sec,
+            ready_marker=marker,
+        )
+        if pid is not None and public_base:
+            return pid, public_base, provider
+
+    return None, "", ""
 
 
 # ---------------------------------------------------------------------------
@@ -1308,6 +1448,7 @@ def up_generate_report(
         state = _read_state()
         server_pid = state.get("pid")
         tunnel_pid = state.get("tunnel_pid")
+        tunnel_provider = str(state.get("tunnel_provider") or "")
         port = state.get("port")
         token = str(state.get("token") or "")
         public_base = str(state.get("public_url") or "")
@@ -1324,9 +1465,10 @@ def up_generate_report(
             state["last_access_at"] = _utc_now_iso()
         else:
             # Clean up stale processes before starting fresh.
-            _terminate_pid(tunnel_pid, ("cloudflared",))
+            _terminate_pid(tunnel_pid, _TUNNEL_PID_TOKENS)
             _terminate_pid(server_pid, ("up_dmc_app.py", "python"))
             tunnel_pid = None
+            tunnel_provider = ""
             public_base = ""
             port = _find_free_port()
             token = secrets.token_urlsafe(24)
@@ -1358,23 +1500,30 @@ def up_generate_report(
 
         local_base = f"http://127.0.0.1:{port}/r/{token}"
 
-        # Ensure live shareable link is up (or refresh it if requested)
-        tunnel_alive = bool(public_base and _pid_alive(tunnel_pid))
-        if refresh_tunnel or not tunnel_alive:
+        # Ensure live shareable link is alive AND reachable over HTTPS (or refresh if requested)
+        tunnel_alive = bool(
+            not refresh_tunnel
+            and public_base
+            and _pid_alive(tunnel_pid)
+            and _http_ok(f"{public_base.rstrip('/')}/_health?probe=1", timeout=2.5)
+        )
+        if not tunnel_alive:
             if tunnel_pid:
-                _terminate_pid(tunnel_pid, ("cloudflared",))
-            new_tunnel_pid, new_public = _start_tunnel_process(
+                _terminate_pid(tunnel_pid, _TUNNEL_PID_TOKENS)
+            new_tunnel_pid, new_public, new_provider = _start_tunnel_cascade(
                 port=int(port),
                 token=token,
                 wait_seconds=TUNNEL_WAIT_SECONDS,
             )
             tunnel_pid = new_tunnel_pid
             public_base = new_public
+            tunnel_provider = new_provider
 
         now_iso = _utc_now_iso()
         new_state = {
             "pid": int(server_pid),
             "tunnel_pid": int(tunnel_pid) if isinstance(tunnel_pid, int) else None,
+            "tunnel_provider": tunnel_provider,
             "port": int(port),
             "token": token,
             "public_url": public_base,
@@ -1431,7 +1580,7 @@ def up_stop_report_server() -> dict[str, Any]:
                 "summary": "No active report link is running right now.",
             }
 
-        stopped_tunnel = _terminate_pid(state.get("tunnel_pid"), ("cloudflared",))
+        stopped_tunnel = _terminate_pid(state.get("tunnel_pid"), _TUNNEL_PID_TOKENS)
         stopped_server = _terminate_pid(state.get("pid"), ("up_dmc_app.py", "python"))
         _remove_state()
 

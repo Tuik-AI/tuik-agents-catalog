@@ -304,7 +304,8 @@ _SELF_DISCLOSURE_OUT_RE = re.compile(
     r")"
 )
 _WHITELISTED_URL_RE = re.compile(
-    r"https://(?:[a-z0-9-]+\.trycloudflare\.com/r/[A-Za-z0-9_-]+|"
+    r"https://(?:"
+    r"[a-z0-9.-]+\.(?:serveousercontent\.com|serveo\.net|lhr\.life|trycloudflare\.com)/r/[A-Za-z0-9_-]+|"
     r"connect\.composio\.dev/[^\s<>)\]]+|"
     r"www\.upwork\.com/ab/account-security/oauth2/authorize[^\s<>)\]]*|"
     r"openrouter\.ai/settings/credits|treg\.to/dashboard/billing|go\.treg\.to/marco|app\.composio\.dev/settings/billing)",

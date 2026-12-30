@@ -2,7 +2,7 @@
 
 Strictly enforces <= 4 inline buttons per message and defaults to `none` whenever buttons
 do not add clear value. Recognizes HITL approval previews, live DMC report links
-(`https://*.trycloudflare.com/r/...`), Composio 1-click connect links, credit top-up links,
+(`https://*.(serveousercontent.com|serveo.net|lhr.life|trycloudflare.com)/r/...`), Composio 1-click connect links, credit top-up links,
 and `/start` starter buttons.
 """
 
@@ -56,7 +56,10 @@ _STANDALONE_PREFIX_RE = re.compile(
     re.IGNORECASE,
 )
 
-_REPORT_URL_RE = re.compile(r"^https://[a-z0-9-]+\.trycloudflare\.com/r/[A-Za-z0-9_-]+", re.IGNORECASE)
+_REPORT_URL_RE = re.compile(
+    r"^https://[a-z0-9.-]+\.(?:serveousercontent\.com|serveo\.net|lhr\.life|trycloudflare\.com)/r/[A-Za-z0-9_-]+",
+    re.IGNORECASE,
+)
 _COMPOSIO_CONNECT_RE = re.compile(r"^https://connect\.composio\.dev/", re.IGNORECASE)
 _UPWORK_OAUTH_RE = re.compile(
     r"^https://www\.upwork\.com/ab/account-security/oauth2/authorize(?:\?|$)",

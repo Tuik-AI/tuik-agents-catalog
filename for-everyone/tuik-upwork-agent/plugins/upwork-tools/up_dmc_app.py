@@ -3854,6 +3854,57 @@ def _touch_state_timestamp(state_path: Path) -> None:
         logger.debug("State touch failed: %s", exc)
 
 
+_TUNNEL_PID_TOKENS: tuple[str, ...] = ("cloudflared", "ssh", "serveo", "localhost.run")
+
+
+def _is_zombie_pid(pid: int) -> bool:
+    """Return True when the Linux process table marks pid as a zombie/dead state."""
+    proc_stat = Path(f"/proc/{pid}/stat")
+    if not proc_stat.is_file():
+        return False
+    try:
+        raw = proc_stat.read_text(encoding="utf-8", errors="ignore")
+        rparen = raw.rfind(")")
+        if rparen != -1:
+            after = raw[rparen + 1 :].strip()
+            return bool(after and after[0] in ("Z", "X"))
+    except OSError:
+        return False
+    return False
+
+
+def _terminate_pid(pid: Any, expected_tokens: tuple[str, ...] = _TUNNEL_PID_TOKENS) -> bool:
+    """Safely terminate a verified sibling tunnel process by PID."""
+    if not isinstance(pid, int) or pid <= 1:
+        return False
+    if Path("/proc").is_dir():
+        if _is_zombie_pid(pid):
+            return False
+        proc_cmd = Path(f"/proc/{pid}/cmdline")
+        if not proc_cmd.is_file():
+            return False
+        try:
+            low = proc_cmd.read_bytes().decode("utf-8", errors="ignore").replace("\x00", " ").lower()
+        except OSError:
+            return False
+        if not any(tok.lower() in low for tok in expected_tokens):
+            return False
+    with contextlib.suppress(OSError):
+        os.kill(pid, signal.SIGTERM)
+    deadline = time.monotonic() + 2.0
+    while time.monotonic() < deadline:
+        if _is_zombie_pid(pid):
+            return True
+        try:
+            os.kill(pid, 0)
+        except OSError:
+            return True
+        time.sleep(0.05)
+    with contextlib.suppress(OSError):
+        os.kill(pid, signal.SIGKILL)
+    return True
+
+
 def _cleanup_on_idle(state_file: str | None) -> None:
     """Terminate sibling tunnel process (if still active) and remove state file on idle shutdown."""
     if not state_file:
@@ -3863,10 +3914,7 @@ def _cleanup_on_idle(state_file: str | None) -> None:
         if state_path.is_file():
             data = json.loads(state_path.read_text(encoding="utf-8"))
             if isinstance(data, dict) and data.get("pid") == os.getpid():
-                tunnel_pid = data.get("tunnel_pid")
-                if isinstance(tunnel_pid, int) and tunnel_pid > 1:
-                    with contextlib.suppress(OSError):
-                        os.kill(tunnel_pid, signal.SIGTERM)
+                _terminate_pid(data.get("tunnel_pid"), _TUNNEL_PID_TOKENS)
                 state_path.unlink(missing_ok=True)
     except Exception as exc:
         logger.debug("Idle cleanup failed: %s", exc)

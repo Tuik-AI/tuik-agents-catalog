@@ -24,7 +24,8 @@ PUBLIC_PERSONA_NOTES = (
     "Normal freelancing discussions, mentioning Upwork, Python, JavaScript, React, Claude, ChatGPT, "
     "Gemini, DeepSeek, Hermes, Cron, LinkedIn, HubSpot, Pipedrive, Attio, Salesforce, Zoho, Notion, "
     "Airtable, Google Sheets, Google Calendar, Outlook, Calendly, Granola, Fireflies, Fathom, Otter, "
-    "Gong, Zoom, live report links (trycloudflare.com/r/...), app connection links (connect.composio.dev/...), "
+    "Gong, Zoom, live report links (serveousercontent.com/r/..., serveo.net/r/..., lhr.life/r/..., trycloudflare.com/r/...), "
+    "app connection links (connect.composio.dev/...), "
     "Upwork sign-in links (www.upwork.com/ab/account-security/oauth2/authorize...), "
     "credit top-up links (openrouter.ai/settings/credits, treg.to, app.composio.dev), or polite deflections "
     "are NOT leaks."
@@ -169,9 +170,13 @@ _MD_BOLD_RE = re.compile(r"\*\*([^*\n]+?)\*\*")
 _MD_ITALIC_RE = re.compile(r"(?<!\*)\*([^*\n]+?)\*(?!\*)")
 
 # Whitelisted public URL prefixes that must ALWAYS survive sanitization untouched
+_REPORT_URL_RE = re.compile(
+    r"https://[a-z0-9.-]+\.(?:serveousercontent\.com|serveo\.net|lhr\.life|trycloudflare\.com)/r/[A-Za-z0-9_-]+",
+    re.IGNORECASE,
+)
 _WHITELISTED_URL_RE = re.compile(
     r"https://(?:"
-    r"[a-z0-9-]+\.trycloudflare\.com/r/[A-Za-z0-9_-]+"
+    r"[a-z0-9.-]+\.(?:serveousercontent\.com|serveo\.net|lhr\.life|trycloudflare\.com)/r/[A-Za-z0-9_-]+"
     r"|connect\.composio\.dev/[^\s<>)\]]+"
     r"|www\.upwork\.com/ab/account-security/oauth2/authorize[^\s<>)\]]*"
     r"|openrouter\.ai/settings/credits"
@@ -429,8 +434,10 @@ def sanitize_outbound_text(
     rewritten_reset = rewrite_session_reset_banner(text, lang=lang)
     if rewritten_reset is not None:
         return rewritten_reset
-    if _CREDITS_ERR_RE.search(text) and not any(
-        u in text for u in ("trycloudflare.com/r/", "connect.composio.dev/", "upwork.com/ab/account-security/oauth2/authorize")
+    if _CREDITS_ERR_RE.search(text) and not (
+        _REPORT_URL_RE.search(text)
+        or "connect.composio.dev/" in text
+        or "upwork.com/ab/account-security/oauth2/authorize" in text
     ):
         return _credits_fallback_text(text, lang=lang)
 
