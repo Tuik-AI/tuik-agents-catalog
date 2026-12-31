@@ -1,3 +1,7 @@
+<p align="center">
+  <img src="assets/icon.png" alt="SEO Agent" width="120" />
+</p>
+
 <h1 align="center">🔎 SEO Agent</h1>
 
 <p align="center">

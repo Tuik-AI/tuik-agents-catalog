@@ -10,6 +10,8 @@
 
 !agent-hooks/
 !agent-hooks/**
+!assets/
+!assets/**
 !cron/
 !cron/jobs.example.json
 !plugins/
