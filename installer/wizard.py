@@ -210,6 +210,7 @@ _DEFAULT_BOT_PRESETS: dict[str, str] = {
     "tuik-competitor-analysis-agent": "competitor_agent",
     "tuik-lead-sourcing-agent": "lead_sourcing_agent",
     "tuik-recruiter-agent": "recruiter_agent",
+    "tuik-seo-agent": "seo_agent",
     "tuik-parenting-agent": "parenting_agent",
     "tuik-astrology-agent": "astrology_agent",
     "tuik-english-coach-agent": "english_coach",

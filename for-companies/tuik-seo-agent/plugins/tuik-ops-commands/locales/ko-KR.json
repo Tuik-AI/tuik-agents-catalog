@@ -1,0 +1,124 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "차트 리딩, 음성 메모 및 맞춤 아트워크"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "G2, Google Maps, Reddit 리뷰 및 브랜드 데이터",
+      "openrouter": "경쟁사 분석, 웹 검색 및 음성 메모",
+      "treg": "경쟁사 기업 데이터, LinkedIn 및 X 리서치"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "음성 및 텍스트 영어 회화 연습"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM 및 Google Sheets",
+      "openrouter": "잠재 고객 리서치, 음성 메모 및 채팅",
+      "treg": "리드 발굴, 기업 데이터 및 검증된 연락처",
+      "zernio": "승인된 LinkedIn 및 X 아웃리치"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "초안 작성, 음성 메모, 웹 리서치 및 게시물 이미지",
+      "treg": "LinkedIn 및 X 프로필·게시물 리서치",
+      "zernio": "LinkedIn 발행 및 예약"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "채팅, 음성 메모, 사진 및 육아 가이드"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "채팅, 제품 기획서, 스크린샷 및 Notion 업데이트"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook 및 Google Docs/Drive",
+      "openrouter": "이력서 검토, 후보자 매칭 및 음성 메모",
+      "treg": "LinkedIn 후보자 검색 및 연락처 검증"
+    },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, 캘린더 및 회의록 연동",
+      "openrouter": "Upwork 프로필 개선, 제안서, 스크린샷 및 음성 메모",
+      "treg": "클라이언트 LinkedIn, 회사 정보 및 확인된 연락처"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive 및 Slack",
+      "openrouter": "노트, 음성 메모, 사진 읽기 및 일일 브리핑",
+      "treg": "미팅 전 연락처 및 기업 리서치"
+    }
+  },
+  "billing_admin_only": "소유자만 사용량과 지출 내역을 볼 수 있어요.",
+  "billing_admin_only_short": "소유자만 지출을 볼 수 있어요.",
+  "billing_all_time": "총 지출:",
+  "billing_at_a_glance": "빠른 요약",
+  "billing_cb_showing": "표시 중: {label}",
+  "billing_chats_count": "{n}개 채팅",
+  "billing_conversations": "대화 수:",
+  "billing_est_spend": "예상 지출:",
+  "billing_footer_prefix": "전체 내역 및 영수증:",
+  "billing_limit_rem": "남은 잔액:",
+  "billing_link_activity": "OpenRouter 활동 내역",
+  "billing_link_credits": "크레딧 및 잔액",
+  "billing_of_limit": "{rem} / {lim}",
+  "billing_or_header": "OpenRouter 계정",
+  "billing_period": "기간:",
+  "billing_this_agent": "이 에이전트",
+  "billing_title": "💳 사용량 및 지출: {agent}",
+  "btn_open_billing": "💳 OpenRouter 결제 열기 ↗",
+  "btn_period_daily": "📅 일간",
+  "btn_period_monthly": "🗓️ 월간",
+  "btn_period_weekly": "📆 주간",
+  "desc_composio": "Gmail, Outlook, 캘린더 및 업무 앱",
+  "desc_context_dev": "G2, Google Maps 및 Reddit 리뷰",
+  "desc_openrouter": "채팅, 음성 메모 및 웹 검색",
+  "desc_treg": "LinkedIn, X 및 기업 정보 조회",
+  "desc_zernio": "LinkedIn 발행 및 아웃리치",
+  "keys_btn_cancel": "✖️ 취소",
+  "keys_btn_enter_slack": "{emoji} {label} 키 입력",
+  "keys_btn_get_key": "{label} 키 발급 ↗",
+  "keys_cancelled": "취소되었어요. 변경된 API 키가 없어요.",
+  "keys_cancelled_toast": "취소됨",
+  "keys_card_footer_1": "아래 버튼을 눌러 키를 추가하거나 업데이트하거나, 채팅에 키를 바로 붙여넣어 주세요.",
+  "keys_card_footer_2": "키는 언제든 추가하거나 교체할 수 있어요 (채팅에서 키 삭제는 지원되지 않아요).",
+  "keys_card_title": "🔑 API 키: {agent}",
+  "keys_delete_tip": "팁: 채팅 기록에 키가 남지 않도록 위에서 보낸 이전 메시지를 삭제해 주세요.",
+  "keys_invalid_kept": "기존 {label} 설정은 그대로 유지되었어요. 키를 다시 확인해 붙여넣거나 /keys 를 실행해 주세요.",
+  "keys_invalid_slack_modal": "기존 {label} 설정은 그대로 유지되었어요. 다시 시도하려면 `/keys` 를 실행해 주세요.",
+  "keys_modal_body": "아래에 *{label}* API 키를 붙여넣으세요. {label}에서 직접 검증한 뒤 Slack 채팅 기록에 남기지 않고 안전하게 저장해요.\n키가 필요하신가요? <{url}|{label} 키 발급 ↗>",
+  "keys_modal_close": "취소",
+  "keys_modal_label": "{label} API 키",
+  "keys_modal_ph": "여기에 API 키 붙여넣기",
+  "keys_modal_submit": "검증 및 저장",
+  "keys_modal_title_add": "{label} 키 추가",
+  "keys_modal_title_update": "{label} 키 업데이트",
+  "keys_owner_only": "소유자만 API 키를 추가하거나 업데이트할 수 있어요.",
+  "keys_owner_only_short": "소유자만 키를 업데이트할 수 있어요.",
+  "keys_paste_next_toast": "다음 메시지로 {label} 키를 붙여넣어 주세요",
+  "keys_prompt_body_1": "다음 메시지로 {label_bold} API 키를 붙여넣어 주세요.",
+  "keys_prompt_body_2": "바로 검증한 뒤 기기에 비공개로 저장하고 일반 대화에 남지 않게 처리할게요.",
+  "keys_prompt_title_add": "{label} 키 추가",
+  "keys_prompt_title_update": "{label} 키 업데이트",
+  "keys_provider_not_supported": "{label}은(는) 이 에이전트에서 사용하지 않아요. 여기서 관리할 수 있는 키 목록이에요:\n\n",
+  "keys_provider_not_supported_short": "이 에이전트에서 사용하지 않아요.",
+  "keys_remove_refusal": "여기에서 언제든 API 키를 추가하거나 업데이트할 수 있지만, 채팅에서 키 삭제는 지원되지 않아요. 계정을 바꾸려면 새 키를 붙여넣어 기존 키를 교체해 주세요.",
+  "keys_save_active": "바로 활성화되었어요.",
+  "keys_save_unreachable": "실시간 확인을 위해 서비스에 일시적으로 연결할 수 없었어요. 연결에 문제가 생기면 알려주세요.",
+  "keys_save_unverified": "✅ {label_bold} 키가 {action}되었어요 ({masked}).",
+  "keys_save_verified": "✅ {label_bold} 키가 {action} 및 검증되었어요 ({masked}).",
+  "keys_status_connected": "🟢 연결됨 ({masked})",
+  "keys_status_not_set": "⚪ 미설정",
+  "keys_unknown_provider": "알 수 없는 제공업체 '{raw}'입니다. 아래에서 선택해 주세요:\n\n",
+  "keys_verb_add": "추가",
+  "keys_verb_added": "추가",
+  "keys_verb_update": "업데이트",
+  "keys_verb_updated": "업데이트",
+  "not_authorized": "권한이 없어요.",
+  "period_daily": "일간 (24시간)",
+  "period_monthly": "월간 (30일)",
+  "period_weekly": "주간 (7일)",
+  "val_bad_shape": "유효한 API 키 형식이 아닌 것 같아요 (공백을 포함할 수 없으며 최소 12자 이상이어야 해요).",
+  "val_composio_connect_rejected": "Composio에서 이 Connect 키를 유효하지 않거나 만료된 키로 거부했어요.",
+  "val_composio_rejected": "Composio에서 이 API 키를 유효하지 않거나 만료된 키로 거부했어요.",
+  "val_context_rejected": "Context.dev에서 이 API 키를 유효하지 않거나 만료된 키로 거부했어요.",
+  "val_or_rejected": "OpenRouter에서 이 키를 유효하지 않거나 철회된 키로 거부했어요.",
+  "val_treg_rejected": "treg.to에서 이 토큰을 유효하지 않거나 만료된 토큰으로 거부했어요.",
+  "val_unsupported": "이 제공업체는 이 에이전트에서 사용하지 않아요.",
+  "val_zernio_rejected": "Zernio에서 이 API 키를 유효하지 않거나 만료된 키로 거부했어요."
+}

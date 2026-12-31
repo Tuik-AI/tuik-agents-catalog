@@ -1,0 +1,124 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "Chart readings, voice notes & bespoke artwork"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "G2, Google Maps & Reddit reviews + brand data",
+      "openrouter": "Competitor analysis, web lookup & voice notes",
+      "treg": "Competitor company data, LinkedIn & X research"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "Voice & text English practice"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM & Google Sheets",
+      "openrouter": "Prospect research, voice notes & chat",
+      "treg": "Lead discovery, company data & verified contacts",
+      "zernio": "Approved LinkedIn & X outreach"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "Drafting, voice notes, web research & post visuals",
+      "treg": "LinkedIn & X profile and post research",
+      "zernio": "LinkedIn publishing & scheduling"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "Chat, voice notes, photos & parenting guides"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "Chat, product specs, screenshots & Notion updates"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook & Google Docs/Drive",
+      "openrouter": "CV reading, candidate matching & voice notes",
+      "treg": "Candidate LinkedIn search & contact verification"
+    },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRMs, Calendars & Meeting Notes",
+      "openrouter": "Upwork page tips, proposals, screenshots & voice notes",
+      "treg": "Client LinkedIn, company info & verified contacts"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive & Slack",
+      "openrouter": "Notes, voice memos, photo reading & daily briefs",
+      "treg": "Contact & company research for pre-call briefs"
+    }
+  },
+  "billing_admin_only": "Only the owner can view usage and spending.",
+  "billing_admin_only_short": "Only the owner can view spending.",
+  "billing_all_time": "Total spend:",
+  "billing_at_a_glance": "Quick Summary",
+  "billing_cb_showing": "Showing {label}",
+  "billing_chats_count": "{n} chats",
+  "billing_conversations": "Conversations:",
+  "billing_est_spend": "Estimated spend:",
+  "billing_footer_prefix": "Full details & receipts:",
+  "billing_limit_rem": "Remaining balance:",
+  "billing_link_activity": "OpenRouter Activity",
+  "billing_link_credits": "Credits & Balance",
+  "billing_of_limit": "{rem} of {lim}",
+  "billing_or_header": "OpenRouter Account",
+  "billing_period": "Period:",
+  "billing_this_agent": "This Agent",
+  "billing_title": "💳 Usage & Spending: {agent}",
+  "btn_open_billing": "💳 Open OpenRouter Billing ↗",
+  "btn_period_daily": "📅 Daily",
+  "btn_period_monthly": "🗓️ Monthly",
+  "btn_period_weekly": "📆 Weekly",
+  "desc_composio": "Gmail, Outlook, Calendar & workspace apps",
+  "desc_context_dev": "G2, Google Maps & Reddit reviews",
+  "desc_openrouter": "Chat, voice notes & web lookup",
+  "desc_treg": "LinkedIn, X & company lookup",
+  "desc_zernio": "LinkedIn publishing & outreach",
+  "keys_btn_cancel": "✖️ Cancel",
+  "keys_btn_enter_slack": "{emoji} Enter {label} Key",
+  "keys_btn_get_key": "Get {label} Key ↗",
+  "keys_cancelled": "Cancelled. No API keys were changed.",
+  "keys_cancelled_toast": "Cancelled",
+  "keys_card_footer_1": "Tap a button below to add or update a key, or paste a key straight into the chat.",
+  "keys_card_footer_2": "Keys can be added or replaced at any time (removing keys isn't supported from chat).",
+  "keys_card_title": "🔑 API Keys: {agent}",
+  "keys_delete_tip": "Tip: delete your previous message above to keep keys out of chat history.",
+  "keys_invalid_kept": "Your existing {label} setup was left untouched. Double-check the key and paste it again (or run /keys).",
+  "keys_invalid_slack_modal": "Your existing {label} setup was left untouched. Run `/keys` to try again.",
+  "keys_modal_body": "Paste your *{label}* API key below. It is verified directly with {label} and saved privately without appearing in Slack chat history.\nNeed a key? <{url}|Get {label} Key ↗>",
+  "keys_modal_close": "Cancel",
+  "keys_modal_label": "{label} API Key",
+  "keys_modal_ph": "Paste your API key here",
+  "keys_modal_submit": "Verify & Save",
+  "keys_modal_title_add": "Add {label} Key",
+  "keys_modal_title_update": "Update {label} Key",
+  "keys_owner_only": "Only the owner can add or update API keys.",
+  "keys_owner_only_short": "Only the owner can update keys.",
+  "keys_paste_next_toast": "Paste your {label} key next",
+  "keys_prompt_body_1": "Paste your {label_bold} API key as your next message.",
+  "keys_prompt_body_2": "I'll verify it straight away, save it privately on your device, and keep it out of regular chats.",
+  "keys_prompt_title_add": "Add {label} Key",
+  "keys_prompt_title_update": "Update {label} Key",
+  "keys_provider_not_supported": "{label} is not used by this agent. Here are the keys you can manage here:\n\n",
+  "keys_provider_not_supported_short": "Not used by this agent.",
+  "keys_remove_refusal": "You can add or update API keys here at any time, though removing keys isn't supported from chat. To switch accounts, simply paste a new key to replace the current one.",
+  "keys_save_active": "It's active straight away.",
+  "keys_save_unreachable": "The service was briefly unreachable to double-check live, so let me know if anything fails to connect.",
+  "keys_save_unverified": "✅ {label_bold} key {action} ({masked}).",
+  "keys_save_verified": "✅ {label_bold} key {action} and verified ({masked}).",
+  "keys_status_connected": "🟢 Connected ({masked})",
+  "keys_status_not_set": "⚪ Not set",
+  "keys_unknown_provider": "Unknown provider '{raw}'. Choose one below:\n\n",
+  "keys_verb_add": "Add",
+  "keys_verb_added": "added",
+  "keys_verb_update": "Update",
+  "keys_verb_updated": "updated",
+  "not_authorized": "Not authorised.",
+  "period_daily": "Daily (24h)",
+  "period_monthly": "Monthly (30d)",
+  "period_weekly": "Weekly (7d)",
+  "val_bad_shape": "That doesn't look like a valid API key (keys can't contain spaces or be shorter than 12 characters).",
+  "val_composio_connect_rejected": "Composio rejected that Connect key as invalid or expired.",
+  "val_composio_rejected": "Composio rejected that API key as invalid or expired.",
+  "val_context_rejected": "Context.dev rejected that API key as invalid or expired.",
+  "val_or_rejected": "OpenRouter rejected that key as invalid or revoked.",
+  "val_treg_rejected": "treg.to rejected that token as invalid or expired.",
+  "val_unsupported": "This provider is not used by this agent.",
+  "val_zernio_rejected": "Zernio rejected that API key as invalid or expired."
+}

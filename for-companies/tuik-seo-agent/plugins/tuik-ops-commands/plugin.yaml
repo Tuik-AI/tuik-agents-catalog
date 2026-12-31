@@ -1,0 +1,3 @@
+name: tuik-ops-commands
+version: 1.0.0
+description: Shared /credits and /keys commands for Tuik agents.

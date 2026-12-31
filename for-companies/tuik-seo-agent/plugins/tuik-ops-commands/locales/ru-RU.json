@@ -1,0 +1,124 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "Разборы карт, голосовые заметки и уникальные иллюстрации"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "Отзывы с G2, Google Maps и Reddit + данные о бренде",
+      "openrouter": "Анализ конкурентов, веб-поиск и голосовые заметки",
+      "treg": "Данные компаний-конкурентов, исследование LinkedIn и X"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "Практика английского голосом и текстом"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM и Google Sheets",
+      "openrouter": "Исследование проспектов, голосовые заметки и чат",
+      "treg": "Поиск лидов, данные компаний и проверенные контакты",
+      "zernio": "Согласованный аутрич в LinkedIn и X"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "Черновики, голосовые заметки, веб-поиск и визуалы для постов",
+      "treg": "Анализ профилей и постов в LinkedIn и X",
+      "zernio": "Публикация и планирование в LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "Чат, голосовые заметки, фото и руководства для родителей"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "Чат, продуктовые спецификации, скриншоты и обновления Notion"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook и Google Docs/Drive",
+      "openrouter": "Чтение резюме, подбор кандидатов и голосовые заметки",
+      "treg": "Поиск кандидатов в LinkedIn и проверка контактов"
+    },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, календари и заметки встреч",
+      "openrouter": "Профиль Upwork, отклики, скриншоты и голосовые сообщения",
+      "treg": "LinkedIn клиентов, данные компаний и проверенные контакты"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive и Slack",
+      "openrouter": "Заметки, голосовые, чтение фото и ежедневные сводки",
+      "treg": "Исследование контактов и компаний перед звонками"
+    }
+  },
+  "billing_admin_only": "Только владелец может просматривать использование и расходы.",
+  "billing_admin_only_short": "Только владелец видит расходы.",
+  "billing_all_time": "Общие расходы:",
+  "billing_at_a_glance": "Краткая сводка",
+  "billing_cb_showing": "Показано: {label}",
+  "billing_chats_count": "{n} чатов",
+  "billing_conversations": "Диалоги:",
+  "billing_est_spend": "Оценка расходов:",
+  "billing_footer_prefix": "Подробности и квитанции:",
+  "billing_limit_rem": "Остаток баланса:",
+  "billing_link_activity": "Активность OpenRouter",
+  "billing_link_credits": "Кредиты и баланс",
+  "billing_of_limit": "{rem} из {lim}",
+  "billing_or_header": "Аккаунт OpenRouter",
+  "billing_period": "Период:",
+  "billing_this_agent": "Этот агент",
+  "billing_title": "💳 Использование и расходы: {agent}",
+  "btn_open_billing": "💳 Открыть биллинг OpenRouter ↗",
+  "btn_period_daily": "📅 День",
+  "btn_period_monthly": "🗓️ Месяц",
+  "btn_period_weekly": "📆 Неделя",
+  "desc_composio": "Gmail, Outlook, календарь и рабочие сервисы",
+  "desc_context_dev": "Отзывы с G2, Google Maps и Reddit",
+  "desc_openrouter": "Чат, голосовые заметки и веб-поиск",
+  "desc_treg": "Поиск в LinkedIn, X и данных компаний",
+  "desc_zernio": "Публикация и аутрич в LinkedIn",
+  "keys_btn_cancel": "✖️ Отмена",
+  "keys_btn_enter_slack": "{emoji} Ввести ключ {label}",
+  "keys_btn_get_key": "Получить ключ {label} ↗",
+  "keys_cancelled": "Отменено. Ни один API-ключ не был изменён.",
+  "keys_cancelled_toast": "Отменено",
+  "keys_card_footer_1": "Нажмите кнопку ниже, чтобы добавить или обновить ключ, либо вставьте его прямо в чат.",
+  "keys_card_footer_2": "Ключи можно добавлять или заменять в любое время (удаление ключей из чата не поддерживается).",
+  "keys_card_title": "🔑 API-ключи: {agent}",
+  "keys_delete_tip": "Совет: удалите своё предыдущее сообщение выше, чтобы ключи не оставались в истории чата.",
+  "keys_invalid_kept": "Ваша текущая настройка {label} осталась без изменений. Проверьте ключ и вставьте его снова (или выполните /keys).",
+  "keys_invalid_slack_modal": "Ваша текущая настройка {label} осталась без изменений. Выполните `/keys`, чтобы попробовать снова.",
+  "keys_modal_body": "Вставьте ниже ваш API-ключ *{label}*. Он проверяется напрямую в {label} и сохраняется приватно, не попадая в историю Slack.\nНужен ключ? <{url}|Получить ключ {label} ↗>",
+  "keys_modal_close": "Отмена",
+  "keys_modal_label": "API-ключ {label}",
+  "keys_modal_ph": "Вставьте ваш API-ключ сюда",
+  "keys_modal_submit": "Проверить и сохранить",
+  "keys_modal_title_add": "Добавить {label}",
+  "keys_modal_title_update": "Обновить {label}",
+  "keys_owner_only": "Только владелец может добавлять или обновлять API-ключи.",
+  "keys_owner_only_short": "Только владелец обновляет ключи.",
+  "keys_paste_next_toast": "Вставьте сейчас ваш ключ {label}",
+  "keys_prompt_body_1": "Вставьте ваш API-ключ {label_bold} в следующем сообщении.",
+  "keys_prompt_body_2": "Я сразу его проверю, сохраню приватно на вашем устройстве и уберу из обычных чатов.",
+  "keys_prompt_title_add": "Добавить ключ {label}",
+  "keys_prompt_title_update": "Обновить ключ {label}",
+  "keys_provider_not_supported": "Этот агент не использует {label}. Вот ключи, которыми можно управлять здесь:\n\n",
+  "keys_provider_not_supported_short": "Не используется этим агентом.",
+  "keys_remove_refusal": "Вы можете добавлять или обновлять API-ключи здесь в любое время, но удаление из чата не поддерживается. Чтобы сменить аккаунт, просто вставьте новый ключ вместо текущего.",
+  "keys_save_active": "Он сразу активен.",
+  "keys_save_unreachable": "Сервис был кратковременно недоступен для проверки в реальном времени, сообщите, если что-то не подключится.",
+  "keys_save_unverified": "✅ Ключ {label_bold} {action} ({masked}).",
+  "keys_save_verified": "✅ Ключ {label_bold} {action} и проверен ({masked}).",
+  "keys_status_connected": "🟢 Подключено ({masked})",
+  "keys_status_not_set": "⚪ Не задан",
+  "keys_unknown_provider": "Неизвестный провайдер '{raw}'. Выберите один ниже:\n\n",
+  "keys_verb_add": "Добавить",
+  "keys_verb_added": "добавлен",
+  "keys_verb_update": "Обновить",
+  "keys_verb_updated": "обновлён",
+  "not_authorized": "Нет доступа.",
+  "period_daily": "За день (24ч)",
+  "period_monthly": "За месяц (30д)",
+  "period_weekly": "За неделю (7д)",
+  "val_bad_shape": "Это не похоже на действительный API-ключ (ключи не могут содержать пробелы или быть короче 12 символов).",
+  "val_composio_connect_rejected": "Composio отклонил этот Connect-ключ как недействительный или просроченный.",
+  "val_composio_rejected": "Composio отклонил этот API-ключ как недействительный или просроченный.",
+  "val_context_rejected": "Context.dev отклонил этот API-ключ как недействительный или просроченный.",
+  "val_or_rejected": "OpenRouter отклонил этот ключ как недействительный или отозванный.",
+  "val_treg_rejected": "treg.to отклонил этот токен как недействительный или просроченный.",
+  "val_unsupported": "Этот провайдер не используется этим агентом.",
+  "val_zernio_rejected": "Zernio отклонил этот API-ключ как недействительный или просроченный."
+}

@@ -149,7 +149,7 @@
     {
       "id": "for-companies",
       "label": "For Companies",
-      "description": "Team-ready agents for product, sales, and hiring on Slack or Telegram."
+      "description": "Team-ready agents for product, sales, hiring, and search growth on Slack or Telegram."
     },
     {
       "id": "for-everyone",
@@ -476,6 +476,53 @@
       "optional_env": [],
       "post_install_hooks": [
         "chmod_executables"
+      ]
+    },
+    {
+      "slug": "tuik-seo-agent",
+      "short_slug": "seo",
+      "aliases": ["seo", "seo-agent", "tuik-seo", "tuik-seo-agent", "aeo", "geo", "seo-aeo"],
+      "title": "SEO Agent",
+      "category": "for-companies",
+      "category_label": "For Companies",
+      "path": "for-companies/tuik-seo-agent",
+      "channels": ["telegram"],
+      "bot_preset": "seo_agent",
+      "languages": ["en-US", "en-GB", "es-ES", "es-MX", "pt-PT", "pt-BR", "fr-FR", "de-DE", "it-IT", "nl-NL", "sv-SE", "nb-NO", "da-DK", "pl-PL", "cs-CZ", "ro-RO", "uk-UA", "ru-RU", "tr-TR", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "hi-IN", "id-ID", "vi-VN", "th-TH", "ar-SA", "he-IL"],
+      "one_liner": "Plain-English website growth and AI search partner on Telegram with 60-second checkups, copy-paste weekly missions, buyer thread radar, free Google Search Console and GA4 links, and visual Growth Scorecards.",
+      "needs_tuikbrain_engine": false,
+      "needs_notion_oauth": false,
+      "shared_plugins": ["openrouter-everything", "model-providers/openrouter-everything"],
+      "guard_hook": "agent-hooks/guard-seo.py",
+      "pip_deps": ["Pillow"],
+      "model": {
+        "provider": "openrouter-everything",
+        "default": "meta/muse-ember-1.1",
+        "fallback": "anthropic/claude-haiku-5.5"
+      },
+      "required_env": [
+        {
+          "env_var": "OPENROUTER_API_KEY",
+          "provider": "openrouter",
+          "label": "OpenRouter API key",
+          "why": "Powers plain-English checkups, headline rewrites, buyer reply drafts, and voice notes.",
+          "url": "https://openrouter.ai/settings/keys",
+          "credits_url": "https://openrouter.ai/settings/credits",
+          "affiliate": false
+        },
+        {
+          "env_var": "TREG_TOKEN",
+          "provider": "treg",
+          "label": "treg.to token",
+          "why": "Runs live page checks, Google search tracking, ChatGPT/Google AI visibility checks, buyer thread scans, and free ($0) Google Search Console and GA4 links.",
+          "url": "https://go.treg.to/marco",
+          "affiliate": true
+        }
+      ],
+      "optional_env": [],
+      "post_install_hooks": [
+        "chmod_executables",
+        "install_python_requirements"
       ]
     },
     {

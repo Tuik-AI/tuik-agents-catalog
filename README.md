@@ -88,6 +88,7 @@ You pay the underlying providers directly for what you actually use, and **$0 to
 | B2B lead databases ([Apollo](https://tuik.ai/vs/apollo), Clay, Lusha seats) | $59 to $1,000/month | **$9/mo cloud server + ~$20 to $80/mo** pay-as-you-go lookups |
 | Recruiting & CV screening SaaS seats | $150 to $400/month | **$9/mo cloud server + pay-as-you-go** per search |
 | Competitor tracking & review intel suites | $150 to $1,800/month | **$9/mo cloud server + ~$15 to $50/mo** pay-as-you-go |
+| SEO & AI search visibility platforms (Ahrefs, Semrush, Profound) | $129 to $500+/month | **$9/mo cloud server + pay-as-you-go** lookups + free Google Search Console & GA4 |
 | Personal notes, parenting & language apps | $30 to $120/month | **$9/mo cloud server (or free on your Mac) + ~$5/mo** OpenRouter |
 
 Detailed side-by-side comparisons: [Tuik vs Taplio](https://tuik.ai/vs/taplio) · [Tuik vs Apollo](https://tuik.ai/vs/apollo) · [Tuik vs n8n](https://tuik.ai/vs/n8n) · [Tuik vs Claude Agents](https://tuik.ai/vs/claude-agents) · [Tuik vs Grok Bot](https://tuik.ai/vs/grok-bot)
@@ -117,6 +118,7 @@ Team-ready agents with approval previews, spend limits, and live `/access` teamm
 | 📋 [**Project Manager Agent**](for-companies/tuik-pm-agent/README.md) ([guide](https://tuik.ai/agents/project-manager-agent)) | Slack | Connects to Notion in one click, tracks open tasks, drafts product specs, files bug tickets from Slack threads or screenshots, and previews every edit first. | [OpenRouter](https://openrouter.ai/settings/keys), Notion sign-in | `curl -fsSL https://tuik.ai/install.sh \| bash -s -- tuik-pm-agent` |
 | 🎯 [**Lead Sourcing Agent**](for-companies/tuik-lead-sourcing-agent/README.md) ([guide](https://tuik.ai/agents/lead-sourcing-agent)) | Telegram or Slack | Builds up to 3 target customer profiles, finds matching B2B and B2C prospects with buying signals, verifies emails and phones, and syncs clean lists to your CRM or Sheets. | [OpenRouter](https://openrouter.ai/settings/keys), [treg.to](https://go.treg.to/marco), [Composio](https://dashboard.composio.dev/settings/api-keys), [Zernio](https://zernio.link/marco-rodrigues) | `curl -fsSL https://tuik.ai/install.sh \| bash -s -- tuik-lead-sourcing-agent` |
 | 🧲 [**Recruiter Agent**](for-companies/tuik-recruiter-agent/README.md) ([guide](https://tuik.ai/agents/recruiter-agent)) | Telegram or Slack | Reads job descriptions and resumes (PDF, Word, CSV), pulls applicant CVs from Gmail or Outlook, sources matching LinkedIn profiles, verifies contacts, and prepares hiring briefs. | [OpenRouter](https://openrouter.ai/settings/keys), [treg.to](https://go.treg.to/marco), [Composio](https://dashboard.composio.dev/settings/api-keys) | `curl -fsSL https://tuik.ai/install.sh \| bash -s -- tuik-recruiter-agent` |
+| 🔎 [**SEO Agent**](for-companies/tuik-seo-agent/README.md) | Telegram | Plain-English website growth and AI search partner. Runs 60-second checkups, tracks how ChatGPT, Google AI, Gemini, and Perplexity see your brand, surfaces real buyer threads, ships one copy-paste weekly mission with live verification, connects free Google Search Console and GA4 data, and renders visual Growth Scorecards. | [OpenRouter](https://openrouter.ai/settings/keys), [treg.to](https://go.treg.to/marco) | `curl -fsSL https://tuik.ai/install.sh \| bash -s -- tuik-seo-agent` |
 
 ### 💛 For Everyone
 
@@ -151,7 +153,7 @@ Every agent runs for free on your Mac or Linux computer. If you want your Telegr
 ## 🔑 Which accounts do you need?
 
 1. **[OpenRouter](https://openrouter.ai/settings/keys):** Used by every agent. One single key handles chat, web lookup, photo reading, and voice notes. [Add $10 to $20 in credits here](https://openrouter.ai/settings/credits).
-2. **[treg.to](https://go.treg.to/marco):** Pay-as-you-go LinkedIn, X, company, and verified email/phone lookup for LinkedIn, Competitor Analysis, Lead Sourcing, Recruiter, Second Brain, and Upwork contact research.
+2. **[treg.to](https://go.treg.to/marco):** Pay-as-you-go LinkedIn, X, company, search, AI visibility, and verified email/phone lookup for LinkedIn, Competitor Analysis, Lead Sourcing, Recruiter, SEO, Second Brain, and Upwork research.
 3. **[Zernio](https://zernio.link/marco-rodrigues):** 1-tap LinkedIn and X connection for publishing, scheduling, and approved outreach on LinkedIn Agent and Lead Sourcing Agent.
 4. **[Context.dev](https://link.context.dev/marco-rodrigues):** G2, Google Maps, and Reddit review data plus competitor logos and brand colors for Competitor Analysis Agent.
 5. **[Composio](https://dashboard.composio.dev/settings/api-keys):** One key for 1-click sign-in links across Gmail, Outlook, Calendar, Notion, Drive, Slack, Google Sheets, and CRMs.

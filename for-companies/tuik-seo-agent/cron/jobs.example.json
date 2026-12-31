@@ -1,0 +1,31 @@
+{
+  "jobs": [
+    {
+      "id": "system_cleanup_images",
+      "name": "system_cleanup_images",
+      "prompt": "",
+      "skills": [],
+      "skill": null,
+      "model": null,
+      "provider": null,
+      "base_url": null,
+      "script": "cleanup_generated_images.sh",
+      "no_agent": true,
+      "context_from": null,
+      "schedule": {
+        "kind": "cron",
+        "expr": "15 4 * * 0",
+        "display": "Sundays 04:15 UTC"
+      },
+      "schedule_display": "Sundays 04:15 UTC",
+      "repeat": {
+        "times": null,
+        "completed": 0
+      },
+      "enabled": true,
+      "state": "active",
+      "deliver": "local",
+      "origin": null
+    }
+  ]
+}

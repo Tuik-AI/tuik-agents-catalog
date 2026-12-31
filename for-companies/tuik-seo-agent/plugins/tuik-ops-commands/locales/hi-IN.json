@@ -1,0 +1,124 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "कुंडली विश्लेषण, वॉइस नोट्स और कस्टम आर्टवर्क"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "G2, Google Maps और Reddit समीक्षाएं + ब्रांड डेटा",
+      "openrouter": "प्रतिस्पर्धी विश्लेषण, वेब खोज और वॉइस नोट्स",
+      "treg": "प्रतिस्पर्धी कंपनी डेटा, LinkedIn और X शोध"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "वॉइस और टेक्स्ट के ज़रिए अंग्रेज़ी अभ्यास"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM और Google Sheets",
+      "openrouter": "प्रॉस्पेक्ट शोध, वॉइस नोट्स और चैट",
+      "treg": "लीड खोज, कंपनी डेटा और सत्यापित संपर्क",
+      "zernio": "मंज़ूर LinkedIn और X आउटरीच"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "ड्राफ़्ट, वॉइस नोट्स, वेब शोध और पोस्ट विज़ुअल",
+      "treg": "LinkedIn और X प्रोफ़ाइल व पोस्ट शोध",
+      "zernio": "LinkedIn प्रकाशन और शेड्यूलिंग"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "चैट, वॉइस नोट्स, फ़ोटो और पेरेंटिंग गाइड"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "चैट, उत्पाद स्पेक्स, स्क्रीनशॉट और Notion अपडेट"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook और Google Docs/Drive",
+      "openrouter": "CV समीक्षा, उम्मीदवार मिलान और वॉइस नोट्स",
+      "treg": "LinkedIn उम्मीदवार खोज और संपर्क सत्यापन"
+    },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, कैलेंडर और मीटिंग नोट्स",
+      "openrouter": "Upwork प्रोफाइल सुधार, प्रपोजल, स्क्रीनशॉट और वॉइस नोट्स",
+      "treg": "क्लाइंट LinkedIn, कंपनी जानकारी और सत्यापित संपर्क"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive और Slack",
+      "openrouter": "नोट्स, वॉइस मेमो, फ़ोटो रीडिंग और दैनिक ब्रीफ़",
+      "treg": "कॉल से पहले संपर्क और कंपनी शोध"
+    }
+  },
+  "billing_admin_only": "केवल मालिक ही उपयोग और खर्च देख सकते हैं।",
+  "billing_admin_only_short": "केवल मालिक खर्च देख सकते हैं।",
+  "billing_all_time": "कुल खर्च:",
+  "billing_at_a_glance": "त्वरित सारांश",
+  "billing_cb_showing": "दिखाया जा रहा है: {label}",
+  "billing_chats_count": "{n} चैट्स",
+  "billing_conversations": "बातचीत:",
+  "billing_est_spend": "अनुमानित खर्च:",
+  "billing_footer_prefix": "पूरा विवरण और रसीदें:",
+  "billing_limit_rem": "शेष बैलेंस:",
+  "billing_link_activity": "OpenRouter गतिविधि",
+  "billing_link_credits": "क्रेडिट्स और बैलेंस",
+  "billing_of_limit": "{lim} में से {rem}",
+  "billing_or_header": "OpenRouter अकाउंट",
+  "billing_period": "अवधि:",
+  "billing_this_agent": "यह एजेंट",
+  "billing_title": "💳 उपयोग और खर्च: {agent}",
+  "btn_open_billing": "💳 OpenRouter बिलिंग खोलें ↗",
+  "btn_period_daily": "📅 दैनिक",
+  "btn_period_monthly": "🗓️ मासिक",
+  "btn_period_weekly": "📆 साप्ताहिक",
+  "desc_composio": "Gmail, Outlook, कैलेंडर और वर्कस्पेस ऐप्स",
+  "desc_context_dev": "G2, Google Maps और Reddit समीक्षाएं",
+  "desc_openrouter": "चैट, वॉइस नोट्स और वेब खोज",
+  "desc_treg": "LinkedIn, X और कंपनी जानकारी",
+  "desc_zernio": "LinkedIn प्रकाशन और आउटरीच",
+  "keys_btn_cancel": "✖️ रद्द करें",
+  "keys_btn_enter_slack": "{emoji} {label} की दर्ज करें",
+  "keys_btn_get_key": "{label} की प्राप्त करें ↗",
+  "keys_cancelled": "रद्द किया गया। कोई API की बदली नहीं गई।",
+  "keys_cancelled_toast": "रद्द किया गया",
+  "keys_card_footer_1": "की जोड़ने या अपडेट करने के लिए नीचे किसी बटन पर टैप करें, या सीधे चैट में पेस्ट करें।",
+  "keys_card_footer_2": "कीज़ कभी भी जोड़ी या बदली जा सकती हैं (चैट से की हटाना समर्थित नहीं है)।",
+  "keys_card_title": "🔑 API कीज़: {agent}",
+  "keys_delete_tip": "सुझाव: कीज़ को चैट इतिहास से बाहर रखने के लिए ऊपर अपना पिछला संदेश हटा दें।",
+  "keys_invalid_kept": "आपका मौजूदा {label} सेटअप सुरक्षित रखा गया है। की दोबारा जांचकर पेस्ट करें (या /keys चलाएं)।",
+  "keys_invalid_slack_modal": "आपका मौजूदा {label} सेटअप सुरक्षित रखा गया है। फिर कोशिश करने के लिए `/keys` चलाएं।",
+  "keys_modal_body": "अपनी *{label}* API की नीचे पेस्ट करें। इसे सीधे {label} पर सत्यापित कर निजी रूप से सहेजा जाता है और यह Slack इतिहास में नहीं दिखती।\nक्या की चाहिए? <{url}|{label} की प्राप्त करें ↗>",
+  "keys_modal_close": "रद्द करें",
+  "keys_modal_label": "{label} API की",
+  "keys_modal_ph": "अपनी API की यहां पेस्ट करें",
+  "keys_modal_submit": "सत्यापित करें और सहेजें",
+  "keys_modal_title_add": "{label} जोड़ें",
+  "keys_modal_title_update": "{label} अपडेट करें",
+  "keys_owner_only": "केवल मालिक ही API कीज़ जोड़ या अपडेट कर सकते हैं।",
+  "keys_owner_only_short": "केवल मालिक की अपडेट कर सकते हैं।",
+  "keys_paste_next_toast": "अब अपनी {label} की पेस्ट करें",
+  "keys_prompt_body_1": "अपने अगले संदेश में अपनी {label_bold} API की पेस्ट करें।",
+  "keys_prompt_body_2": "मैं इसे तुरंत सत्यापित करूंगा, आपके डिवाइस पर निजी रूप से सहेजूंगा और सामान्य चैट से बाहर रखूंगा।",
+  "keys_prompt_title_add": "{label} की जोड़ें",
+  "keys_prompt_title_update": "{label} की अपडेट करें",
+  "keys_provider_not_supported": "यह एजेंट {label} का उपयोग नहीं करता। यहां आप ये कीज़ प्रबंधित कर सकते हैं:\n\n",
+  "keys_provider_not_supported_short": "इस एजेंट द्वारा उपयोग नहीं किया जाता।",
+  "keys_remove_refusal": "आप यहां कभी भी API कीज़ जोड़ या अपडेट कर सकते हैं, लेकिन चैट से की हटाना समर्थित नहीं है। अकाउंट बदलने के लिए बस मौजूदा की की जगह नई की पेस्ट करें।",
+  "keys_save_active": "यह तुरंत सक्रिय हो गई है।",
+  "keys_save_unreachable": "लाइव जांच के लिए सेवा थोड़ी देर अनुपलब्ध थी, इसलिए यदि कनेक्शन में कोई समस्या आए तो बताएं।",
+  "keys_save_unverified": "✅ {label_bold} की {action} ({masked})।",
+  "keys_save_verified": "✅ {label_bold} की {action} और सत्यापित हो गई ({masked})।",
+  "keys_status_connected": "🟢 जुड़ा हुआ ({masked})",
+  "keys_status_not_set": "⚪ सेट नहीं है",
+  "keys_unknown_provider": "अज्ञात प्रदाता '{raw}'। नीचे से चुनें:\n\n",
+  "keys_verb_add": "जोड़ें",
+  "keys_verb_added": "जोड़ी गई",
+  "keys_verb_update": "अपडेट करें",
+  "keys_verb_updated": "अपडेट की गई",
+  "not_authorized": "अधिकृत नहीं।",
+  "period_daily": "दैनिक (24 घंटे)",
+  "period_monthly": "मासिक (30 दिन)",
+  "period_weekly": "साप्ताहिक (7 दिन)",
+  "val_bad_shape": "यह मान्य API की नहीं लगती (की में स्पेस नहीं हो सकते और लंबाई कम से कम 12 अक्षर होनी चाहिए)।",
+  "val_composio_connect_rejected": "Composio ने उस Connect की को अमान्य या समाप्त मानकर अस्वीकार कर दिया।",
+  "val_composio_rejected": "Composio ने उस API की को अमान्य या समाप्त मानकर अस्वीकार कर दिया।",
+  "val_context_rejected": "Context.dev ने उस API की को अमान्य या समाप्त मानकर अस्वीकार कर दिया।",
+  "val_or_rejected": "OpenRouter ने उस की को अमान्य या निरस्त मानकर अस्वीकार कर दिया।",
+  "val_treg_rejected": "treg.to ने उस टोकन को अमान्य या समाप्त मानकर अस्वीकार कर दिया।",
+  "val_unsupported": "यह प्रदाता इस एजेंट द्वारा उपयोग नहीं किया जाता।",
+  "val_zernio_rejected": "Zernio ने उस API की को अमान्य या समाप्त मानकर अस्वीकार कर दिया।"
+}

@@ -1,0 +1,124 @@
+{
+  "_agent_provider_descriptions": {
+    "tuik-astrology-agent": {
+      "openrouter": "Horoskop-Auswertungen, Sprachnotizen & individuelle Grafiken"
+    },
+    "tuik-competitor-analysis-agent": {
+      "context_dev": "G2-, Google Maps- & Reddit-Bewertungen + Markendaten",
+      "openrouter": "Wettbewerbsanalyse, Webrecherche & Sprachnotizen",
+      "treg": "Unternehmensdaten von Wettbewerbern, LinkedIn- & X-Recherche"
+    },
+    "tuik-english-coach-agent": {
+      "openrouter": "Englischtraining per Sprache & Text"
+    },
+    "tuik-lead-sourcing-agent": {
+      "composio": "Gmail, Outlook, CRM & Google Sheets",
+      "openrouter": "Lead-Recherche, Sprachnotizen & Chat",
+      "treg": "Lead-Suche, Unternehmensdaten & verifizierte Kontakte",
+      "zernio": "Freigegebenes Outreach auf LinkedIn & X"
+    },
+    "tuik-linkedin-agent": {
+      "openrouter": "Entwürfe, Sprachnotizen, Webrecherche & Beitragsgrafiken",
+      "treg": "Recherche zu Profilen und Beiträgen auf LinkedIn & X",
+      "zernio": "Veröffentlichung & Planung auf LinkedIn"
+    },
+    "tuik-parenting-agent": {
+      "openrouter": "Chat, Sprachnotizen, Fotos & Erziehungsratgeber"
+    },
+    "tuik-pm-agent": {
+      "openrouter": "Chat, Produktspezifikationen, Screenshots & Notion-Updates"
+    },
+    "tuik-recruiter-agent": {
+      "composio": "Gmail, Outlook & Google Docs/Drive",
+      "openrouter": "Lebenslauf-Analyse, Kandidaten-Matching & Sprachnotizen",
+      "treg": "Kandidatensuche auf LinkedIn & Kontaktverifizierung"
+    },
+    "tuik-upwork-agent": {
+      "composio": "Gmail, Outlook, CRM, Kalender & Besprechungsnotizen",
+      "openrouter": "Upwork-Profiltipps, Angebote, Screenshots & Sprachnotizen",
+      "treg": "Kunden-LinkedIn, Firmendaten & verifizierte Kontakte"
+    },
+    "tuikbrain-agent": {
+      "composio": "Gmail, Calendar, Notion, Drive & Slack",
+      "openrouter": "Notizen, Sprachmemos, Fotoanalyse & Tagesbriefings",
+      "treg": "Kontakt- & Unternehmensrecherche für Gesprächsvorbereitungen"
+    }
+  },
+  "billing_admin_only": "Nur der Eigentümer kann Nutzung und Ausgaben einsehen.",
+  "billing_admin_only_short": "Nur der Eigentümer sieht Ausgaben.",
+  "billing_all_time": "Gesamtausgaben:",
+  "billing_at_a_glance": "Kurzübersicht",
+  "billing_cb_showing": "Anzeige: {label}",
+  "billing_chats_count": "{n} Chats",
+  "billing_conversations": "Unterhaltungen:",
+  "billing_est_spend": "Geschätzte Ausgaben:",
+  "billing_footer_prefix": "Vollständige Details & Belege:",
+  "billing_limit_rem": "Verbleibendes Guthaben:",
+  "billing_link_activity": "OpenRouter-Aktivität",
+  "billing_link_credits": "Guthaben & Kontostand",
+  "billing_of_limit": "{rem} von {lim}",
+  "billing_or_header": "OpenRouter-Konto",
+  "billing_period": "Zeitraum:",
+  "billing_this_agent": "Dieser Agent",
+  "billing_title": "💳 Nutzung & Ausgaben: {agent}",
+  "btn_open_billing": "💳 OpenRouter-Abrechnung öffnen ↗",
+  "btn_period_daily": "📅 Täglich",
+  "btn_period_monthly": "🗓️ Monatlich",
+  "btn_period_weekly": "📆 Wöchentlich",
+  "desc_composio": "Gmail, Outlook, Kalender & Workspace-Apps",
+  "desc_context_dev": "G2-, Google Maps- & Reddit-Bewertungen",
+  "desc_openrouter": "Chat, Sprachnotizen & Webrecherche",
+  "desc_treg": "Suche nach LinkedIn, X & Unternehmen",
+  "desc_zernio": "Veröffentlichung & Outreach auf LinkedIn",
+  "keys_btn_cancel": "✖️ Abbrechen",
+  "keys_btn_enter_slack": "{emoji} {label}-Schlüssel eingeben",
+  "keys_btn_get_key": "{label}-Schlüssel holen ↗",
+  "keys_cancelled": "Abgebrochen. Es wurden keine API-Schlüssel geändert.",
+  "keys_cancelled_toast": "Abgebrochen",
+  "keys_card_footer_1": "Tippen Sie unten auf eine Schaltfläche, um einen Schlüssel hinzuzufügen oder zu ändern, oder fügen Sie ihn direkt im Chat ein.",
+  "keys_card_footer_2": "Schlüssel können jederzeit hinzugefügt oder ersetzt werden (Entfernen über den Chat wird nicht unterstützt).",
+  "keys_card_title": "🔑 API-Schlüssel: {agent}",
+  "keys_delete_tip": "Tipp: Löschen Sie Ihre vorherige Nachricht oben, damit keine Schlüssel im Chatverlauf bleiben.",
+  "keys_invalid_kept": "Ihre bestehende {label}-Konfiguration blieb unverändert. Prüfen Sie den Schlüssel und fügen Sie ihn erneut ein (oder nutzen Sie /keys).",
+  "keys_invalid_slack_modal": "Ihre bestehende {label}-Konfiguration blieb unverändert. Führen Sie `/keys` aus, um es erneut zu versuchen.",
+  "keys_modal_body": "Fügen Sie unten Ihren *{label}*-API-Schlüssel ein. Er wird direkt bei {label} geprüft und privat gespeichert, ohne im Slack-Verlauf zu erscheinen.\nNoch keinen Schlüssel? <{url}|{label}-Schlüssel holen ↗>",
+  "keys_modal_close": "Abbrechen",
+  "keys_modal_label": "{label}-API-Schlüssel",
+  "keys_modal_ph": "API-Schlüssel hier einfügen",
+  "keys_modal_submit": "Prüfen & speichern",
+  "keys_modal_title_add": "{label} hinzufügen",
+  "keys_modal_title_update": "{label} ändern",
+  "keys_owner_only": "Nur der Eigentümer kann API-Schlüssel hinzufügen oder aktualisieren.",
+  "keys_owner_only_short": "Nur der Eigentümer ändert Schlüssel.",
+  "keys_paste_next_toast": "Jetzt Ihren {label}-Schlüssel einfügen",
+  "keys_prompt_body_1": "Fügen Sie Ihren {label_bold}-API-Schlüssel als nächste Nachricht ein.",
+  "keys_prompt_body_2": "Ich prüfe ihn sofort, speichere ihn privat auf Ihrem Gerät und halte ihn aus normalen Chats fern.",
+  "keys_prompt_title_add": "{label}-Schlüssel hinzufügen",
+  "keys_prompt_title_update": "{label}-Schlüssel aktualisieren",
+  "keys_provider_not_supported": "{label} wird von diesem Agenten nicht verwendet. Diese Schlüssel können Sie hier verwalten:\n\n",
+  "keys_provider_not_supported_short": "Von diesem Agenten nicht genutzt.",
+  "keys_remove_refusal": "Sie können hier jederzeit API-Schlüssel hinzufügen oder aktualisieren, das Entfernen über den Chat wird jedoch nicht unterstützt. Um das Konto zu wechseln, fügen Sie einfach einen neuen Schlüssel ein.",
+  "keys_save_active": "Er ist sofort aktiv.",
+  "keys_save_unreachable": "Der Dienst war für eine Live-Prüfung kurz nicht erreichbar, geben Sie Bescheid, falls eine Verbindung fehlschlägt.",
+  "keys_save_unverified": "✅ {label_bold}-Schlüssel {action} ({masked}).",
+  "keys_save_verified": "✅ {label_bold}-Schlüssel {action} und überprüft ({masked}).",
+  "keys_status_connected": "🟢 Verbunden ({masked})",
+  "keys_status_not_set": "⚪ Nicht festgelegt",
+  "keys_unknown_provider": "Unbekannter Anbieter '{raw}'. Bitte wählen Sie unten einen aus:\n\n",
+  "keys_verb_add": "Hinzufügen",
+  "keys_verb_added": "hinzugefügt",
+  "keys_verb_update": "Aktualisieren",
+  "keys_verb_updated": "aktualisiert",
+  "not_authorized": "Nicht autorisiert.",
+  "period_daily": "Täglich (24 Std.)",
+  "period_monthly": "Monatlich (30 T.)",
+  "period_weekly": "Wöchentlich (7 T.)",
+  "val_bad_shape": "Das sieht nicht nach einem gültigen API-Schlüssel aus (keine Leerzeichen erlaubt, mindestens 12 Zeichen).",
+  "val_composio_connect_rejected": "Composio hat diesen Connect-Schlüssel als ungültig oder abgelaufen abgelehnt.",
+  "val_composio_rejected": "Composio hat diesen API-Schlüssel als ungültig oder abgelaufen abgelehnt.",
+  "val_context_rejected": "Context.dev hat diesen API-Schlüssel als ungültig oder abgelaufen abgelehnt.",
+  "val_or_rejected": "OpenRouter hat diesen Schlüssel als ungültig oder widerrufen abgelehnt.",
+  "val_treg_rejected": "treg.to hat dieses Token als ungültig oder abgelaufen abgelehnt.",
+  "val_unsupported": "Dieser Anbieter wird von diesem Agenten nicht genutzt.",
+  "val_zernio_rejected": "Zernio hat diesen API-Schlüssel als ungültig oder abgelaufen abgelehnt."
+}

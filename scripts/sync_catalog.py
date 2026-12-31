@@ -184,7 +184,7 @@ EXCLUDED_FILE_SUFFIXES = frozenset({
 
 EXCLUDED_FILE_PATTERNS = (
     re.compile(r"^qa_.*\.(?:py|json|sh)$"),
-    re.compile(r".*-claim\.py$"),
+    re.compile(r".*-claim(?:-watcher)?\.py$"),
     re.compile(r".*-bootstrap\.sh$"),
     re.compile(r"^test_.*\.py$"),
     re.compile(r".*_test\.py$"),
@@ -501,6 +501,17 @@ def sanitize_text_content(text: str, *, slug: str, rel_path: str) -> str:
         text = text.replace(
             f'Path("{root_prefix}/.hermes/audio_cache")',
             'Path.home() / ".hermes" / "audio_cache"',
+        )
+
+    # 2b. Generic hardcoded root home .env fallback -> Path.home() / ".hermes" / ".env"
+    if rel_path.endswith(".py"):
+        text = text.replace(
+            f'Path("{root_prefix}/.hermes/.env")',
+            'Path.home() / ".hermes" / ".env"',
+        )
+        text = text.replace(
+            f"Path('{root_prefix}/.hermes/.env')",
+            'Path.home() / ".hermes" / ".env"',
         )
 
     # 3. Strip any private project directory paths from guard regexes / constants (generic, no hardcoded names)

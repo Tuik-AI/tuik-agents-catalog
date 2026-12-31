@@ -1,0 +1,23 @@
+name: seo-tools
+version: 1.0.0
+description: Sandboxed SEO and AI search visibility tools for Tuik SEO Agent (multi-site SQLite store, plain-English website checkups, crawl & internal link graph, keyword/SERP intel, multi-engine AI visibility, buyer thread radar, competitor X-ray, live ship verification, 1-tap free Google Search Console/GA4 telemetry, anti-slop linter, and Pillow visual scorecards).
+author: Tuik
+provides_toolsets:
+  - seo_tools
+provides_tools:
+  - seo_manage_project
+  - seo_get_project_state
+  - seo_checkup_url
+  - seo_site_crawl_and_links
+  - seo_check_serp_and_keywords
+  - seo_check_ai_visibility
+  - seo_scan_buyer_threads
+  - seo_analyze_competitor
+  - seo_check_backlinks_and_mentions
+  - seo_manage_missions
+  - seo_verify_shipped_live
+  - seo_compute_growth_score
+  - seo_connect_google_oauth
+  - seo_pull_google_telemetry
+  - seo_lint_draft
+  - seo_render_card
