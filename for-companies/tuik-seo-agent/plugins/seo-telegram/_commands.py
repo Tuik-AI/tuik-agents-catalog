@@ -11,7 +11,14 @@ from typing import Any
 from . import _cards
 from . import _db
 from . import _runtime as runtime
-from ._callbacks import extract_chat_id, inject_followup_message, is_authorized_update
+from ._callbacks import (
+    extract_chat_id,
+    extract_chat_type,
+    extract_thread_id,
+    extract_user_id,
+    inject_followup_message,
+    is_authorized_update,
+)
 from ._constants import ACTION_PROMPTS, PTB_GROUP_MINUS1_COMMANDS
 from ._text import markdown_to_telegram_html
 
@@ -201,7 +208,14 @@ async def handle_ptb_command(
     if prompt:
         if chat_id:
             runtime.LAST_USER_MSG[chat_id] = prompt[:1000]
-        delivered = await inject_followup_message(adapter, chat_id, prompt)
+        delivered = await inject_followup_message(
+            adapter,
+            chat_id,
+            prompt,
+            user_id=extract_user_id(update),
+            chat_type=extract_chat_type(update),
+            thread_id=extract_thread_id(update),
+        )
         if delivered:
             return True
     # If injection isn't wired on this adapter, let pre_gateway_dispatch rewrite it into the turn.

@@ -102,6 +102,11 @@ ACTION_PROMPTS: dict[str, str] = {
         "Generate my 1-tap free Google Search Console and Google Analytics read-only connection link via "
         "seo_connect_google_oauth and show my current connection status."
     ),
+    "seo:pull_google": (
+        "Pull my free Google Search Console and Google Analytics traffic insights for my active site via "
+        "seo_pull_google_telemetry and summarize the top clicks, queries, and quick headline opportunities "
+        "in my current display mode."
+    ),
     "seo:pro_details": (
         "Expand your most recent finding with full Pro / Developer technical details: exact HTML or code snippets, "
         "raw page metrics, structured labels, and technical checks."

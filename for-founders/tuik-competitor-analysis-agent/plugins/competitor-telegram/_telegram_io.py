@@ -250,12 +250,31 @@ def _consume_plain_send(chat_id: str, text: str) -> bool:
     return True
 
 
-async def _inject_via_ctx(chat_id: str, session_key: str, prompt: str) -> bool:
+async def _inject_via_ctx(
+    chat_id: str,
+    session_key: str,
+    prompt: str,
+    *,
+    user_id: str = "",
+    chat_type: str = "dm",
+    thread_id: str = "",
+) -> bool:
     ctx_inject = getattr(runtime.CTX, "inject_message", None) if runtime.CTX is not None else None
     if not callable(ctx_inject):
         return False
-    origin = {"platform": "telegram", "chat_id": chat_id}
-    candidates = [{"role": "user", "origin": origin}]
+    ctype = "dm" if str(chat_type or "dm").strip().lower() in {"private", "dm", ""} else "group"
+    uid = str(user_id or "").strip() or (chat_id if ctype == "dm" else "")
+    origin: dict[str, Any] = {
+        "platform": "telegram",
+        "chat_id": chat_id,
+        "chat_type": ctype,
+        "profile": COMPETITOR_PROFILE,
+    }
+    if uid:
+        origin["user_id"] = uid
+    if thread_id:
+        origin["thread_id"] = thread_id
+    candidates: list[dict[str, Any]] = [{"role": "user", "origin": origin}]
     if session_key:
         candidates.append({"role": "user", "session_key": session_key})
     for kwargs in candidates:
@@ -299,7 +318,17 @@ async def inject_followup_message(adapter: Any, source: Any, prompt: str) -> boo
     if not chat_id:
         return False
     session_key = session_key_for(source)
-    if await _inject_via_ctx(chat_id, session_key, prompt):
+    user_id = str(getattr(source, "user_id", "") or "").strip()
+    chat_type = str(getattr(source, "chat_type", "") or "dm").strip()
+    thread_id = str(getattr(source, "thread_id", "") or "").strip()
+    if await _inject_via_ctx(
+        chat_id,
+        session_key,
+        prompt,
+        user_id=user_id,
+        chat_type=chat_type,
+        thread_id=thread_id,
+    ):
         return True
     return await _inject_via_adapter(adapter, chat_id, session_key, prompt)
 
