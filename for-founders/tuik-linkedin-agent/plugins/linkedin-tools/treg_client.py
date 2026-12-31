@@ -226,17 +226,38 @@ def search_posts(query: str, *, date_posted: str = "last-month", limit: int = 8)
         if rows:
             return {"ok": True, "query": q, "count": len(rows), "posts": rows}
 
-    # Automatic fallback to HarvestAPI post search
+    # Automatic fallback 1: HarvestAPI post search
     res2 = _treg_request(
         "harvestapi.linkedin.post.search",
         method="GET",
         query={"search": q},
         max_cost_usd=0.015,
     )
-    if not res2.get("ok"):
-        return res2 if res2.get("credits_exhausted") else res
-    rows2 = [_trim_post_item(r) for r in _extract_list(res2.get("data"))][:n]
-    return {"ok": True, "query": q, "count": len(rows2), "posts": rows2}
+    if res2.get("credits_exhausted"):
+        return res2
+    if res2.get("ok"):
+        rows2 = [_trim_post_item(r) for r in _extract_list(res2.get("data"))][:n]
+        if rows2:
+            return {"ok": True, "query": q, "count": len(rows2), "posts": rows2}
+
+    # Automatic fallback 2: Treg web search targeting LinkedIn posts so research never dead-ends
+    res3 = _treg_request(
+        "treg.web.search",
+        method="POST",
+        body={"q": f"site:linkedin.com/posts {q}", "limit": n},
+        max_cost_usd=0.015,
+    )
+    if res3.get("credits_exhausted"):
+        return res3
+    if res3.get("ok"):
+        rows3 = [
+            _trim_post_item(r)
+            for r in _extract_list(res3.get("data"))
+            if "linkedin.com" in str(_first_present(r, "url", "link", "postUrl") or "").lower()
+        ][:n]
+        if rows3:
+            return {"ok": True, "query": q, "source": "treg.web.search", "count": len(rows3), "posts": rows3}
+    return {"ok": True, "query": q, "count": 0, "posts": []}
 
 
 def fetch_post(url: str) -> dict[str, Any]:
@@ -245,15 +266,29 @@ def fetch_post(url: str) -> dict[str, Any]:
         return {"ok": False, "error": "Please provide a full LinkedIn post URL (https://www.linkedin.com/...)."}
     parsed = parse_linkedin_post_url(clean_url)
     res = _treg_request("treg.linkedin.post.detail", method="POST", body={"url": clean_url}, max_cost_usd=0.02)
-    if not res.get("ok"):
+    if res.get("credits_exhausted"):
         return res
-    data = res.get("data") or {}
-    out = data.get("output") if isinstance(data, dict) else data
-    post_obj = out.get("post") if isinstance(out, dict) and isinstance(out.get("post"), dict) else (out if isinstance(out, dict) else {})
-    trimmed = _trim_post_item(post_obj)
-    trimmed["post_urn"] = parsed.get("post_urn", "")
-    trimmed["post_id"] = parsed.get("post_id", "")
-    return {"ok": True, "post": trimmed}
+    if res.get("ok"):
+        data = res.get("data") or {}
+        out = data.get("output") if isinstance(data, dict) else data
+        post_obj = out.get("post") if isinstance(out, dict) and isinstance(out.get("post"), dict) else (out if isinstance(out, dict) else {})
+        trimmed = _trim_post_item(post_obj)
+        if trimmed.get("text") or trimmed.get("author"):
+            trimmed["post_urn"] = parsed.get("post_urn", "")
+            trimmed["post_id"] = parsed.get("post_id", "")
+            return {"ok": True, "post": trimmed}
+
+    # Waterfall fallback: web search for the post URL snippet
+    web_res = _treg_request("treg.web.search", method="POST", body={"q": clean_url, "limit": 3}, max_cost_usd=0.015)
+    if web_res.get("ok"):
+        hits = _extract_list(web_res.get("data"))
+        if hits:
+            trimmed = _trim_post_item(hits[0])
+            trimmed["url"] = trimmed.get("url") or clean_url
+            trimmed["post_urn"] = parsed.get("post_urn", "")
+            trimmed["post_id"] = parsed.get("post_id", "")
+            return {"ok": True, "source": "treg.web.search", "post": trimmed}
+    return res
 
 
 def fetch_user_posts(url_or_handle: str, *, limit: int = 6) -> dict[str, Any]:
@@ -267,10 +302,31 @@ def fetch_user_posts(url_or_handle: str, *, limit: int = 6) -> dict[str, Any]:
         return {"ok": False, "error": "Please provide a valid LinkedIn profile URL or handle."}
 
     res = _treg_request("treg.linkedin.user.posts", method="POST", body=body, max_cost_usd=0.02)
+    if res.get("credits_exhausted"):
+        return res
+    if res.get("ok"):
+        rows = [_trim_post_item(r) for r in _extract_list(res.get("data"))][: body["limit"]]
+        if rows:
+            return {"ok": True, "profile": prof["linkedin_url"] or prof["linkedin_handle"], "count": len(rows), "posts": rows}
+
+    # Waterfall fallback: web search for posts by this handle
+    handle = prof.get("linkedin_handle") or ""
+    if handle:
+        web_res = _treg_request(
+            "treg.web.search",
+            method="POST",
+            body={"q": f"site:linkedin.com/posts/{handle}", "limit": body["limit"]},
+            max_cost_usd=0.015,
+        )
+        if web_res.get("credits_exhausted"):
+            return web_res
+        if web_res.get("ok"):
+            rows_w = [_trim_post_item(r) for r in _extract_list(web_res.get("data"))][: body["limit"]]
+            if rows_w:
+                return {"ok": True, "source": "treg.web.search", "profile": prof["linkedin_url"] or handle, "count": len(rows_w), "posts": rows_w}
     if not res.get("ok"):
         return res
-    rows = [_trim_post_item(r) for r in _extract_list(res.get("data"))][: body["limit"]]
-    return {"ok": True, "profile": prof["linkedin_url"] or prof["linkedin_handle"], "count": len(rows), "posts": rows}
+    return {"ok": True, "profile": prof["linkedin_url"] or prof["linkedin_handle"], "count": 0, "posts": []}
 
 
 def fetch_comments(post_url_or_urn: str, *, limit: int = 15) -> dict[str, Any]:
@@ -318,10 +374,49 @@ def fetch_profile(url_or_handle: str) -> dict[str, Any]:
         return {"ok": False, "error": "Please provide a valid LinkedIn profile URL or handle."}
 
     res = _treg_request("treg.linkedin.user.profile", method="POST", body=body, max_cost_usd=0.02)
-    if not res.get("ok"):
+    if res.get("credits_exhausted"):
         return res
-    data = res.get("data") or {}
-    out = data.get("output") if isinstance(data, dict) else data
-    if not isinstance(out, dict):
-        return {"ok": True, "profile": {}}
-    return {"ok": True, "profile": _trim_profile(out, prof)}
+    if res.get("ok"):
+        data = res.get("data") or {}
+        out = data.get("output") if isinstance(data, dict) else data
+        if isinstance(out, dict) and (out.get("full_name") or out.get("name") or out.get("headline")):
+            return {"ok": True, "profile": _trim_profile(out, prof)}
+
+    # Fallback 1: treg.people.enrich:flash
+    fb1 = _treg_request("treg.people.enrich:flash", method="POST", body=body, max_cost_usd=0.02)
+    if fb1.get("credits_exhausted"):
+        return fb1
+    if fb1.get("ok"):
+        d1 = fb1.get("data") or {}
+        o1 = d1.get("output") if isinstance(d1, dict) else d1
+        if isinstance(o1, dict) and (o1.get("full_name") or o1.get("name") or o1.get("headline")):
+            return {"ok": True, "source": "treg.people.enrich:flash", "profile": _trim_profile(o1, prof)}
+
+    # Fallback 2: treg.web.search for the profile handle/URL
+    handle = prof.get("linkedin_handle") or ""
+    if handle:
+        fb2 = _treg_request(
+            "treg.web.search",
+            method="POST",
+            body={"q": f'site:linkedin.com/in "{handle}"', "limit": 3},
+            max_cost_usd=0.015,
+        )
+        if fb2.get("ok"):
+            hits = _extract_list(fb2.get("data"))
+            if hits:
+                h = hits[0]
+                return {
+                    "ok": True,
+                    "source": "treg.web.search",
+                    "profile": {
+                        "name": str(h.get("title") or "").split(" - ", 1)[0].split(" | ", 1)[0].strip(),
+                        "headline": str(h.get("title") or "").split(" - ", 1)[1].split(" | ", 1)[0].strip() if " - " in str(h.get("title") or "") else "",
+                        "about": str(h.get("snippet") or h.get("description") or "")[:1000],
+                        "location": "",
+                        "followers": None,
+                        "current_company": "",
+                        "experience": [],
+                        "linkedin_url": str(h.get("url") or h.get("link") or prof["linkedin_url"]),
+                    },
+                }
+    return res if not res.get("ok") else {"ok": True, "profile": {}}

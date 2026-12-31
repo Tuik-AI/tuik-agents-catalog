@@ -9,7 +9,7 @@ In 2026, LinkedIn's Generative Recommender feeds your **name, headline, company,
 
 ## Steps
 1. Call `linkedin_voice_get` + `linkedin_story_bank_get`.
-2. If given a LinkedIn profile URL or handle, fetch it via `linkedin_fetch_profile(url_or_handle=...)` (treg.to).
+2. If given a LinkedIn profile URL or handle, fetch it via `linkedin_fetch_profile(url_or_handle=...)`. If that returns sparse or empty data, pivot automatically to `web_search` (searching `site:linkedin.com/in "<handle>"` or their name + company) before asking the user to paste their current text — never leave the user blocked.
 3. Load `references/profile-headline-formulas.md`, `references/about-section-templates.md`, `references/featured-section-playbook.md`, `anti-ai-slop-writing`, and `linkedin-humanizer`.
 4. Deliver plain-English, copy-paste-ready upgrades:
    - **3 Headline Options** (220 chars max — clear niche + proof/outcome, zero *"Passionate thought leader | Helping X achieve Y"* slop)

@@ -85,10 +85,15 @@ def _channels_audit(
     channels: dict[str, Any],
     sources: list[str],
 ) -> dict[str, Any] | None:
-    if company_name:
-        meta_ads = call_treg("treg.meta-ads.library.advertiser", {"query": company_name, "limit": 5})
+    if company_name or domain:
+        meta_pl = {"company_name": company_name, "limit": 5} if company_name else {"company_domain": domain, "limit": 5}
+        meta_ads = call_treg("treg.meta-ads.library.advertiser", meta_pl)
         if meta_ads.get("credits_exhausted") or meta_ads.get("budget_reached"):
             return meta_ads
+        if (not meta_ads.get("ok") or not _unwrap_items(meta_ads.get("data"))) and company_name and domain:
+            meta_ads = call_treg("treg.meta-ads.library.advertiser", {"company_domain": domain, "limit": 5})
+            if meta_ads.get("credits_exhausted") or meta_ads.get("budget_reached"):
+                return meta_ads
         if meta_ads.get("ok"):
             sources.append("treg.meta-ads.library.advertiser")
             channels["meta_ads"] = _unwrap_items(meta_ads.get("data"))[:5]
@@ -156,17 +161,16 @@ def _stop_or_partial(
 
 def _fetch_platform_posts(
     platform: str,
-    primary_call: tuple[str, dict[str, Any]] | None,
-    fallback_call: tuple[str, dict[str, Any]] | None,
+    calls: list[tuple[str, dict[str, Any]]],
     bucket: list[dict[str, Any]],
     sources: list[str],
 ) -> dict[str, Any] | None:
-    if primary_call is not None:
-        err = _search(platform, primary_call[0], primary_call[1], bucket, sources)
+    for idx, (ep, pl) in enumerate(calls):
+        if idx > 0 and len(bucket) >= 3:
+            break
+        err = _search(platform, ep, pl, bucket, sources)
         if err:
             return err
-    if len(bucket) < 3 and fallback_call is not None:
-        return _search(platform, fallback_call[0], fallback_call[1], bucket, sources)
     return None
 
 
@@ -182,24 +186,27 @@ def fetch_social_and_channels_via_treg(
     x_posts: list[dict[str, Any]] = []
     sources_used: list[str] = []
     channels: dict[str, Any] = {}
+    brand_q = f'"{company_name}"' if company_name else domain
 
-    li_primary = ("treg.linkedin.company.posts", {"url": linkedin_url, "limit": limit}) if linkedin_url else None
-    li_fallback = (
-        ("anyapi.linkedin.search.posts", {"query": f'"{company_name}"' if company_name else domain, "limit": limit})
-        if (company_name or domain)
-        else None
-    )
-    if err := _fetch_platform_posts("linkedin", li_primary, li_fallback, linkedin_posts, sources_used):
+    li_calls: list[tuple[str, dict[str, Any]]] = []
+    if linkedin_url:
+        li_calls.append(("treg.linkedin.company.posts", {"linkedin_url": linkedin_url, "limit": limit}))
+    if brand_q:
+        li_calls.append(("anyapi.linkedin.search.posts", {"query": brand_q, "limit": limit}))
+        li_calls.append(("treg.web.search", {"q": f"site:linkedin.com/posts {brand_q}", "limit": limit}))
+    if err := _fetch_platform_posts("linkedin", li_calls, linkedin_posts, sources_used):
         return _stop_or_partial(err, sources_used, linkedin_posts, x_posts, channels, limit)
 
     clean_x = x_handle.strip().lstrip("@")
-    x_primary = ("treg.x.user.posts", {"username": clean_x, "limit": limit}) if clean_x else None
-    x_fallback = (
-        ("treg.x.search.posts", {"query": clean_x or domain or company_name, "limit": limit})
-        if (company_name or domain)
-        else None
-    )
-    if err := _fetch_platform_posts("x", x_primary, x_fallback, x_posts, sources_used):
+    x_q = clean_x or domain or company_name
+    x_calls: list[tuple[str, dict[str, Any]]] = []
+    if clean_x:
+        x_calls.append(("treg.x.user.posts", {"username": clean_x, "limit": limit}))
+    if x_q:
+        x_calls.append(("treg.x.search.posts", {"q": x_q, "limit": limit}))
+        x_calls.append(("anyapi.x.search.posts", {"query": x_q, "limit": limit}))
+        x_calls.append(("treg.web.search", {"q": f'site:x.com "{x_q}"', "limit": limit}))
+    if err := _fetch_platform_posts("x", x_calls, x_posts, sources_used):
         return _stop_or_partial(err, sources_used, linkedin_posts, x_posts, channels, limit)
 
     if include_channels and (domain or company_name) and (

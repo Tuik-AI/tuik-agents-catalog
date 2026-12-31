@@ -970,31 +970,83 @@ def enrich_company(
         timeout=15,
         db_path=db_path,
     )
-    if not res.get("ok"):
+    if res.get("credits_exhausted"):
         return res
 
-    data = res.get("data") or {}
-    inner = data.get("output") if isinstance(data, dict) and isinstance(data.get("output"), dict) else data
-    if not isinstance(inner, dict):
-        rows = _unwrap_rows(data)
-        inner = rows[0] if rows else {}
+    inner: dict[str, Any] = {}
+    actual_cost = float(res.get("actual_cost_usd") or 0.0) if res.get("ok") else 0.0
+    if res.get("ok"):
+        data = res.get("data") or {}
+        cand = data.get("output") if isinstance(data, dict) and isinstance(data.get("output"), dict) else data
+        if isinstance(cand, dict):
+            inner = cand
+        else:
+            rows = _unwrap_rows(data)
+            inner = rows[0] if rows else {}
+
+    # Waterfall fallback 1: treg.companies.search ({name} or {domain})
+    if not inner or not (inner.get("description") or inner.get("summary") or _extract_linkedin_url(inner)):
+        sr = call_treg(
+            "treg.companies.search",
+            {"domain": dom, "limit": 3} if dom else {"name": cname, "limit": 3},
+            method="POST",
+            extra_headers={"X-Treg-Route-Max-Cost": "0.02"},
+            estimated_usd=EST_LINKEDIN_USD,
+            timeout=12,
+            db_path=db_path,
+        )
+        if sr.get("credits_exhausted"):
+            return sr
+        if sr.get("ok"):
+            actual_cost += float(sr.get("actual_cost_usd") or 0.0)
+            srows = _unwrap_rows(sr.get("data"))
+            if srows:
+                inner = {**srows[0], **{k: v for k, v in inner.items() if v not in (None, "", [], {})}}
+
+    # Waterfall fallback 2: treg.web.search for LinkedIn company page & overview
+    if not _extract_linkedin_url(inner) and (cname or dom):
+        wr = call_treg(
+            "treg.web.search",
+            {"q": f'site:linkedin.com/company "{cname or dom}"', "limit": 5},
+            method="POST",
+            extra_headers={"X-Treg-Route-Max-Cost": "0.015"},
+            estimated_usd=EST_LINKEDIN_USD,
+            timeout=10,
+            db_path=db_path,
+        )
+        if wr.get("credits_exhausted"):
+            return wr
+        if wr.get("ok"):
+            actual_cost += float(wr.get("actual_cost_usd") or 0.0)
+            for row in _unwrap_rows(wr.get("data"))[:5]:
+                sc, li_c = _score_company_linkedin_row(row, company=cname or dom, dom=dom)
+                if sc > 0 and li_c:
+                    inner.setdefault("linkedin_url", li_c)
+                    if not inner.get("summary") and not inner.get("description"):
+                        inner["summary"] = _first(row, "snippet", "description", "summary")
+                    break
+
+    if not inner and not res.get("ok"):
+        return res
 
     out_dom = normalize_domain(str(_first(inner, "domain", "company_domain", "website", "url"))) or dom
+    if not out_dom and isinstance(inner.get("URLs"), dict):
+        out_dom = normalize_domain(str(inner["URLs"].get("website") or ""))
     company = {
         "name": sanitize_untrusted_text(str(_first(inner, "name", "company_name", "title") or cname), max_len=120),
         "domain": out_dom,
         "industry": sanitize_untrusted_text(str(_first(inner, "industry", "category")), max_len=80),
         "employee_count": str(_first(inner, "employee_count", "employees", "headcount", "size")).strip()[:40],
-        "location": sanitize_untrusted_text(str(_first(inner, "location", "headquarters", "country")), max_len=100),
+        "location": sanitize_untrusted_text(str(_first(inner, "location", "headquarters", "country", "locality")), max_len=100),
         "linkedin_url": _extract_linkedin_url(inner),
         "summary": sanitize_untrusted_text(str(_first(inner, "description", "summary", "tagline")), max_len=360),
     }
-    if company["name"] or company["domain"]:
+    if any(company.get(k) for k in ("domain", "linkedin_url", "summary", "industry")):
         cache_put(ckey, "company", company, ttl_sec=TTL_PROFILE_SEC, db_path=db_path)
     return {
         "ok": True,
         "cached": False,
-        "actual_cost_usd": res.get("actual_cost_usd", 0.0),
+        "actual_cost_usd": round(actual_cost, 6),
         "company": company,
     }
 

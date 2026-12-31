@@ -20,7 +20,8 @@ Follow this workflow whenever a user wants to add or manage their own brands (up
 
 ## 2. Discover Direct & Indirect Competitors
 1. Call `competitor_discover(query=..., limit=8)` to search for comparable companies using your active brand's domain and product category.
-2. Group discovered candidates clearly into:
+2. **Non-Blocking Waterfall Rule:** If any single data lookup (similar companies, reviews, social posts, or ads) returns sparse or empty results, automatically pivot using your free `web_search` and `web_extract` tools (checking official websites, pricing pages, LinkedIn company pages, G2/Trustpilot/Reddit reviews) instead of blocking the user or stopping at an error. Never invent figures or quotes.
+3. Group discovered candidates clearly into:
    - **Direct Competitors:** Brands offering a similar product/service to the same target customer.
    - **Indirect Competitors:** Brands solving the same customer problem with a different approach or product category.
 3. Ask which competitors they want to track under their active brand and save them via `competitor_brand_focus(action="add_competitor", ...)`.

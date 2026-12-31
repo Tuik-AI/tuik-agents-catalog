@@ -24,6 +24,7 @@ TREG_SETUP_URL = "https://go.treg.to/marco"
 
 _CREDIT_WORDS = ("credit", "balance", "insufficient", "quota", "payment", "billing")
 _DATA_PAYLOAD_KEYS = (
+    "output",
     "items",
     "results",
     "data",
@@ -33,6 +34,10 @@ _DATA_PAYLOAD_KEYS = (
     "ads",
     "keywords",
     "technologies",
+    "organic",
+    "organic_results",
+    "local_results",
+    "places",
 )
 
 
@@ -172,15 +177,20 @@ def _unwrap_items(data: Any) -> list[dict[str, Any]]:
         return [x for x in data if isinstance(x, dict)]
     if not isinstance(data, dict):
         return []
-    for key in ("items", "results", "data", "posts", "companies", "reviews", "ads", "keywords"):
+    for key in (
+        "output", "items", "results", "data", "posts", "companies",
+        "reviews", "ads", "keywords", "organic", "organic_results",
+        "local_results", "places", "elements", "records",
+    ):
         sub = data.get(key)
         if isinstance(sub, list):
-            return [x for x in sub if isinstance(x, dict)]
+            rows = [x for x in sub if isinstance(x, dict)]
+            if rows:
+                return rows
         if isinstance(sub, dict):
-            for inner_key in ("items", "results", "posts", "companies", "reviews", "data"):
-                inner = sub.get(inner_key)
-                if isinstance(inner, list):
-                    return [x for x in inner if isinstance(x, dict)]
+            nested = _unwrap_items(sub)
+            if nested:
+                return nested
     return []
 
 
@@ -218,7 +228,7 @@ def find_similar_via_treg(domain: str = "", query: str = "", limit: int = 8) -> 
 
     search_q = query.strip() or (f"competitors and alternatives to {domain}" if domain else "")
     if search_q and len(candidates) < limit:
-        serp = call_treg("treg.google.serp.organic", {"query": search_q, "num": min(10, limit + 4)})
+        serp = call_treg("treg.google.serp.organic", {"q": search_q, "num": min(10, limit + 4)})
         if serp.get("credits_exhausted"):
             return serp
         if serp.get("budget_reached"):
@@ -232,8 +242,25 @@ def find_similar_via_treg(domain: str = "", query: str = "", limit: int = 8) -> 
                 }
             return serp
         if serp.get("ok"):
-            sources_used.append("treg.google.serp.organic")
-            candidates.extend(_serp_candidate(item) for item in _unwrap_items(serp.get("data"))[:limit])
+            serp_items = _unwrap_items(serp.get("data"))[:limit]
+            if serp_items:
+                sources_used.append("treg.google.serp.organic")
+                candidates.extend(_serp_candidate(item) for item in serp_items)
+
+    # Non-blocking waterfall fallback to treg.web.search if similar + SERP returned too few candidates
+    if search_q and len(candidates) < 2:
+        web_res = call_treg(
+            "treg.web.search",
+            {"q": search_q, "limit": min(10, limit + 2)},
+            extra_headers={"X-Treg-Route-Max-Cost": "0.015"},
+        )
+        if web_res.get("credits_exhausted"):
+            return web_res
+        if web_res.get("ok"):
+            web_items = _unwrap_items(web_res.get("data"))[:limit]
+            if web_items:
+                sources_used.append("treg.web.search")
+                candidates.extend(_serp_candidate(item) for item in web_items)
 
     return {"ok": True, "sources_used": sources_used, "candidates": candidates[:limit]}
 
@@ -266,22 +293,70 @@ def _enrich_company(profile: dict[str, Any], domain: str, company_name: str, sou
     )
     if res.get("credits_exhausted") or res.get("budget_reached"):
         return res
-    if not res.get("ok"):
-        return None
-    sources.append("treg.companies.enrich")
-    raw = res.get("data")
-    if isinstance(raw, dict):
-        inner_data = raw.get("data")
-        inner = inner_data if isinstance(inner_data, dict) else raw
-        profile.update(_company_profile(inner, domain=domain, company_name=company_name, linkedin_url=""))
+    if res.get("ok"):
+        sources.append("treg.companies.enrich")
+        raw = res.get("data")
+        if isinstance(raw, dict):
+            inner_data = raw.get("output") if isinstance(raw.get("output"), dict) else raw.get("data")
+            inner = inner_data if isinstance(inner_data, dict) else raw
+            profile.update(_company_profile(inner, domain=domain, company_name=company_name, linkedin_url=""))
+
+    # Fallback 1: treg.companies.search if enrich missed or returned minimal info
+    if not profile.get("description") and not profile.get("linkedin_url"):
+        search_pl = {"domain": domain, "limit": 3} if domain else {"name": company_name, "limit": 3}
+        sr = call_treg("treg.companies.search", search_pl, extra_headers={"X-Treg-Route-Max-Cost": "0.02"})
+        if sr.get("credits_exhausted") or sr.get("budget_reached"):
+            return sr
+        if sr.get("ok"):
+            items = _unwrap_items(sr.get("data"))
+            if items:
+                sources.append("treg.companies.search")
+                cand = _company_profile(items[0], domain=domain, company_name=company_name, linkedin_url="")
+                for k, v in cand.items():
+                    if v and not profile.get(k):
+                        profile[k] = v
     return None
 
 
-def _enrich_linkedin(profile: dict[str, Any], linkedin_url: str, sources: list[str]) -> dict[str, Any] | None:
+def _discover_company_linkedin_via_web(company_name: str, domain: str, sources: list[str]) -> tuple[str, dict[str, Any] | None]:
+    target = (company_name or domain).strip()
+    if not target:
+        return "", None
+    wr = call_treg(
+        "treg.web.search",
+        {"q": f'site:linkedin.com/company "{target}"', "limit": 5},
+        extra_headers={"X-Treg-Route-Max-Cost": "0.015"},
+    )
+    if wr.get("credits_exhausted") or wr.get("budget_reached"):
+        return "", wr
+    if wr.get("ok"):
+        for item in _unwrap_items(wr.get("data"))[:5]:
+            u = str(_first(item, "url", "link", "href")).strip()
+            if "linkedin.com/company/" in u.lower():
+                sources.append("treg.web.search")
+                return u.split("?", 1)[0].rstrip("/"), None
+    return "", None
+
+
+def _enrich_linkedin(
+    profile: dict[str, Any],
+    linkedin_url: str,
+    sources: list[str],
+    *,
+    company_name: str = "",
+    domain: str = "",
+) -> dict[str, Any] | None:
     li_target = profile.get("linkedin_url") or linkedin_url
+    if not li_target and (company_name or domain):
+        discovered, stop = _discover_company_linkedin_via_web(company_name, domain, sources)
+        if stop:
+            return stop
+        if discovered:
+            li_target = discovered
+            profile["linkedin_url"] = discovered
     if not li_target:
         return None
-    res = call_treg("treg.linkedin.company.profile", {"url": li_target})
+    res = call_treg("treg.linkedin.company.profile", {"linkedin_url": li_target})
     if res.get("credits_exhausted") or res.get("budget_reached"):
         return res
     if not res.get("ok"):
@@ -290,7 +365,7 @@ def _enrich_linkedin(profile: dict[str, Any], linkedin_url: str, sources: list[s
     raw = res.get("data")
     if not isinstance(raw, dict):
         return None
-    inner_data = raw.get("data")
+    inner_data = raw.get("output") if isinstance(raw.get("output"), dict) else raw.get("data")
     inner = inner_data if isinstance(inner_data, dict) else raw
     profile.setdefault("follower_count", _first(inner, "follower_count", "followers", default=None))
     profile.setdefault("specialties", _first(inner, "specialties", default=[]))
@@ -306,7 +381,7 @@ def enrich_company_via_treg(domain: str = "", company_name: str = "", linkedin_u
         credits = _enrich_company(profile, domain, company_name, sources_used)
         if credits:
             return credits
-    li_credits = _enrich_linkedin(profile, linkedin_url, sources_used)
+    li_credits = _enrich_linkedin(profile, linkedin_url, sources_used, company_name=company_name, domain=domain)
     if li_credits:
         if li_credits.get("budget_reached") and profile:
             return {

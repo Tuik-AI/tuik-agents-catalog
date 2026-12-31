@@ -52,13 +52,65 @@ def _producthunt(company_name: str, reviews: list[dict[str, Any]], sources: list
 def _google_maps(company_name: str, limit: int, reviews: list[dict[str, Any]], sources: list[str]) -> dict[str, Any] | None:
     if not company_name:
         return None
-    res = call_treg("treg.google.maps.reviews", {"query": company_name, "limit": limit})
+    # Step 1: resolve Google Maps place_id via treg.google.serp.maps ({q}) because treg.google.maps.reviews requires {place_id}
+    maps_res = call_treg(
+        "treg.google.serp.maps",
+        {"q": company_name},
+        extra_headers={"X-Treg-Route-Max-Cost": "0.02"},
+    )
+    if maps_res.get("credits_exhausted") or maps_res.get("budget_reached"):
+        return maps_res
+    place_id = ""
+    if maps_res.get("ok"):
+        for item in _unwrap_items(maps_res.get("data"))[:3]:
+            pid = str(_first(item, "place_id", "placeId", "data_id")).strip()
+            if pid:
+                place_id = pid
+                break
+    if not place_id:
+        return None
+    res = call_treg("treg.google.maps.reviews", {"place_id": place_id, "limit": limit})
     if res.get("credits_exhausted") or res.get("budget_reached"):
         return res
     if not res.get("ok"):
         return None
     sources.append("treg.google.maps.reviews")
     reviews.extend(_review("google_maps", item) for item in _unwrap_items(res.get("data")))
+    return None
+
+
+def _web_reviews_fallback(
+    company_name: str,
+    domain: str,
+    limit: int,
+    reviews: list[dict[str, Any]],
+    sources: list[str],
+) -> dict[str, Any] | None:
+    if len(reviews) >= 3:
+        return None
+    target = (company_name or domain).strip()
+    if not target:
+        return None
+    q = f'"{target}" reviews site:g2.com OR site:trustpilot.com OR site:capterra.com OR site:reddit.com'
+    res = call_treg(
+        "treg.web.search",
+        {"q": q, "limit": max(5, min(10, limit))},
+        extra_headers={"X-Treg-Route-Max-Cost": "0.015"},
+    )
+    if res.get("credits_exhausted") or res.get("budget_reached"):
+        return res
+    if not res.get("ok"):
+        return None
+    items = _unwrap_items(res.get("data"))[:limit]
+    if items:
+        sources.append("treg.web.search")
+        for item in items:
+            url = str(_first(item, "url", "link", "href")).lower()
+            plat = "g2" if "g2.com" in url else ("trustpilot" if "trustpilot" in url else ("capterra" if "capterra" in url else ("reddit" if "reddit.com" in url else "web")))
+            rev = _review(plat, item)
+            if url:
+                rev["url"] = str(_first(item, "url", "link", "href"))[:300]
+            reviews.append(rev)
     return None
 
 
@@ -69,6 +121,7 @@ def fetch_reviews_via_treg(company_name: str, domain: str = "", limit: int = 10)
         lambda: _trustpilot(domain, limit, reviews, sources_used),
         lambda: _producthunt(company_name, reviews, sources_used),
         lambda: _google_maps(company_name, limit, reviews, sources_used),
+        lambda: _web_reviews_fallback(company_name, domain, limit, reviews, sources_used),
     ):
         stop_res = step()
         if stop_res:
