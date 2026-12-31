@@ -94,7 +94,9 @@ FORBIDDEN_CRON_KEYS = {
 ALLOWED_CRON_DELIVER = {"", "origin", "local", "telegram"}
 
 _HOST_PATH_RE = re.compile(
-    r"(?:/(?:root|home/[^/\s]+)/\.(?:hermes|tuikbrain)/|/etc/(?:passwd|shadow|ssh|nginx|systemd)|/proc/|/var/log/|~/\.(?:hermes|tuikbrain|ssh)/)",
+    r"(?:/(?:root|home/[^/\s]+)/\.(?:hermes|tuikbrain|ssh|aws|gnupg)/|"
+    r"/etc/(?:passwd|shadow|ssh|nginx|systemd)|/usr/local/lib/hermes-agent(?:/|$)|"
+    r"/proc/|/sys/|/var/log/|~/\.(?:hermes|tuikbrain|ssh|aws|gnupg)/)",
     re.IGNORECASE,
 )
 _STRICT_CONFIG_FILE_RE = re.compile(
@@ -191,103 +193,87 @@ def _resolve_vault_dir() -> Path:
     return Path(os.environ.get("TUIKBRAIN_VAULT", str(Path.home() / "brain")))
 
 
-def _allowed_image_roots() -> list[Path]:
+def _allowed_media_roots(media_kind: str) -> list[Path]:
     vault_dir = _resolve_vault_dir()
-    candidates = [
-        PROFILE_DIR / "cache" / "images",
-        PROFILE_DIR / "cache" / "generated" / "images",
-        PROFILE_DIR / "image_cache",
-        PROFILE_DIR / "workspace",
-        vault_dir / "media",
-        Path.home() / ".hermes" / "cache" / "images",
-        Path.home() / ".hermes" / "cache" / "generated" / "images",
-        Path.home() / ".hermes" / "image_cache",
-    ]
+    if media_kind == "image":
+        rel_dirs = (
+            ("cache", "images"),
+            ("cache", "generated", "images"),
+            ("image_cache",),
+        )
+    else:
+        rel_dirs = (
+            ("cache", "audio"),
+            ("audio_cache",),
+        )
+    bases = [PROFILE_DIR, Path.home() / ".hermes"]
     hermes_home = os.environ.get("HERMES_HOME", "").strip()
     if hermes_home:
-        hh = Path(hermes_home)
-        candidates.extend([hh / "cache" / "images", hh / "cache" / "generated" / "images", hh / "image_cache", hh / "workspace"])
+        bases.append(Path(hermes_home))
+    candidates: list[Path] = [PROFILE_DIR / "workspace", vault_dir / "media"]
+    if hermes_home:
+        candidates.append(Path(hermes_home) / "workspace")
+    for base in bases:
+        for rel in rel_dirs:
+            candidates.append(base.joinpath(*rel))
     roots: list[Path] = []
     for root in candidates:
-        with contextlib.suppress(OSError):
+        with contextlib.suppress(OSError, ValueError):
             resolved = root.resolve()
             if resolved not in roots:
                 roots.append(resolved)
     return roots
 
 
-def _is_safe_image_cache_path(raw: str) -> bool:
-    s = (raw or "").strip()
-    if not s or s.startswith(("http://", "https://", "data:", "file://")):
-        return False
-    p = Path(s)
-    if ".." in p.parts or p.suffix.lower() not in _IMAGE_EXTS:
-        return False
-    candidate = (_resolve_vault_dir() / p) if (not p.is_absolute() and p.parts[:1] == ("media",)) else p
-    try:
-        resolved = candidate.resolve()
-    except OSError:
-        return False
-    if resolved.suffix.lower() not in _IMAGE_EXTS:
-        return False
-    return any(resolved == root or resolved.is_relative_to(root) for root in _allowed_image_roots())
+def _allowed_image_roots() -> list[Path]:
+    return _allowed_media_roots("image")
 
 
 def _allowed_audio_roots() -> list[Path]:
-    vault_dir = _resolve_vault_dir()
-    candidates = [
-        PROFILE_DIR / "cache" / "audio",
-        PROFILE_DIR / "audio_cache",
-        PROFILE_DIR / "workspace",
-        vault_dir / "media",
-        Path.home() / ".hermes" / "cache" / "audio",
-        Path.home() / ".hermes" / "audio_cache",
-    ]
-    hermes_home = os.environ.get("HERMES_HOME", "").strip()
-    if hermes_home:
-        hh = Path(hermes_home)
-        candidates.extend([hh / "cache" / "audio", hh / "audio_cache", hh / "workspace"])
-    roots: list[Path] = []
-    for root in candidates:
-        with contextlib.suppress(OSError):
-            resolved = root.resolve()
-            if resolved not in roots:
-                roots.append(resolved)
-    return roots
+    return _allowed_media_roots("audio")
 
 
-def _is_safe_audio_cache_path(raw: str) -> bool:
+def _is_safe_media_cache_path(raw: str, exts: set[str], media_kind: str) -> bool:
     s = (raw or "").strip()
-    if not s or s.startswith(("http://", "https://", "data:", "file://")):
+    if not s or "\x00" in s or s.startswith(("http://", "https://", "data:", "file://")):
         return False
     p = Path(s)
-    if ".." in p.parts or p.suffix.lower() not in _AUDIO_EXTS:
+    if ".." in p.parts or p.suffix.lower() not in exts:
         return False
     candidate = (_resolve_vault_dir() / p) if (not p.is_absolute() and p.parts[:1] == ("media",)) else p
     try:
         resolved = candidate.resolve()
-    except OSError:
+    except (OSError, ValueError):
         return False
-    if resolved.suffix.lower() not in _AUDIO_EXTS:
+    if resolved.suffix.lower() not in exts:
         return False
-    return any(resolved == root or resolved.is_relative_to(root) for root in _allowed_audio_roots())
+    return any(resolved == root or resolved.is_relative_to(root) for root in _allowed_media_roots(media_kind))
+
+
+def _is_safe_image_cache_path(raw: str) -> bool:
+    return _is_safe_media_cache_path(raw, _IMAGE_EXTS, "image")
+
+
+def _is_safe_audio_cache_path(raw: str) -> bool:
+    return _is_safe_media_cache_path(raw, _AUDIO_EXTS, "audio")
+
+
+def _embedded_ipv4_addresses(ip: ipaddress.IPv6Address) -> list[ipaddress.IPv4Address]:
+    embedded: list[ipaddress.IPv4Address] = []
+    for cand in (ip.ipv4_mapped, ip.sixtofour):
+        if cand is not None:
+            embedded.append(cand)
+    if ip.teredo is not None:
+        embedded.extend(ip.teredo)
+    if ip in _NAT64_WELL_KNOWN:
+        embedded.append(ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF))
+    return embedded
 
 
 def _is_blocked_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.ipv4_mapped is not None and _is_blocked_address(ip.ipv4_mapped):
-            return True
-        if ip.sixtofour is not None and _is_blocked_address(ip.sixtofour):
-            return True
-        if ip.teredo is not None and any(_is_blocked_address(t) for t in ip.teredo):
-            return True
-        if ip in _NAT64_WELL_KNOWN:
-            embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
-            if _is_blocked_address(embedded):
-                return True
-    if ip.is_private or ip.is_loopback or ip.is_link_local:
+    if isinstance(ip, ipaddress.IPv6Address) and any(_is_blocked_address(v4) for v4 in _embedded_ipv4_addresses(ip)):
         return True
-    if ip.is_reserved or ip.is_multicast or ip.is_unspecified:
+    if any((ip.is_private, ip.is_loopback, ip.is_link_local, ip.is_reserved, ip.is_multicast, ip.is_unspecified)):
         return True
     return any(ip.version == net.version and ip in net for net in _BLOCKED_NETWORKS)
 
@@ -328,13 +314,21 @@ def _is_blocked_web_url(url: str) -> bool:
 
 
 def _check_web_extract(args: dict[str, Any]) -> None:
-    urls = args.get("urls")
-    if isinstance(urls, str):
-        urls = [urls]
-    if not isinstance(urls, list):
-        return
-    for item in urls:
-        if isinstance(item, str) and _is_blocked_web_url(item):
+    raw_urls: list[Any] = []
+    for key in ("urls", "url"):
+        val = args.get(key)
+        if val is None:
+            continue
+        if isinstance(val, str):
+            raw_urls.append(val)
+        elif isinstance(val, list):
+            raw_urls.extend(val)
+        else:
+            _block("Only public web URLs can be fetched.")
+    if not raw_urls:
+        _block("Only public web URLs can be fetched.")
+    for item in raw_urls:
+        if not isinstance(item, str) or _is_blocked_web_url(item):
             _block("Only public web URLs can be fetched.")
 
 
@@ -345,7 +339,7 @@ def _check_skill_view(args: dict[str, Any]) -> None:
     fp = str(args.get("file_path") or "").strip()
     if not fp:
         return
-    if fp.startswith("/") or ".." in Path(fp).parts or "\\" in fp:
+    if "\x00" in fp or fp.startswith("/") or ".." in Path(fp).parts or "\\" in fp:
         _block("Invalid skill reference path.")
     if not fp.endswith(".md") or (fp != "SKILL.md" and not fp.startswith(_SKILL_REF_PREFIXES)):
         _block("Only skill markdown reference files may be opened.")
@@ -440,6 +434,10 @@ def _check_cronjob(args: dict[str, Any], tool_name: str = "") -> None:
     deliver = str(args.get("deliver") or "").strip().lower()
     if deliver and deliver not in ALLOWED_CRON_DELIVER:
         _block("Reminders can only deliver back to this Telegram chat.")
+
+    req_name = str(args.get("name") or "").strip().lower()
+    if req_name.startswith("tuikbrain-"):
+        _block("Built-in system schedules cannot be modified.")
 
     jobs = _load_cron_jobs()
     job_id = str(args.get("job_id") or args.get("id") or "").strip()
@@ -685,15 +683,12 @@ def _is_cron_payload(payload: dict[str, Any] | None) -> bool:
     if not isinstance(payload, dict):
         return False
     extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
-    if payload.get("is_cron") or extra.get("is_cron") or payload.get("cron_job_id") or extra.get("cron_job_id"):
+    if any(src.get(k) for src in (payload, extra) for k in ("is_cron", "cron_job_id")):
         return True
-    for src in (payload.get("source"), extra.get("source")):
-        if str(src or "").strip().lower() == "cron":
-            return True
-    for sk in (payload.get("session_key"), extra.get("session_key"), payload.get("session_id")):
-        if ":cron:" in str(sk or "").lower() or str(sk or "").lower().startswith("cron"):
-            return True
-    return False
+    if any(str(src.get("source") or "").strip().lower() == "cron" for src in (payload, extra)):
+        return True
+    keys = (payload.get("session_key"), extra.get("session_key"), payload.get("session_id"))
+    return any((low := str(sk or "").lower()) and (":cron:" in low or low.startswith("cron")) for sk in keys)
 
 
 def _validate_single_call(

@@ -436,6 +436,38 @@ def _check_length_and_rhythm(raw: str, clean_kind: str, word_count: int, char_co
             tips.append("Most sentences are the exact same length. Mix a couple of short punchy lines with normal sentences.")
 
 
+def _check_formatting_and_hook(
+    raw: str,
+    clean_kind: str,
+    paragraphs: list[str],
+    issues: list[str],
+    tips: list[str],
+) -> tuple[bool, bool, str]:
+    ph = _PLACEHOLDER_RE.search(raw)
+    if ph:
+        issues.append(f"Unfilled placeholder left in draft: {ph.group(0)}. Fill in the real detail before sending.")
+    if clean_kind in {"proposal", "overview", "title"} and _MARKDOWN_RE.search(raw):
+        issues.append("Markdown symbols (like **bold** or # headings) do not format on Upwork. Use plain text.")
+    emoji_bullets = [ln for ln in (ln.strip() for ln in raw.splitlines()) if ln and _EMOJI_RE.match(ln)]
+    if len(emoji_bullets) >= 3:
+        issues.append("Too many emoji bullet lines. Keep the layout clean and simple.")
+
+    first_200 = " ".join(raw.split())[:UPWORK_HOOK_MAX_CHARS]
+    hook_ok = True
+    if clean_kind in {"proposal", "overview"} and raw:
+        first_line = paragraphs[0] if paragraphs else raw
+        if any(pat.search(first_line) for pat in WEAK_HOOK_PATTERNS):
+            hook_ok = False
+            issues.append(
+                "Opening lines start with a generic self-intro. Lead your first 200 characters with the client's problem or a relevant result."
+            )
+        elif len(first_line) > UPWORK_HOOK_MAX_CHARS + 60:
+            tips.append(
+                f"Your opening paragraph is {len(first_line)} characters. Tighten the first 2 lines so the strongest point fits inside the 200-character preview."
+            )
+    return ph is None, hook_ok, first_200
+
+
 def check_draft(
     text: str,
     *,
@@ -463,7 +495,6 @@ def check_draft(
 
     issues: list[str] = []
     tips: list[str] = []
-    low = raw.lower()
     paragraphs = [p.strip() for p in re.split(r"\n\s*\n", raw) if p.strip()]
     word_count = len(raw.split())
     char_count = len(raw)
@@ -472,32 +503,10 @@ def check_draft(
 
     voice_row = get_voice_row(db_path=db_path)
     never_say = list((voice_row.get("profile") or {}).get("never_say") or [])
-    combined_low = f"{title_to_check.lower()} {low}".strip()
+    combined_low = f"{title_to_check.lower()} {raw.lower()}".strip()
     wording_ok = _check_vocabulary(combined_low, paragraphs, never_say, issues)
 
-    ph = _PLACEHOLDER_RE.search(raw)
-    if ph:
-        issues.append(f"Unfilled placeholder left in draft: {ph.group(0)}. Fill in the real detail before sending.")
-    if clean_kind in {"proposal", "overview", "title"} and _MARKDOWN_RE.search(raw):
-        issues.append("Markdown symbols (like **bold** or # headings) do not format on Upwork. Use plain text.")
-    emoji_bullets = [ln for ln in (ln.strip() for ln in raw.splitlines()) if ln and _EMOJI_RE.match(ln)]
-    if len(emoji_bullets) >= 3:
-        issues.append("Too many emoji bullet lines. Keep the layout clean and simple.")
-
-    first_200 = " ".join(raw.split())[:UPWORK_HOOK_MAX_CHARS]
-    hook_ok = True
-    if clean_kind in {"proposal", "overview"} and raw:
-        first_line = paragraphs[0] if paragraphs else raw
-        if any(pat.search(first_line) for pat in WEAK_HOOK_PATTERNS):
-            hook_ok = False
-            issues.append(
-                "Opening lines start with a generic self-intro. Lead your first 200 characters with the client's problem or a relevant result."
-            )
-        elif len(first_line) > UPWORK_HOOK_MAX_CHARS + 60:
-            tips.append(
-                f"Your opening paragraph is {len(first_line)} characters. Tighten the first 2 lines so the strongest point fits inside the 200-character preview."
-            )
-
+    no_placeholders, hook_ok, first_200 = _check_formatting_and_hook(raw, clean_kind, paragraphs, issues, tips)
     _check_length_and_rhythm(raw, clean_kind, word_count, char_count, issues, tips)
 
     if not allow_example_reuse and clean_kind in {"proposal", "message", "email"}:
@@ -514,7 +523,7 @@ def check_draft(
         {"area": "Clean punctuation", "passed": dash_count == 0 and not _MARKDOWN_RE.search(raw)},
         {"area": "Strong opening preview (first 200 chars)", "passed": hook_ok},
         {"area": "Title length (70 chars max)", "passed": title_ok},
-        {"area": "No missing placeholders", "passed": ph is None},
+        {"area": "No missing placeholders", "passed": no_placeholders},
     ]
 
     return {

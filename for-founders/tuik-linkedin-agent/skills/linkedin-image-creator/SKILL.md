@@ -43,7 +43,7 @@ When the user sends photo(s) in chat (Telegram caches them to a local image path
 1. Only call `vision_analyze` on a reference image if you need to accurately capture subtle product details, attire, or brand colors before writing the prompt.
 2. Pass the local path(s) directly to `image_generate` using its exact schema parameters:
    - First / main reference image: `image_url="<local_path_or_url>"`
-   - Additional reference images (2nd–16th): `reference_image_urls=["<path_2>", "<path_3>", ...]`
+   - Additional reference images (2nd–10th): `reference_image_urls=["<path_2>", "<path_3>", ...]`
 3. Tailor the prompt to the reference type:
    - **Founder headshot / selfie:** Explicitly state *"preserve the exact facial features, hair, and likeness of the person in the reference image"* while placing them in a credible candid founder/office setting with matching natural lighting.
    - **Product / hardware / app screen:** Explicitly state *"feature the exact product/interface shown in the reference image cleanly framed on a modern desk or studio surface, soft directional natural light, authentic materials, no invented text overlays."*

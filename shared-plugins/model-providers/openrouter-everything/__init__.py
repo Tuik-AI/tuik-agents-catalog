@@ -30,6 +30,17 @@ _BASE_URL_DEFAULT = "https://openrouter.ai/api/v1"
 _TEXT_FALLBACK = "meta/muse-ember-1.1"
 
 
+def _load_module_from_path(module_name: str, path: Path) -> Any | None:
+    if not path.is_file():
+        return None
+    spec = importlib.util.spec_from_file_location(module_name, path)
+    if spec is None or spec.loader is None:
+        return None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
+    return module
+
+
 def _install_root() -> Path | None:
     """Locate the Hermes install root from providers.base's location."""
     try:
@@ -41,11 +52,7 @@ def _install_root() -> Path | None:
 
 
 def _bundled_openrouter_class() -> type[ProviderProfile] | None:
-    """Import the bundled OpenRouter profile class without re-registering it.
-
-    Importing the module runs its own ``register_provider(openrouter)`` side
-    effect, which is harmless (same profile the loader would register anyway).
-    """
+    """Import the bundled OpenRouter profile class without re-registering it."""
     root = _install_root()
     if root is None:
         return None
@@ -54,42 +61,33 @@ def _bundled_openrouter_class() -> type[ProviderProfile] | None:
         logger.warning("openrouter-everything: bundled openrouter profile not found at %s", path)
         return None
     try:
-        spec = importlib.util.spec_from_file_location("_oe_bundled_openrouter_profile", path)
-        if spec is None or spec.loader is None:
-            return None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return getattr(module, "OpenRouterProfile", None)
+        module = _load_module_from_path("_oe_bundled_openrouter_profile", path)
+        return getattr(module, "OpenRouterProfile", None) if module is not None else None
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning("openrouter-everything: could not load bundled OpenRouter profile (%s)", exc)
         return None
 
 
-def _capability_plugin_catalog():
-    """Import the capability plugin's catalog module (single source of truth for models).
-
-    Its ``get_configured_model('text')`` already resolves env → config.yaml →
-    DEFAULTS, so this profile never invents a second settings path.
-    """
-    home = None
+def _find_plugin_catalog_path() -> Path | None:
     for parent in Path(__file__).resolve().parents:
-        if (parent / "plugins" / "openrouter-everything" / "catalog.py").is_file():
-            home = parent
-            break
+        direct = parent / "plugins" / "openrouter-everything" / "catalog.py"
+        if direct.is_file():
+            return direct
         if parent.name in {".hermes", "profiles"} and parent.is_dir():
-            home = parent if parent.name == ".hermes" else parent.parent
-    if home is None:
-        return None
-    path = home / "plugins" / "openrouter-everything" / "catalog.py"
-    if not path.is_file():
+            base = parent if parent.name == ".hermes" else parent.parent
+            cand = base / "plugins" / "openrouter-everything" / "catalog.py"
+            if cand.is_file():
+                return cand
+    return None
+
+
+def _capability_plugin_catalog() -> Any | None:
+    """Import the capability plugin's catalog module (single source of truth for models)."""
+    path = _find_plugin_catalog_path()
+    if path is None:
         return None
     try:
-        spec = importlib.util.spec_from_file_location("_oe_plugin_catalog", path)
-        if spec is None or spec.loader is None:
-            return None
-        module = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(module)
-        return module
+        return _load_module_from_path("_oe_plugin_catalog", path)
     except Exception as exc:  # pragma: no cover - defensive
         logger.warning("openrouter-everything: plugin catalog import failed (%s)", exc)
         return None
@@ -105,8 +103,7 @@ def _plugin_text_model() -> str:
                 return model
         except Exception as exc:  # pragma: no cover - defensive
             logger.warning("openrouter-everything: get_configured_model('text') failed (%s)", exc)
-    env = (os.environ.get("OPENROUTER_TEXT_MODEL") or "").strip()
-    return env or _TEXT_FALLBACK
+    return (os.environ.get("OPENROUTER_TEXT_MODEL") or "").strip() or _TEXT_FALLBACK
 
 
 def _base_url() -> str:

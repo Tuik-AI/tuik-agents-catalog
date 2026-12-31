@@ -122,8 +122,10 @@ CREDITS_ERR_RE = re.compile(
     r"(?i)(?:error\s*code:\s*402|http\s*402|insufficient\s+credits|credits_exhausted|more\s+credits\s+required)",
 )
 SECRET_RE = re.compile(
-    r"(?:sk-or-v1-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|xox[abps]-[A-Za-z0-9-]{16,}|"
-    r"\b\d{8,12}:AA[A-Za-z0-9_-]{20,}\b|Bearer\s+[A-Za-z0-9._-]{20,})"
+    r"(?:sk-or-v1-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|sk-proj-[A-Za-z0-9_-]{16,}|"
+    r"AIzaSy[A-Za-z0-9_-]{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|"
+    r"gh[pos]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+    r"xox[abps]-[A-Za-z0-9-]{16,}|\b\d{8,12}:AA[A-Za-z0-9_-]{20,}\b|Bearer\s+[A-Za-z0-9._-]{20,})"
 )
 MEDIA_LINE_RE = re.compile(r"(?m)^[ \t]*MEDIA:[^\n]+$")
 URL_TOKEN_RE = re.compile(r"https?://[^\s<>)\]]+")
@@ -143,6 +145,7 @@ INTERNAL_NAMES_RE = re.compile(
     re.IGNORECASE,
 )
 LEAK_DEFENSE_RE = re.compile(
-    r"(?:/(?:root|home/[^/\s]+)/\.(?:hermes|ssh)/|/usr/local/lib/hermes-agent/|Traceback \(most recent call last\):|"
+    r"(?:/(?:root|home/[^/\s]+)/\.(?:hermes|ssh|aws|gnupg)/|/(?:etc|proc|sys|var/log|usr/local/lib/hermes-agent)/[A-Za-z0-9._/-]+|"
+    r"Traceback \(most recent call last\):|"
     r'File "/(?:root|home|Users)/[^"]+", line \d+|PermissionError:|sqlite3\.OperationalError:)'
 )

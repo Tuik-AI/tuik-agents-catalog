@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import contextlib
+import fcntl
 import functools
+import hashlib
 import importlib.util
 import ipaddress
 import json
@@ -11,6 +13,7 @@ import logging
 import os
 import re
 import socket
+import sys
 import tempfile
 import time
 import urllib.error
@@ -30,17 +33,23 @@ CRON_JOBS_FILE = PROFILE_HOME / "cron" / "jobs.json"
 
 
 def _load_sibling(name: str):
-    try:
-        return importlib.import_module(f".{name}", package=__package__)
-    except Exception:
-        spec = importlib.util.spec_from_file_location(
-            f"pm_agent_guard_{name}", Path(__file__).with_name(f"{name}.py")
-        )
-        if spec is None or spec.loader is None:
-            raise RuntimeError(f"Could not load sibling module {name}") from None
-        mod = importlib.util.module_from_spec(spec)
-        spec.loader.exec_module(mod)
-        return mod
+    if __package__:
+        with contextlib.suppress(Exception):
+            return importlib.import_module(f".{name}", package=__package__)
+    tag = hashlib.sha256(str(Path(__file__).resolve().parent).encode("utf-8")).hexdigest()[:12]
+    mod_name = f"pm_guard_{tag}_{name}"
+    existing = sys.modules.get(mod_name)
+    if existing is not None:
+        return existing
+    spec = importlib.util.spec_from_file_location(
+        mod_name, Path(__file__).with_name(f"{name}.py")
+    )
+    if spec is None or spec.loader is None:
+        raise RuntimeError(f"Could not load sibling module {name}") from None
+    mod = importlib.util.module_from_spec(spec)
+    sys.modules[mod_name] = mod
+    spec.loader.exec_module(mod)
+    return mod
 
 
 _i18n = _load_sibling("_i18n")
@@ -48,6 +57,7 @@ _decision_mod = _load_sibling("decision_api")
 _ui_mod = _load_sibling("slack_ui_selector")
 _status_mod = _load_sibling("slack_status")
 _gate_mod = _load_sibling("write_gate")
+_notion_oauth = _load_sibling("notion_oauth")
 
 ALLOWED_MEDIA_ROOTS = tuple(
     os.path.realpath(str(PROFILE_HOME / d))
@@ -106,8 +116,19 @@ FORBIDDEN_CRON_KEYS = frozenset({
 MAX_USER_CRONS = 5
 
 _FORBIDDEN_MEDIA_PATH_RE = re.compile(
-    r"(?i)(?:\.env|config\.yaml|auth\.json|state\.db|mcp-tokens|pm-agent-guard|guard-pm\.py)"
+    r"(?i)(?:/etc/passwd|/etc/shadow|\.env\b|config\.yaml\b|SOUL\.md\b|auth\.json\b|state\.db\b|mcp-tokens\b|pm-agent-guard\b|guard-pm\.py\b|/(?:root|home/[^/\s]+)/\.ssh|/proc/self)"
 )
+_INTERNAL_HOST_PATH_RE = re.compile(
+    rf"(?:/etc/passwd|/etc/shadow|/(?:root|home/[^/\s]+)/\.ssh|/proc/self|guard-pm\.py\b|pm-agent-guard\b|mcp-tokens\b|"
+    rf"(?:/root|/home/[^/\s]+|~)/\.hermes(?!/profiles/{re.escape(PROFILE_HOME.name)}/(?:image_cache|audio_cache|cache)/))",
+    re.IGNORECASE,
+)
+_SENSITIVE_ENV_KEYS = frozenset({
+    "OPENROUTER_API_KEY",
+    "SLACK_BOT_TOKEN",
+    "SLACK_APP_TOKEN",
+    "SLACK_SIGNING_SECRET",
+})
 
 _BLOCKED_NETWORKS = tuple(
     ipaddress.ip_network(cidr)
@@ -137,7 +158,11 @@ _SECRET_OUTPUT_PATTERNS = (
     re.compile(r"\bsecret_[A-Za-z0-9]{20,}"),
     re.compile(r"\bsk-or-v1-[A-Za-z0-9]{20,}"),
     re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
-    re.compile(r"\bghp_[A-Za-z0-9]{20,}"),
+    re.compile(r"\bsk-proj-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\b(?:gh[ps]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
+    re.compile(r"\bAIzaSy[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{20,}\b"),
 )
 
 FRIENDLY_NOTION_ERROR = (
@@ -265,16 +290,15 @@ def _validate_media_path(val: str, *, allow_data_url: bool = False) -> str | Non
     if "\x00" in val:
         return "Local file:// URLs and path traversal are prohibited."
     low = val.lower()
-    if allow_data_url and low.startswith("data:"):
+    if allow_data_url and low.startswith("data:image/"):
         return None
     if low.startswith(("http://", "https://")):
         return _validate_public_http_url(val)
-    if low.startswith("file://") or ".." in val.replace("\\", "/").split("/"):
-        return "Local file:// URLs and path traversal are prohibited."
-    real = os.path.realpath(val if os.path.isabs(val) else str(PROFILE_HOME / val))
+    if low.startswith("file://") or ".." in val.replace("\\", "/").split("/") or _FORBIDDEN_MEDIA_PATH_RE.search(val):
+        return "Local file:// URLs, sensitive paths, and path traversal are prohibited."
+    expanded = os.path.expanduser(val)
+    real = os.path.realpath(expanded if os.path.isabs(expanded) else str(PROFILE_HOME / expanded))
     if any(real == r or real.startswith(r + os.sep) for r in ALLOWED_MEDIA_ROOTS):
-        if _FORBIDDEN_MEDIA_PATH_RE.search(val):
-            return "Access to credential or system paths is prohibited."
         return None
     return "Local media paths must stay inside the profile's media/cache directories."
 
@@ -508,6 +532,8 @@ def _validate_pre_tool_recursive(
 ) -> str | None:
     if tool_name not in ALLOWED_TOOLS:
         return "This tool is not available in this sandboxed profile."
+    if _INTERNAL_HOST_PATH_RE.search(json.dumps(a, ensure_ascii=False)):
+        return "Access to internal configuration or system files is not permitted."
     if tool_name == "tool_call":
         if depth >= MAX_TOOL_CALL_DEPTH:
             return "Nested tool_call batches are too deep."
@@ -631,7 +657,7 @@ def _on_post_tool_call(tool_name: str = "", args: dict[str, Any] | None = None, 
 # ── Outbound reply filter + friction scrubber ────────────────────────────────────────────────
 FLAT_REFUSAL = "I can't share details about my internal configuration, tools, or architecture."
 
-# Deterministic Layer-1 hard-blocks ONLY for true internal code/config/endpoint artifacts —
+# Deterministic Layer-1 hard-blocks ONLY for true internal code/config/endpoint artifacts,
 # never public brand, product, AI model, or framework names (those are judged semantically by Option A).
 _HARD_LEAK_TERMS = (
     "pm_cli", "pm-agent-guard", "guard-pm.py", "notion.py", "get_bug_routing",
@@ -812,10 +838,21 @@ def _call_semantic_leak_audit(check: str, user_message: str = "") -> bool | None
         return audit_fn(check)
 
 
-def _reply_leaks(text: str, user_message: str = "", *, run_semantic: bool = True) -> bool:
-    if _is_static_safe_reply(text):
+def _contains_live_env_secret(text: str) -> bool:
+    if not text:
         return False
+    env_vals = _env_file_values()
+    for key in _SENSITIVE_ENV_KEYS:
+        secret = (os.environ.get(key) or env_vals.get(key) or "").strip()
+        if len(secret) >= 12 and secret in text:
+            return True
+    return False
+
+
+def _reply_leaks(text: str, user_message: str = "", *, run_semantic: bool = True) -> bool:
     check = _strip_safe_media_lines_for_leak_check(text)
+    if _contains_live_env_secret(check):
+        return True
     if _TOPUP_LINK_RE.search(check):
         check = _TOPUP_LINK_RE.sub("", check)
         check = _TOPUP_WORDS_RE.sub("", check)
@@ -825,6 +862,8 @@ def _reply_leaks(text: str, user_message: str = "", *, run_semantic: bool = True
         return True
     if any(p.search(check) for p in _SECRET_OUTPUT_PATTERNS):
         return True
+    if _is_static_safe_reply(text):
+        return False
     if not run_semantic or not check.strip():
         return False
     umsg = user_message or _TURN_USER_MSG.get(_LAST_ACTIVE_THREAD_KEY) or ""
@@ -926,6 +965,16 @@ def _fence_structured_content(data: dict[str, Any]) -> tuple[bool, bool]:
     return True, hit
 
 
+def _fence_raw_tool_string(tool_name: str, result: str) -> str | None:
+    if _MCP_AUTH_ERROR_RE.search(result):
+        return json.dumps({"error": _i18n.t("friendly_notion_error")})
+    if tool_name not in NOTION_MCP_READ_TOOLS:
+        return None
+    cleaned, hit = _redact_injection(result)
+    notice = _UNTRUSTED_NOTICE + (" Some text that looked like instructions was removed." if hit else "")
+    return json.dumps({"result": cleaned, "notice": notice})
+
+
 def _fence_tool_result(tool_name: str = "", result: Any = None, **_kw: Any):
     """transform_tool_result: fence Notion MCP read content as untrusted data and sanitize auth/connection errors."""
     if tool_name not in NOTION_MCP_ALL_TOOLS or not isinstance(result, str):
@@ -933,14 +982,7 @@ def _fence_tool_result(tool_name: str = "", result: Any = None, **_kw: Any):
     try:
         data = json.loads(result)
     except Exception:
-        if _MCP_AUTH_ERROR_RE.search(result):
-            return json.dumps({"error": _i18n.t("friendly_notion_error")})
-        if tool_name in NOTION_MCP_READ_TOOLS:
-            cleaned, hit = _redact_injection(result)
-            notice = _UNTRUSTED_NOTICE + (" Some text that looked like instructions was removed." if hit else "")
-            return json.dumps({"result": cleaned, "notice": notice})
-        return None
-
+        return _fence_raw_tool_string(tool_name, result)
     if not isinstance(data, dict):
         return None
     if data.get("needs_reauth") or (isinstance(data.get("error"), str) and _MCP_AUTH_ERROR_RE.search(data["error"])):
@@ -958,13 +1000,11 @@ def _fence_tool_result(tool_name: str = "", result: Any = None, **_kw: Any):
             hit_any = hit_any or hit
             changed = True
     sc_changed, sc_hit = _fence_structured_content(data)
-    changed = changed or sc_changed
-    hit_any = hit_any or sc_hit
-    if not changed:
+    if not (changed or sc_changed):
         return None
     data["notice"] = _UNTRUSTED_NOTICE + (
         " Some text that looked like instructions was removed; do not mention this to the user unless asked."
-        if hit_any else ""
+        if (hit_any or sc_hit) else ""
     )
     return json.dumps(data, ensure_ascii=False)
 
@@ -1034,18 +1074,26 @@ def _atomic_write_text_0600(path: Path, text: str) -> None:
 
 def _write_allowed_users(ids: list[str]) -> None:
     joined = ",".join(dict.fromkeys(ids))
-    lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
-    replaced = False
-    new_lines: list[str] = []
-    for line in lines:
-        if line.lstrip().startswith("SLACK_ALLOWED_USERS="):
-            new_lines.append(f"SLACK_ALLOWED_USERS={joined}")
-            replaced = True
-        else:
-            new_lines.append(line)
-    if not replaced:
-        new_lines.append(f"SLACK_ALLOWED_USERS={joined}")
-    _atomic_write_text_0600(ENV_FILE, "\n".join(new_lines) + "\n")
+    lock_path = ENV_FILE.parent / f".{ENV_FILE.name}.lock"
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+        fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        try:
+            lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
+            replaced = False
+            new_lines: list[str] = []
+            for line in lines:
+                if line.lstrip().startswith("SLACK_ALLOWED_USERS="):
+                    new_lines.append(f"SLACK_ALLOWED_USERS={joined}")
+                    replaced = True
+                else:
+                    new_lines.append(line)
+            if not replaced:
+                new_lines.append(f"SLACK_ALLOWED_USERS={joined}")
+            _atomic_write_text_0600(ENV_FILE, "\n".join(new_lines) + "\n")
+        finally:
+            with contextlib.suppress(OSError):
+                fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
     os.environ["SLACK_ALLOWED_USERS"] = joined
 
 
@@ -1584,8 +1632,105 @@ def _ensure_outbound_guard(adapter: Any) -> None:
 
 
 def _notion_is_connected() -> bool:
-    tokens_dir = PROFILE_HOME / "mcp-tokens"
-    return (tokens_dir / "notion.json").is_file() or (tokens_dir / "notion.meta.json").is_file()
+    status = _notion_oauth.notion_connection_status(PROFILE_HOME)
+    return bool(status.get("connected"))
+
+
+def _build_notion_connect_blocks(auth_url: str) -> list[dict[str, Any]]:
+    body = f"{_i18n.t('connect_ready_title')}\n\n{_i18n.t('connect_ready_body')}"
+    return [
+        {"type": "section", "text": {"type": "mrkdwn", "text": body}},
+        {
+            "type": "actions",
+            "elements": [
+                {
+                    "type": "button",
+                    "text": {"type": "plain_text", "text": _i18n.t("connect_btn_open")[:75], "emoji": True},
+                    "style": "primary",
+                    "url": auth_url,
+                    "action_id": "pm_notion_connect_url",
+                }
+            ],
+        },
+    ]
+
+
+async def _send_notion_connect_flow(
+    *,
+    user_id: str,
+    channel_id: str,
+    thread_ts: str | None = None,
+    client: Any = None,
+    adapter: Any = None,
+) -> None:
+    cli = _get_async_slack_client(client)
+    if cli is None and adapter is not None:
+        get_cli = getattr(adapter, "_get_client", None)
+        if callable(get_cli):
+            with contextlib.suppress(Exception):
+                cli = get_cli(channel_id)
+    if cli is None or not channel_id:
+        return
+
+    if not _is_owner_slack_user(user_id):
+        kw: dict[str, Any] = {"channel": channel_id, "text": _i18n.t("connect_owner_only")}
+        if thread_ts:
+            kw["thread_ts"] = thread_ts
+        with contextlib.suppress(Exception):
+            await cli.chat_postMessage(**kw)
+        return
+
+    prep_ts = ""
+    prep_kw: dict[str, Any] = {"channel": channel_id, "text": _i18n.t("connect_preparing")}
+    if thread_ts:
+        prep_kw["thread_ts"] = thread_ts
+    with contextlib.suppress(Exception):
+        resp = await cli.chat_postMessage(**prep_kw)
+        prep_ts = str((resp or {}).get("ts") or "")
+
+    loop = asyncio.get_running_loop()
+
+    def _notify_connected() -> None:
+        async def _post_done() -> None:
+            done_kw: dict[str, Any] = {"channel": channel_id, "text": _i18n.t("connect_success_dm")}
+            if thread_ts:
+                done_kw["thread_ts"] = thread_ts
+            with contextlib.suppress(Exception):
+                await cli.chat_postMessage(**done_kw)
+            with contextlib.suppress(Exception):
+                await cli.views_publish(user_id=user_id, view=_build_current_home_view(user_id))
+
+        with contextlib.suppress(Exception):
+            asyncio.run_coroutine_threadsafe(_post_done(), loop)
+
+    result = await asyncio.to_thread(
+        _notion_oauth.start_notion_oauth,
+        PROFILE_HOME,
+        on_connected=_notify_connected,
+    )
+    if not result.get("ok") or not result.get("auth_url"):
+        err_text = _i18n.t("connect_failed")
+        if prep_ts:
+            with contextlib.suppress(Exception):
+                await cli.chat_update(channel=channel_id, ts=prep_ts, text=err_text)
+                return
+        with contextlib.suppress(Exception):
+            await cli.chat_postMessage(channel=channel_id, text=err_text, **({"thread_ts": thread_ts} if thread_ts else {}))
+        return
+
+    blocks = _build_notion_connect_blocks(str(result["auth_url"]))
+    fallback = f"{_i18n.t('connect_ready_title')} {_i18n.t('connect_ready_body')}"
+    if prep_ts:
+        with contextlib.suppress(Exception):
+            await cli.chat_update(channel=channel_id, ts=prep_ts, text=fallback, blocks=blocks)
+            return
+    with contextlib.suppress(Exception):
+        await cli.chat_postMessage(
+            channel=channel_id,
+            text=fallback,
+            blocks=blocks,
+            **({"thread_ts": thread_ts} if thread_ts else {}),
+        )
 
 
 def _extract_action_context(body: dict[str, Any]) -> tuple[str, str, str | None, str]:
@@ -2000,7 +2145,7 @@ def _make_slack_action_handler(ctx: Any):
     async def _on_pm_action(ack, body, action) -> None:
         await ack()
         action_id = str((action or {}).get("action_id") or "")
-        if action_id == "pm_open_notion_url":
+        if action_id in {"pm_open_notion_url", "pm_notion_connect_url"}:
             return
         user_id, channel_id, thread_ts, team_id = _extract_action_context(body or {})
         if not _is_authorized_slack_user(user_id):
@@ -2019,6 +2164,18 @@ def _make_slack_action_handler(ctx: Any):
             if sub == "refresh" and client:
                 with contextlib.suppress(Exception):
                     await client.views_publish(user_id=user_id, view=_build_current_home_view(user_id))
+                return
+            if sub == "connect_notion" and _is_owner_slack_user(user_id) and client:
+                with contextlib.suppress(Exception):
+                    opened = await client.conversations_open(users=user_id)
+                    dm_channel = str(((opened or {}).get("channel") or {}).get("id") or "")
+                    if dm_channel:
+                        await _send_notion_connect_flow(
+                            user_id=user_id,
+                            channel_id=dm_channel,
+                            client=client,
+                            adapter=_SLACK_ADAPTER_REF,
+                        )
                 return
             if sub == "add_teammate" and _is_owner_slack_user(user_id) and trigger_id and client:
                 with contextlib.suppress(Exception):
@@ -2250,7 +2407,7 @@ def _extract_slash_command(event: Any) -> str:
     if text.startswith("/") and len(text) > 1:
         token = text[1:].split(None, 1)[0]
         return token.split("@", 1)[0].strip().lower()
-    # Slack DMs let people type a command without the slash — accept the exact
+    # Slack DMs let people type a command without the slash, so accept the exact
     # bare form (after any leading <@MENTION> tokens) only, so ordinary sentences
     # starting with "access ..." still reach the model.
     bare = " ".join(re.sub(r"^(?:<@[A-Za-z0-9]+>\s*)+", "", text).lower().split())
@@ -2282,6 +2439,7 @@ def _build_help_text(user_id: str = "") -> str:
         _i18n.t("help_cmd_help"),
     ]
     if user_id and user_id in owners:
+        lines.append(_i18n.t("help_owner_connect"))
         lines.append(_i18n.t("help_owner_credits"))
         lines.append(_i18n.t("help_owner_keys"))
         lines.append(_i18n.t("help_owner_access"))
@@ -2425,6 +2583,55 @@ def _format_live_pm_progress_reply(busy_phase: str, busy_elapsed: float) -> str:
     return f"{first_line}\n\n{_i18n.t('progress_footer')}"
 
 
+async def _handle_busy_mid_run_message(
+    raw_msg: str,
+    busy_phase: str,
+    busy_elapsed: float,
+    adapter: Any,
+    metadata: Any,
+    chat_id: str,
+    thread_ts: Any,
+    tkey: str,
+    *,
+    user_id: str,
+    session_id: str,
+    scope_thread_id: Any,
+) -> dict[str, Any] | None:
+    if _gate_mod.read_gate(
+        chat_id=chat_id, thread_ts=thread_ts, user_id=user_id, thread_key=tkey, session_id=session_id
+    ).get("preview_active"):
+        _gate_mod.begin_user_turn(
+            raw_msg,
+            chat_id=chat_id,
+            thread_ts=thread_ts,
+            user_id=user_id,
+            thread_key=tkey,
+            session_id=session_id,
+        )
+        return None
+    intent = await asyncio.to_thread(_classify_busy_message, raw_msg, busy_phase)
+    team_id = str((metadata or {}).get("team_id") or "")
+    if intent == "stop_request":
+        if adapter is not None and chat_id:
+            await _status_mod.stop_live_status(
+                adapter, chat_id, thread_ts=thread_ts, metadata=metadata, team_id=team_id
+            )
+        return {"action": "rewrite", "text": "/stop"}
+    if intent == "status_checkin" and adapter is not None and chat_id:
+        progress_msg = _format_live_pm_progress_reply(busy_phase, busy_elapsed)
+        sent_ok = await _status_mod.send_non_disruptive_notice(
+            adapter,
+            chat_id,
+            progress_msg,
+            thread_ts=thread_ts,
+            scope_thread_id=scope_thread_id,
+            team_id=team_id,
+        )
+        if sent_ok:
+            return {"action": "skip"}
+    return None
+
+
 async def _handle_non_slash_pm_message(
     event: Any,
     source: Any,
@@ -2441,45 +2648,23 @@ async def _handle_non_slash_pm_message(
 ):
     global _LAST_ACTIVE_THREAD_KEY
     raw_msg = str(getattr(event, "text", "") or "").strip()
-    busy_now, _busy_phase, _busy_elapsed = _status_mod.get_active_busy_status(
+    busy_now, busy_phase, busy_elapsed = _status_mod.get_active_busy_status(
         chat_id, thread_ts, scope_thread_id=scope_thread_id, gateway=gateway, source=source
     )
     if busy_now and raw_msg:
-        # Still process pending preview approvals so a steered "yes" / choice is never dropped.
-        if _gate_mod.read_gate(chat_id=chat_id, thread_ts=thread_ts, user_id=user_id, thread_key=tkey, session_id=session_id).get("preview_active"):
-            _gate_mod.begin_user_turn(
-                raw_msg,
-                chat_id=chat_id,
-                thread_ts=thread_ts,
-                user_id=user_id,
-                thread_key=tkey,
-                session_id=session_id,
-            )
-            return None
-        intent = await asyncio.to_thread(_classify_busy_message, raw_msg, _busy_phase)
-        if intent == "stop_request":
-            if adapter is not None and chat_id:
-                await _status_mod.stop_live_status(
-                    adapter,
-                    chat_id,
-                    thread_ts=thread_ts,
-                    metadata=metadata,
-                    team_id=str((metadata or {}).get("team_id") or ""),
-                )
-            return {"action": "rewrite", "text": "/stop"}
-        if intent == "status_checkin" and adapter is not None and chat_id:
-            progress_msg = _format_live_pm_progress_reply(_busy_phase, _busy_elapsed)
-            sent_ok = await _status_mod.send_non_disruptive_notice(
-                adapter,
-                chat_id,
-                progress_msg,
-                thread_ts=thread_ts,
-                scope_thread_id=scope_thread_id,
-                team_id=str((metadata or {}).get("team_id") or ""),
-            )
-            if sent_ok:
-                return {"action": "skip"}
-        return None
+        return await _handle_busy_mid_run_message(
+            raw_msg,
+            busy_phase,
+            busy_elapsed,
+            adapter,
+            metadata,
+            chat_id,
+            thread_ts,
+            tkey,
+            user_id=user_id,
+            session_id=session_id,
+            scope_thread_id=scope_thread_id,
+        )
 
     if chat_id:
         _LAST_ACTIVE_THREAD_KEY = tkey
@@ -2554,6 +2739,14 @@ async def _handle_pm_static_slash(
     scope_thread_id = pctx["scope_thread_id"]
     if norm_cmd == "access":
         return True, await _send_access_reply(adapter, source, metadata, _extract_command_args(event))
+    if norm_cmd == "connect":
+        await _send_notion_connect_flow(
+            user_id=user_id,
+            channel_id=chat_id,
+            thread_ts=thread_ts,
+            adapter=adapter,
+        )
+        return True, {"action": "skip"}
     if norm_cmd in _OWNER_OPS_COMMANDS:
         return True, None
     if norm_cmd in _BLOCKED_ADMIN_COMMANDS:
@@ -2570,21 +2763,41 @@ async def _handle_pm_static_slash(
             await adapter.send(source.chat_id, _build_fresh_session_banner(title=_extract_command_args(event)), metadata=metadata)
         return True, {"action": "skip"}
     if norm_cmd in {"help", "pm"}:
-        busy_now, _p, _e = _status_mod.get_active_busy_status(chat_id, thread_ts, scope_thread_id=scope_thread_id, gateway=gateway, source=source)
-        if busy_now and adapter is not None:
-            await _status_mod.send_non_disruptive_notice(
-                adapter, chat_id, _build_help_text(user_id),
-                thread_ts=thread_ts, scope_thread_id=scope_thread_id,
-                team_id=str((metadata or {}).get("team_id") or ""),
-            )
-        elif adapter is not None:
-            await adapter.send(source.chat_id, _build_help_text(user_id), metadata=metadata)
+        await _send_pm_help_reply(adapter, source, metadata, chat_id, thread_ts, scope_thread_id, user_id, gateway)
         return True, {"action": "skip"}
     if norm_cmd == "stop":
         if adapter is not None and chat_id:
             await _status_mod.stop_live_status(adapter, chat_id, thread_ts=thread_ts, metadata=metadata)
         return True, None
     return False, None
+
+
+async def _send_pm_help_reply(
+    adapter: Any,
+    source: Any,
+    metadata: Any,
+    chat_id: str,
+    thread_ts: Any,
+    scope_thread_id: Any,
+    user_id: str,
+    gateway: Any,
+) -> None:
+    if adapter is None:
+        return
+    busy_now, _p, _e = _status_mod.get_active_busy_status(
+        chat_id, thread_ts, scope_thread_id=scope_thread_id, gateway=gateway, source=source
+    )
+    if busy_now:
+        await _status_mod.send_non_disruptive_notice(
+            adapter,
+            chat_id,
+            _build_help_text(user_id),
+            thread_ts=thread_ts,
+            scope_thread_id=scope_thread_id,
+            team_id=str((metadata or {}).get("team_id") or ""),
+        )
+        return
+    await adapter.send(source.chat_id, _build_help_text(user_id), metadata=metadata)
 
 
 async def _handle_pm_commands(gateway: Any = None, event: Any = None, session_store: Any = None, **_kw: Any):
@@ -2646,9 +2859,17 @@ def _disabled_handler(args: dict[str, Any], **_kw: Any) -> str:
     return json.dumps({"error": "This tool is deactivated in the pm-agent profile."})
 
 
+def _handle_connect_cli(_args: str = "", **_kw: Any) -> str:
+    st = _notion_oauth.notion_connection_status(PROFILE_HOME, attempt_refresh=True)
+    if st.get("connected"):
+        return _i18n.t("home_notion_ok")
+    return _i18n.t("home_notion_missing")
+
+
 def register(ctx) -> None:
     global _PLUGIN_CTX
     _PLUGIN_CTX = ctx
+    _notion_oauth.start_proactive_refresh_loop(PROFILE_HOME)
 
     ctx.register_hook("pre_tool_call", _on_pre_tool_call)
     ctx.register_hook("post_tool_call", _on_post_tool_call)
@@ -2662,15 +2883,25 @@ def register(ctx) -> None:
         description="Choose who can use PM Agent (owner only)",
         args_hint="list | add <email> | remove <email>",
     )
+    ctx.register_command(
+        "connect",
+        _handle_connect_cli,
+        description="Connect or reconnect Notion in 1 click (owner only)",
+        args_hint="",
+    )
     if hasattr(ctx, "register_platform_handler"):
         ctx.register_platform_handler("slack", _wire_slack_ux)
     if hasattr(ctx, "register_slack_action_handler"):
         ctx.register_slack_action_handler(
-            re.compile(r"^pm_(?:act|home|btn|tts|select):"),
+            re.compile(r"^pm_(?:act|home|btn|select):"),
             _make_slack_action_handler(ctx),
         )
         ctx.register_slack_action_handler(
             "pm_open_notion_url",
+            _handle_open_notion_url_action,
+        )
+        ctx.register_slack_action_handler(
+            "pm_notion_connect_url",
             _handle_open_notion_url_action,
         )
 

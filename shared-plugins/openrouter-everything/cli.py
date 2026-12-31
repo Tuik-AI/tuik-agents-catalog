@@ -3,14 +3,23 @@
 from __future__ import annotations
 
 import argparse
-from typing import Any
+import getpass
+import sys
 
 from .catalog import (
-    CAPABILITY_SPECS, DEFAULTS, PROVIDER_ID, get_configured_model,
-    has_credentials, list_models_for_capability, save_plugin_config_key,
+    CAPABILITY_SPECS,
+    DEFAULTS,
+    PROVIDER_ID,
+    get_configured_model,
+    has_credentials,
+    list_models_for_capability,
+    save_plugin_config_key,
     validate_model_for_capability,
 )
 from .tools import activate_all_providers_in_config
+
+_VALID_SEARCH_ENGINES = frozenset({"auto", "native", "exa", "parallel", "firecrawl", "perplexity"})
+_VALID_FETCH_ENGINES = frozenset({"auto", "native", "openrouter", "exa", "parallel", "firecrawl"})
 
 
 def setup_cli_parser(parser: argparse.ArgumentParser) -> None:
@@ -23,7 +32,12 @@ def setup_cli_parser(parser: argparse.ArgumentParser) -> None:
         "--api-key",
         help="Deprecated: save an API key from argv (exposed to process listings); omit for a hidden prompt",
     )
-    p_setup.add_argument("--activate-all", action="store_true", default=True, help="Set openrouter-everything as active provider for web, image_gen, video_gen, tts, stt")
+    p_setup.add_argument(
+        "--activate-all",
+        action="store_true",
+        default=True,
+        help="Set openrouter-everything as active provider for web, image_gen, video_gen, tts, stt",
+    )
 
     p_set = sub.add_parser("set-model", help="Switch the model for a capability (with adequacy validation)")
     p_set.add_argument("capability", choices=list(CAPABILITY_SPECS.keys()), help="Capability to configure")
@@ -42,6 +56,18 @@ def setup_cli_parser(parser: argparse.ArgumentParser) -> None:
     p_eng.add_argument("engine", help="Engine: auto|native|exa|parallel|firecrawl|perplexity (or openrouter for web_fetch)")
 
     sub.add_parser("reset", help="Reset all capability models back to the curated defaults")
+
+
+def _format_capability_status_line(cap: str, search_eng: str, fetch_eng: str) -> str:
+    cur = get_configured_model(cap)
+    ok, err, _ = validate_model_for_capability(cur, cap)
+    extra = ""
+    if cap == "web_search" and not cur.startswith("perplexity/"):
+        extra = f" [via openrouter:web_search ({search_eng})]"
+    elif cap == "web_fetch":
+        extra = f" [via openrouter:web_fetch ({fetch_eng})]"
+    status = f"OK{extra}" if ok else f"INADEQUATE ({err})"
+    return f"{cap:<14} {cur:<38} {status}"
 
 
 def _format_status_text() -> str:
@@ -68,17 +94,8 @@ def _format_status_text() -> str:
         "",
         f"{'Capability':<14} {'Active Model':<38} {'Status'}",
         "-" * 74,
+        *(_format_capability_status_line(cap, search_eng, fetch_eng) for cap in CAPABILITY_SPECS),
     ]
-    for cap, spec in CAPABILITY_SPECS.items():
-        cur = get_configured_model(cap)
-        ok, err, _ = validate_model_for_capability(cur, cap)
-        extra = ""
-        if cap == "web_search" and not cur.startswith("perplexity/"):
-            extra = f" [via openrouter:web_search ({search_eng})]"
-        elif cap == "web_fetch":
-            extra = f" [via openrouter:web_fetch ({fetch_eng})]"
-        status = f"OK{extra}" if ok else f"INADEQUATE ({err})"
-        lines.append(f"{cap:<14} {cur:<38} {status}")
     return "\n".join(lines)
 
 
@@ -90,117 +107,151 @@ def _save_openrouter_api_key(api_key: str) -> None:
     try:
         save_env_value("OPENROUTER_API_KEY", api_key)
     except (OSError, ValueError) as exc:
-        # Writer exceptions can contain user input; never relay them to the terminal.
         raise ValueError("Hermes could not write the key to ~/.hermes/.env.") from exc
+
+
+def _prompt_interactive_api_key() -> str:
+    if not sys.stdin or not sys.stdin.isatty():
+        print(
+            "ERROR: No OpenRouter API key is configured and setup is non-interactive. "
+            "Set OPENROUTER_API_KEY before running setup; avoid --api-key because argv is exposed.",
+            file=sys.stderr,
+        )
+        raise SystemExit(1)
+    try:
+        api_key = getpass.getpass(
+            "Enter your OpenRouter API key (input hidden; https://openrouter.ai/settings/keys): "
+        ).strip()
+    except (EOFError, KeyboardInterrupt):
+        print("\nERROR: OpenRouter API key entry was cancelled.", file=sys.stderr)
+        raise SystemExit(1) from None
+    if not api_key:
+        print("ERROR: The OpenRouter API key cannot be empty.", file=sys.stderr)
+        raise SystemExit(1)
+    return api_key
+
+
+def _cli_setup(args: argparse.Namespace) -> None:
+    supplied_key = getattr(args, "api_key", None)
+    try:
+        if supplied_key is not None:
+            api_key = supplied_key.strip()
+            if not api_key:
+                raise ValueError("The OpenRouter API key cannot be empty.")
+            print(
+                "WARNING: --api-key exposes the key in shell history and process listings; "
+                "use the hidden prompt or OPENROUTER_API_KEY instead.",
+                file=sys.stderr,
+            )
+            _save_openrouter_api_key(api_key)
+            print("Saved OPENROUTER_API_KEY to ~/.hermes/.env")
+        elif not has_credentials():
+            _save_openrouter_api_key(_prompt_interactive_api_key())
+            print("Saved OPENROUTER_API_KEY to ~/.hermes/.env")
+    except (OSError, ValueError) as exc:
+        print(f"ERROR: Could not save OPENROUTER_API_KEY: {exc}", file=sys.stderr)
+        raise SystemExit(1) from None
+
+    activated = activate_all_providers_in_config()
+    print(f"Activated '{PROVIDER_ID}' across Web, Image Gen, Video Gen, TTS, and STT.")
+    for k, v in activated["models"].items():
+        print(f"  {k:<14} -> {v}")
+
+
+def _cli_set_model(args: argparse.Namespace) -> None:
+    cap, mod = args.capability, args.model.strip()
+    ok, err, _ = validate_model_for_capability(mod, cap)
+    if not ok:
+        print(f"ERROR: {err}")
+        raise SystemExit(1)
+    save_plugin_config_key(cap, mod)
+    print(f"Updated {cap} ({CAPABILITY_SPECS[cap]['label']}) model to: {mod}")
+
+
+def _cli_validate(args: argparse.Namespace) -> None:
+    cap = args.capability
+    mod = (args.model or get_configured_model(cap)).strip()
+    ok, err, _ = validate_model_for_capability(mod, cap)
+    if ok:
+        print(f"VALID: '{mod}' is adequate for {cap} ({CAPABILITY_SPECS[cap]['label']}).")
+        return
+    print(f"INADEQUATE: {err}")
+    raise SystemExit(1)
+
+
+def _cli_models(args: argparse.Namespace) -> None:
+    cap = args.capability
+    rows = list_models_for_capability(cap)
+    limit = getattr(args, "limit", 25) or 25
+    print(f"Compatible OpenRouter models for {cap} ({CAPABILITY_SPECS[cap]['label']}) — total {len(rows)}:")
+    print(f"  Default: {DEFAULTS.get(cap)} | Configured: {get_configured_model(cap)}\n")
+    for r in rows[:limit]:
+        star = "★ " if r.get("recommended") else "  "
+        print(f"  {star}{r['id']:<42} {r['display']} ({r['modality']})")
+
+
+def _cli_set_engine(args: argparse.Namespace) -> None:
+    tool_name = args.tool
+    eng = args.engine.strip().lower()
+    valid = _VALID_SEARCH_ENGINES if tool_name == "web_search" else _VALID_FETCH_ENGINES
+    if eng not in valid:
+        print(f"ERROR: Invalid {tool_name} engine '{eng}'. Choose from: {sorted(valid)}")
+        raise SystemExit(1)
+    save_plugin_config_key(f"{tool_name}_engine", eng)
+    print(f"Updated openrouter:{tool_name} engine to: {eng}")
+
+
+def _cli_reset(_args: argparse.Namespace) -> None:
+    for cap, mod in DEFAULTS.items():
+        save_plugin_config_key(cap, mod)
+    print("Reset all OpenRouter Everything models to curated defaults.")
+
+
+_CLI_HANDLERS = {
+    "status": lambda _args: print(_format_status_text()),
+    "setup": _cli_setup,
+    "set-model": _cli_set_model,
+    "validate": _cli_validate,
+    "models": _cli_models,
+    "set-engine": _cli_set_engine,
+    "reset": _cli_reset,
+}
 
 
 def handle_cli(args: argparse.Namespace) -> None:
     cmd = getattr(args, "subcommand", None) or "status"
+    handler = _CLI_HANDLERS.get(cmd)
+    if handler is not None:
+        handler(args)
 
-    if cmd == "status":
-        print(_format_status_text())
-        return
 
-    if cmd == "setup":
-        import getpass
-        import sys
+def _slash_set(parts: list[str]) -> str:
+    cap, mod = parts[1].lower(), parts[2].strip()
+    if cap not in CAPABILITY_SPECS:
+        return f"Unknown capability '{cap}'. Valid: {', '.join(CAPABILITY_SPECS.keys())}"
+    ok, err, _ = validate_model_for_capability(mod, cap)
+    if not ok:
+        return f"Model validation failed:\n{err}"
+    save_plugin_config_key(cap, mod)
+    return f"Updated {cap} ({CAPABILITY_SPECS[cap]['label']}) model to '{mod}'."
 
-        supplied_key = getattr(args, "api_key", None)
-        try:
-            if supplied_key is not None:
-                api_key = supplied_key.strip()
-                if not api_key:
-                    raise ValueError("The OpenRouter API key cannot be empty.")
-                print(
-                    "WARNING: --api-key exposes the key in shell history and process listings; "
-                    "use the hidden prompt or OPENROUTER_API_KEY instead.",
-                    file=sys.stderr,
-                )
-                _save_openrouter_api_key(api_key)
-                print("Saved OPENROUTER_API_KEY to ~/.hermes/.env")
-            elif not has_credentials():
-                if not sys.stdin or not sys.stdin.isatty():
-                    print(
-                        "ERROR: No OpenRouter API key is configured and setup is non-interactive. "
-                        "Set OPENROUTER_API_KEY before running setup; avoid --api-key because argv is exposed.",
-                        file=sys.stderr,
-                    )
-                    raise SystemExit(1)
-                try:
-                    api_key = getpass.getpass(
-                        "Enter your OpenRouter API key (input hidden; "
-                        "https://openrouter.ai/settings/keys): "
-                    ).strip()
-                except (EOFError, KeyboardInterrupt):
-                    print("\nERROR: OpenRouter API key entry was cancelled.", file=sys.stderr)
-                    raise SystemExit(1) from None
-                if not api_key:
-                    print("ERROR: The OpenRouter API key cannot be empty.", file=sys.stderr)
-                    raise SystemExit(1)
-                _save_openrouter_api_key(api_key)
-                print("Saved OPENROUTER_API_KEY to ~/.hermes/.env")
-        except (OSError, ValueError) as exc:
-            print(f"ERROR: Could not save OPENROUTER_API_KEY: {exc}", file=sys.stderr)
-            raise SystemExit(1) from None
 
-        activated = activate_all_providers_in_config()
-        print(f"Activated '{PROVIDER_ID}' across Web, Image Gen, Video Gen, TTS, and STT.")
-        for k, v in activated["models"].items():
-            print(f"  {k:<14} -> {v}")
-        return
+def _slash_validate(parts: list[str]) -> str:
+    cap, mod = parts[1].lower(), parts[2].strip()
+    if cap not in CAPABILITY_SPECS:
+        return f"Unknown capability '{cap}'. Valid: {', '.join(CAPABILITY_SPECS.keys())}"
+    ok, err, _ = validate_model_for_capability(mod, cap)
+    return f"VALID: '{mod}' is adequate for {cap}." if ok else f"INADEQUATE:\n{err}"
 
-    if cmd == "set-model":
-        cap = args.capability
-        mod = args.model.strip()
-        ok, err, _ = validate_model_for_capability(mod, cap)
-        if not ok:
-            print(f"ERROR: {err}")
-            raise SystemExit(1)
-        save_plugin_config_key(cap, mod)
-        print(f"Updated {cap} ({CAPABILITY_SPECS[cap]['label']}) model to: {mod}")
-        return
 
-    if cmd == "validate":
-        cap = args.capability
-        mod = (args.model or get_configured_model(cap)).strip()
-        ok, err, _ = validate_model_for_capability(mod, cap)
-        if ok:
-            print(f"VALID: '{mod}' is adequate for {cap} ({CAPABILITY_SPECS[cap]['label']}).")
-        else:
-            print(f"INADEQUATE: {err}")
-            raise SystemExit(1)
-        return
-
-    if cmd == "models":
-        cap = args.capability
-        rows = list_models_for_capability(cap)
-        limit = getattr(args, "limit", 25) or 25
-        print(f"Compatible OpenRouter models for {cap} ({CAPABILITY_SPECS[cap]['label']}) — total {len(rows)}:")
-        print(f"  Default: {DEFAULTS.get(cap)} | Configured: {get_configured_model(cap)}\n")
-        for r in rows[:limit]:
-            star = "★ " if r.get("recommended") else "  "
-            print(f"  {star}{r['id']:<42} {r['display']} ({r['modality']})")
-        return
-
-    if cmd == "set-engine":
-        tool_name = args.tool
-        eng = args.engine.strip().lower()
-        valid_s = {"auto", "native", "exa", "parallel", "firecrawl", "perplexity"}
-        valid_f = {"auto", "native", "openrouter", "exa", "parallel", "firecrawl"}
-        if tool_name == "web_search" and eng not in valid_s:
-            print(f"ERROR: Invalid web_search engine '{eng}'. Choose from: {sorted(valid_s)}")
-            raise SystemExit(1)
-        if tool_name == "web_fetch" and eng not in valid_f:
-            print(f"ERROR: Invalid web_fetch engine '{eng}'. Choose from: {sorted(valid_f)}")
-            raise SystemExit(1)
-        save_plugin_config_key(f"{tool_name}_engine", eng)
-        print(f"Updated openrouter:{tool_name} engine to: {eng}")
-        return
-
-    if cmd == "reset":
-        for cap, mod in DEFAULTS.items():
-            save_plugin_config_key(cap, mod)
-        print("Reset all OpenRouter Everything models to curated defaults.")
+def _slash_models(parts: list[str]) -> str:
+    cap = parts[1].lower()
+    if cap not in CAPABILITY_SPECS:
+        return f"Unknown capability '{cap}'. Valid: {', '.join(CAPABILITY_SPECS.keys())}"
+    rows = list_models_for_capability(cap)[:20]
+    lines = [f"Compatible models for {cap} ({len(rows)} shown):"]
+    lines.extend(f"  {'★ ' if r.get('recommended') else '  '}{r['id']} — {r['display']}" for r in rows)
+    return "\n".join(lines)
 
 
 def handle_slash(args_str: str) -> str:
@@ -212,34 +263,12 @@ def handle_slash(args_str: str) -> str:
     if sub == "activate-all":
         activate_all_providers_in_config()
         return f"Activated '{PROVIDER_ID}' across web, image_gen, video_gen, tts, and stt.\n\n" + _format_status_text()
-
     if sub == "set" and len(parts) >= 3:
-        cap, mod = parts[1].lower(), parts[2].strip()
-        if cap not in CAPABILITY_SPECS:
-            return f"Unknown capability '{cap}'. Valid: {', '.join(CAPABILITY_SPECS.keys())}"
-        ok, err, _ = validate_model_for_capability(mod, cap)
-        if not ok:
-            return f"Model validation failed:\n{err}"
-        save_plugin_config_key(cap, mod)
-        return f"Updated {cap} ({CAPABILITY_SPECS[cap]['label']}) model to '{mod}'."
-
+        return _slash_set(parts)
     if sub == "validate" and len(parts) >= 3:
-        cap, mod = parts[1].lower(), parts[2].strip()
-        if cap not in CAPABILITY_SPECS:
-            return f"Unknown capability '{cap}'. Valid: {', '.join(CAPABILITY_SPECS.keys())}"
-        ok, err, _ = validate_model_for_capability(mod, cap)
-        return f"VALID: '{mod}' is adequate for {cap}." if ok else f"INADEQUATE:\n{err}"
-
+        return _slash_validate(parts)
     if sub == "models" and len(parts) >= 2:
-        cap = parts[1].lower()
-        if cap not in CAPABILITY_SPECS:
-            return f"Unknown capability '{cap}'. Valid: {', '.join(CAPABILITY_SPECS.keys())}"
-        rows = list_models_for_capability(cap)[:20]
-        lines = [f"Compatible models for {cap} ({len(rows)} shown):"]
-        for r in rows:
-            star = "★ " if r.get("recommended") else "  "
-            lines.append(f"  {star}{r['id']} — {r['display']}")
-        return "\n".join(lines)
+        return _slash_models(parts)
 
     return (
         "Usage:\n"

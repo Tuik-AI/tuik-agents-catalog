@@ -41,15 +41,16 @@ INTERNAL_NAMES_RE = re.compile(
 )
 
 SECRET_RE = re.compile(
-    r"(?:sk-or-v1-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|sk_[A-Za-z0-9]{24,}|"
-    r"xox[baprs]-[A-Za-z0-9-]{10,}|gh[po]_[A-Za-z0-9]{20,}|"
+    r"(?:sk-or-v1-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|sk-proj-[A-Za-z0-9_-]{16,}|"
+    r"AIzaSy[A-Za-z0-9_-]{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|sk_[A-Za-z0-9]{24,}|"
+    r"xox[baprs]-[A-Za-z0-9-]{10,}|gh[pos]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
     r"\b\d{8,12}:AA[A-Za-z0-9_-]{20,}\b|Bearer\s+[A-Za-z0-9._-]{20,})"
 )
 
 LEAK_DEFENSE_RE = re.compile(
     r"(?:Traceback \(most recent call last\)|\[Errno \d+\]|httpx\.\w*Error|"
-    r"RemoteProtocolError|/(?:etc|proc|usr/local/lib/hermes-agent)/[A-Za-z0-9._/-]+|"
-    r"/(?:root|home/[^/\s]+)/\.(?:hermes|ssh)/)",
+    r"RemoteProtocolError|/(?:etc|proc|sys|var/log|usr/local/lib/hermes-agent)/[A-Za-z0-9._/-]+|"
+    r"/(?:root|home/[^/\s]+)/\.(?:hermes|ssh|aws|gnupg)/)",
     re.IGNORECASE,
 )
 

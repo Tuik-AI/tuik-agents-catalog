@@ -34,6 +34,11 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
+
 logger = logging.getLogger(__name__)
 
 _DEFAULT_PROFILE_HOME = Path(__file__).resolve().parents[2]
@@ -587,6 +592,15 @@ def parse_pending_key_reply(
 # ── Live HTTPS Provider Validation (Zero Paid Spend) ──────────────────────────────────────────
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler)
+_MAX_PROBE_RESPONSE_BYTES = 65_536
+
+
 def _https_probe(
     url: str,
     *,
@@ -601,7 +615,8 @@ def _https_probe(
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310  # nosec B310
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
+        with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:
+            resp.read(_MAX_PROBE_RESPONSE_BYTES)
             return int(resp.status), ""
     except urllib.error.HTTPError as exc:
         return int(exc.code), str(exc.reason or "")
@@ -737,45 +752,68 @@ def validate_provider_key(
 # ── Atomic .env Upsert (Add / Update ONLY: Never Removes) ─────────────────────────────────────
 
 
+@contextlib.contextmanager
+def _env_file_lock(env_path: Path):
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = env_path.parent / ".env.lock"
+    fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        with contextlib.suppress(OSError):
+            os.fchmod(fd, 0o600)
+        if fcntl is not None:
+            fcntl.flock(fd, fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                with contextlib.suppress(OSError):
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+    finally:
+        with contextlib.suppress(OSError):
+            os.close(fd)
+
+
 def _upsert_env_file(env_path: Path, env_var: str, value: str) -> bool:
     """Atomically add or update `env_var=value` in `env_path` (0o600). Returns True if key already existed."""
-    if not value:
-        raise ValueError("Refusing to write an empty key value.")
-    env_path.parent.mkdir(parents=True, exist_ok=True)
-    lines: list[str] = []
-    if env_path.exists():
-        lines = env_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    if not value or any(ch in value for ch in ("\r", "\n", "\x00")):
+        raise ValueError("Refusing to write an empty or malformed key value.")
+    with _env_file_lock(env_path):
+        lines: list[str] = []
+        if env_path.exists():
+            lines = env_path.read_text(encoding="utf-8", errors="ignore").splitlines()
 
-    existed = False
-    replaced = False
-    new_lines: list[str] = []
-    new_entry = f"{env_var}={value}"
-    for ln in lines:
-        stripped = ln.strip()
-        if stripped and not stripped.startswith("#") and "=" in stripped:
-            k, prev_v = stripped.split("=", 1)
-            if k.strip() == env_var:
-                if prev_v.strip().strip('"').strip("'"):
-                    existed = True
-                if not replaced:
-                    new_lines.append(new_entry)
-                    replaced = True
-                continue
-        new_lines.append(ln)
-    if not replaced:
-        new_lines.append(new_entry)
+        existed = False
+        replaced = False
+        new_lines: list[str] = []
+        new_entry = f"{env_var}={value}"
+        for ln in lines:
+            stripped = ln.strip()
+            if stripped and not stripped.startswith("#") and "=" in stripped:
+                k, prev_v = stripped.split("=", 1)
+                if k.strip() == env_var:
+                    if prev_v.strip().strip('"').strip("'"):
+                        existed = True
+                    if not replaced:
+                        new_lines.append(new_entry)
+                        replaced = True
+                    continue
+            new_lines.append(ln)
+        if not replaced:
+            new_lines.append(new_entry)
 
-    payload = "\n".join(new_lines).rstrip("\n") + "\n"
-    fd, tmp_name = tempfile.mkstemp(prefix=".env.tmp.", dir=str(env_path.parent))
-    try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(payload)
-        os.replace(tmp_name, env_path)
-    except Exception:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp_name)
-        raise
+        payload = "\n".join(new_lines).rstrip("\n") + "\n"
+        fd, tmp_name = tempfile.mkstemp(prefix=".env.tmp.", dir=str(env_path.parent))
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(payload)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_name, env_path)
+        except Exception:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+            raise
 
     with contextlib.suppress(Exception):
         from hermes_cli.profile_env import invalidate_env_file_cache

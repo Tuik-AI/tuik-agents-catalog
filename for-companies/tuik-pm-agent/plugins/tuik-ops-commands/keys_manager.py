@@ -29,10 +29,15 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Iterable
+from collections.abc import Iterable, Iterator
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any
+
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
 
 logger = logging.getLogger(__name__)
 
@@ -587,6 +592,16 @@ def parse_pending_key_reply(
 # ── Live HTTPS Provider Validation (Zero Paid Spend) ──────────────────────────────────────────
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    """Refuse HTTP redirects on authenticated key probes so secrets never leak cross-origin."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.HTTPError(req.full_url, code, "Redirect refused on key probe", headers, fp)
+
+
+_PROBE_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+
+
 def _https_probe(
     url: str,
     *,
@@ -601,12 +616,128 @@ def _https_probe(
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310  # nosec B310
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
+        with _PROBE_OPENER.open(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
             return int(resp.status), ""
     except urllib.error.HTTPError as exc:
         return int(exc.code), str(exc.reason or "")
     except Exception as exc:
         return None, type(exc).__name__
+
+
+_COMPOSIO_MCP_INIT_BODY: dict[str, Any] = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2024-11-05",
+        "capabilities": {},
+        "clientInfo": {"name": "tuik-key-check", "version": "1.0"},
+    },
+}
+
+
+def _classify_probe_code(
+    code: int | None,
+    valid_codes: tuple[int, ...],
+    rejected_key: str,
+    *,
+    lang: str | None,
+    fallback_lang: str | None,
+) -> tuple[str, str]:
+    if code in valid_codes:
+        return "valid", ""
+    if code in (401, 403):
+        return "invalid", _i18n.t(rejected_key, lang=lang, fallback_lang=fallback_lang)
+    return "unverified", ""
+
+
+def _probe_composio_mcp(val: str) -> int | None:
+    code, _ = _https_probe(
+        "https://connect.composio.dev/mcp",
+        headers={
+            "Authorization": f"Bearer {val}",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        },
+        method="POST",
+        body=_COMPOSIO_MCP_INIT_BODY,
+    )
+    return code
+
+
+def _validate_openrouter_key(val: str, *, lang: str | None, fallback_lang: str | None) -> tuple[str, str]:
+    code, _ = _https_probe(
+        "https://openrouter.ai/api/v1/auth/key",
+        headers={"Authorization": f"Bearer {val}", "Accept": "application/json"},
+    )
+    return _classify_probe_code(code, (200,), "val_or_rejected", lang=lang, fallback_lang=fallback_lang)
+
+
+def _validate_zernio_key(val: str, *, lang: str | None, fallback_lang: str | None) -> tuple[str, str]:
+    code, _ = _https_probe(
+        "https://zernio.com/api/v1/profiles",
+        headers={"Authorization": f"Bearer {val}", "Accept": "application/json"},
+    )
+    return _classify_probe_code(code, (200,), "val_zernio_rejected", lang=lang, fallback_lang=fallback_lang)
+
+
+def _validate_composio_key(val: str, *, lang: str | None, fallback_lang: str | None) -> tuple[str, str]:
+    if val.startswith("ck_"):
+        return _classify_probe_code(
+            _probe_composio_mcp(val),
+            (200,),
+            "val_composio_connect_rejected",
+            lang=lang,
+            fallback_lang=fallback_lang,
+        )
+    code_v3, _ = _https_probe(
+        "https://backend.composio.dev/api/v3/toolkits?limit=1",
+        headers={"x-api-key": val, "Accept": "application/json"},
+    )
+    if code_v3 == 200:
+        return "valid", ""
+    if code_v3 in (401, 403):
+        return _classify_probe_code(
+            _probe_composio_mcp(val),
+            (200,),
+            "val_composio_rejected",
+            lang=lang,
+            fallback_lang=fallback_lang,
+        )
+    return "unverified", ""
+
+
+def _validate_treg_key(val: str, *, lang: str | None, fallback_lang: str | None) -> tuple[str, str]:
+    code, _ = _https_probe(
+        "https://treg.to/call/__ping_check__",
+        headers={"X-Treg-Token": val, "Content-Type": "application/json"},
+        method="POST",
+        body={},
+    )
+    return _classify_probe_code(code, (200, 400, 404, 422), "val_treg_rejected", lang=lang, fallback_lang=fallback_lang)
+
+
+def _validate_context_dev_key(val: str, *, lang: str | None, fallback_lang: str | None) -> tuple[str, str]:
+    code, _ = _https_probe(
+        "https://api.context.dev/v1/brand/retrieve",
+        headers={
+            "X-API-Key": val,
+            "Authorization": f"Bearer {val}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+        body={},
+    )
+    return _classify_probe_code(code, (200, 400, 422), "val_context_rejected", lang=lang, fallback_lang=fallback_lang)
+
+
+_PROVIDER_VALIDATORS = {
+    "openrouter": _validate_openrouter_key,
+    "zernio": _validate_zernio_key,
+    "composio": _validate_composio_key,
+    "treg": _validate_treg_key,
+    "context_dev": _validate_context_dev_key,
+}
 
 
 def validate_provider_key(
@@ -626,156 +757,72 @@ def validate_provider_key(
     val = normalize_key_value(provider_key, raw_value)
     if not is_valid_key_shape(val):
         return "invalid", _i18n.t("val_bad_shape", lang=lang, fallback_lang=fallback_lang)
-
-    if provider_key == "openrouter":
-        code, _ = _https_probe(
-            "https://openrouter.ai/api/v1/auth/key",
-            headers={"Authorization": f"Bearer {val}", "Accept": "application/json"},
-        )
-        if code == 200:
-            return "valid", ""
-        if code in (401, 403):
-            return "invalid", _i18n.t("val_or_rejected", lang=lang, fallback_lang=fallback_lang)
-        return "unverified", ""
-
-    if provider_key == "zernio":
-        code, _ = _https_probe(
-            "https://zernio.com/api/v1/profiles",
-            headers={"Authorization": f"Bearer {val}", "Accept": "application/json"},
-        )
-        if code == 200:
-            return "valid", ""
-        if code in (401, 403):
-            return "invalid", _i18n.t("val_zernio_rejected", lang=lang, fallback_lang=fallback_lang)
-        return "unverified", ""
-
-    if provider_key == "composio":
-        mcp_body = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2024-11-05",
-                "capabilities": {},
-                "clientInfo": {"name": "tuik-key-check", "version": "1.0"},
-            },
-        }
-        if val.startswith("ck_"):
-            code, _ = _https_probe(
-                "https://connect.composio.dev/mcp",
-                headers={
-                    "Authorization": f"Bearer {val}",
-                    "Content-Type": "application/json",
-                    "Accept": "application/json, text/event-stream",
-                },
-                method="POST",
-                body=mcp_body,
-            )
-            if code == 200:
-                return "valid", ""
-            if code in (401, 403):
-                return "invalid", _i18n.t("val_composio_connect_rejected", lang=lang, fallback_lang=fallback_lang)
-            return "unverified", ""
-
-        code_v3, _ = _https_probe(
-            "https://backend.composio.dev/api/v3/toolkits?limit=1",
-            headers={"x-api-key": val, "Accept": "application/json"},
-        )
-        if code_v3 == 200:
-            return "valid", ""
-        if code_v3 in (401, 403):
-            code_mcp, _ = _https_probe(
-                "https://connect.composio.dev/mcp",
-                headers={
-                    "Authorization": f"Bearer {val}",
-                    "Content-Type": "application/json",
-                    "Accept": "application/json, text/event-stream",
-                },
-                method="POST",
-                body=mcp_body,
-            )
-            if code_mcp == 200:
-                return "valid", ""
-            if code_mcp in (401, 403):
-                return "invalid", _i18n.t("val_composio_rejected", lang=lang, fallback_lang=fallback_lang)
-            return "unverified", ""
-        return "unverified", ""
-
-    if provider_key == "treg":
-        code, _ = _https_probe(
-            "https://treg.to/call/__ping_check__",
-            headers={"X-Treg-Token": val, "Content-Type": "application/json"},
-            method="POST",
-            body={},
-        )
-        if code in (200, 400, 404, 422):
-            return "valid", ""
-        if code in (401, 403):
-            return "invalid", _i18n.t("val_treg_rejected", lang=lang, fallback_lang=fallback_lang)
-        return "unverified", ""
-
-    if provider_key == "context_dev":
-        code, _ = _https_probe(
-            "https://api.context.dev/v1/brand/retrieve",
-            headers={
-                "X-API-Key": val,
-                "Authorization": f"Bearer {val}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-            body={},
-        )
-        if code in (200, 400, 422):
-            return "valid", ""
-        if code in (401, 403):
-            return "invalid", _i18n.t("val_context_rejected", lang=lang, fallback_lang=fallback_lang)
-        return "unverified", ""
-
-    return "invalid", _i18n.t("val_unsupported", lang=lang, fallback_lang=fallback_lang)
+    validator = _PROVIDER_VALIDATORS.get(provider_key)
+    if validator is None:
+        return "invalid", _i18n.t("val_unsupported", lang=lang, fallback_lang=fallback_lang)
+    return validator(val, lang=lang, fallback_lang=fallback_lang)
 
 
 # ── Atomic .env Upsert (Add / Update ONLY: Never Removes) ─────────────────────────────────────
 
 
+@contextlib.contextmanager
+def _env_write_lock(env_path: Path) -> Iterator[None]:
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = env_path.parent / ".env.lock"
+    with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+        if fcntl is not None:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        try:
+            yield
+        finally:
+            if fcntl is not None:
+                with contextlib.suppress(OSError):
+                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+
+
 def _upsert_env_file(env_path: Path, env_var: str, value: str) -> bool:
-    """Atomically add or update `env_var=value` in `env_path` (0o600). Returns True if key already existed."""
+    """Atomically add or update `env_var=value` in `env_path` (0o600, flock-protected). Returns True if key already existed."""
     if not value:
         raise ValueError("Refusing to write an empty key value.")
-    env_path.parent.mkdir(parents=True, exist_ok=True)
-    lines: list[str] = []
-    if env_path.exists():
-        lines = env_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+    with _env_write_lock(env_path):
+        lines: list[str] = []
+        if env_path.exists():
+            lines = env_path.read_text(encoding="utf-8", errors="ignore").splitlines()
 
-    existed = False
-    replaced = False
-    new_lines: list[str] = []
-    new_entry = f"{env_var}={value}"
-    for ln in lines:
-        stripped = ln.strip()
-        if stripped and not stripped.startswith("#") and "=" in stripped:
-            k, prev_v = stripped.split("=", 1)
-            if k.strip() == env_var:
-                if prev_v.strip().strip('"').strip("'"):
-                    existed = True
-                if not replaced:
-                    new_lines.append(new_entry)
-                    replaced = True
-                continue
-        new_lines.append(ln)
-    if not replaced:
-        new_lines.append(new_entry)
+        existed = False
+        replaced = False
+        new_lines: list[str] = []
+        new_entry = f"{env_var}={value}"
+        for ln in lines:
+            stripped = ln.strip()
+            if stripped and not stripped.startswith("#") and "=" in stripped:
+                k, prev_v = stripped.split("=", 1)
+                if k.strip() == env_var:
+                    if prev_v.strip().strip('"').strip("'"):
+                        existed = True
+                    if not replaced:
+                        new_lines.append(new_entry)
+                        replaced = True
+                    continue
+            new_lines.append(ln)
+        if not replaced:
+            new_lines.append(new_entry)
 
-    payload = "\n".join(new_lines).rstrip("\n") + "\n"
-    fd, tmp_name = tempfile.mkstemp(prefix=".env.tmp.", dir=str(env_path.parent))
-    try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(payload)
-        os.replace(tmp_name, env_path)
-    except Exception:
-        with contextlib.suppress(OSError):
-            os.unlink(tmp_name)
-        raise
+        payload = "\n".join(new_lines).rstrip("\n") + "\n"
+        fd, tmp_name = tempfile.mkstemp(prefix=".env.tmp.", dir=str(env_path.parent))
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(payload)
+                fh.flush()
+                with contextlib.suppress(OSError):
+                    os.fsync(fh.fileno())
+            os.replace(tmp_name, env_path)
+        except Exception:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+            raise
 
     with contextlib.suppress(Exception):
         from hermes_cli.profile_env import invalidate_env_file_cache

@@ -203,8 +203,8 @@ def normalize_headcount_bands(raw_sizes: list[str] | str | None) -> list[str]:
             for band in _SIZE_SYNONYMS[low]:
                 if band not in out:
                     out.append(band)
-        elif re.match(r"^\d+\s*[-–]\s*\d+$", s) or s.endswith("+"):
-            clean = s.replace("–", "-").replace(" ", "")
+        elif re.match(r"^\d+\s*[-\u2013]\s*\d+$", s) or s.endswith("+"):
+            clean = s.replace("\u2013", "-").replace(" ", "")
             if clean not in out:
                 out.append(clean)
         else:

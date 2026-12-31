@@ -17,6 +17,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import stat
 import subprocess
 import tempfile
 from typing import Any, Literal
@@ -30,7 +31,9 @@ from pydantic import BaseModel, Field
 
 from rc_http_utils import (
     PROFILE_DIR,
+    call_structured_openrouter_llm,
     get_env_var,
+    read_bounded_response,
     safe_urlopen,
     sanitize_multiline_doc,
     sanitize_untrusted_text,
@@ -40,7 +43,7 @@ logger = logging.getLogger("recruiter_tools.doc_parser")
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_EXTRACT_MODEL = "meta/muse-ember-1.1"
-DEFAULT_VISION_MODEL = "google/gemini-4-hydrogen"
+DEFAULT_VISION_MODEL = "meta/muse-ember-1.1"
 
 ALLOWED_DOC_ROOTS = tuple(
     os.path.realpath(str(PROFILE_DIR / d))
@@ -73,8 +76,14 @@ SUPPORTED_DOC_EXTS = frozenset({
 })
 IMAGE_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".heic"})
 
+MAX_DOC_FILE_BYTES = 25 * 1024 * 1024
+MAX_IMAGE_FILE_BYTES = 15 * 1024 * 1024
+MAX_TEXT_READ_BYTES = 10 * 1024 * 1024
+MAX_XML_UNCOMPRESSED_BYTES = 15 * 1024 * 1024
 MAX_ZIP_FILES = 30
+MAX_ZIP_MEMBER_BYTES = 10 * 1024 * 1024
 MAX_ZIP_UNCOMPRESSED_BYTES = 25 * 1024 * 1024
+MAX_ZIP_COMPRESSION_RATIO = 100
 
 _EMAIL_RE = re.compile(r"\b[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}\b")
 _PHONE_RE = re.compile(r"(?:\+?\d{1,3}[\s.-]?)?(?:\(?\d{2,4}\)?[\s.-]?)?\d{3,4}[\s.-]?\d{3,4}")
@@ -180,7 +189,7 @@ def validate_readable_doc_path(raw_path: str) -> tuple[Path | None, str | None]:
     raw = (raw_path or "").strip()
     if not raw:
         return None, "File path is empty."
-    if raw.lower().startswith("file://") or ".." in raw.replace("\\", "/").split("/"):
+    if "\x00" in raw or raw.lower().startswith("file://") or ".." in raw.replace("\\", "/").split("/"):
         return None, "Relative traversal and file:// URIs are not allowed."
     cand = Path(raw) if os.path.isabs(raw) else (PROFILE_DIR / raw)
     real = os.path.realpath(str(cand))
@@ -191,6 +200,11 @@ def validate_readable_doc_path(raw_path: str) -> tuple[Path | None, str | None]:
     p = Path(real)
     if not p.is_file():
         return None, f"Document file not found: {p.name}"
+    try:
+        if p.stat().st_size > MAX_DOC_FILE_BYTES:
+            return None, f"Document exceeds maximum allowed size ({MAX_DOC_FILE_BYTES // (1024 * 1024)} MB)."
+    except OSError:
+        return None, f"Document file could not be read: {p.name}"
     return p, None
 
 
@@ -204,66 +218,29 @@ def _ensure_https_url(url: str) -> str:
 
 
 def _call_structured_llm(model_cls: type[BaseModel], system_prompt: str, user_payload: str, *, timeout: float = 18.0) -> BaseModel | None:
-    api_key = get_env_var("OPENROUTER_API_KEY")
-    if not api_key:
-        return None
     model_name = get_env_var("RECRUITER_EXTRACT_MODEL", DEFAULT_EXTRACT_MODEL) or DEFAULT_EXTRACT_MODEL
-    try:
-        from openai import OpenAI
+    return call_structured_openrouter_llm(
+        model_cls, system_prompt, user_payload, model_name=model_name, timeout=timeout, max_tokens=1600
+    )
 
-        client = OpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL, timeout=timeout, max_retries=1)
-        comp = client.beta.chat.completions.parse(
-            model=model_name,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_payload},
-            ],
-            temperature=0.0,
-            response_format=model_cls,
-        )
-        msg = comp.choices[0].message if comp.choices else None
-        parsed = getattr(msg, "parsed", None) if msg is not None else None
-        if isinstance(parsed, model_cls):
-            return parsed
-        raw = getattr(msg, "content", None) if msg is not None else None
-        if isinstance(raw, str) and raw.strip():
-            return model_cls.model_validate_json(raw)
-    except Exception as exc:
-        logger.debug("Structured LLM call failed (%s): %s", model_cls.__name__, exc)
 
-    # Pure-stdlib JSON fallback
-    try:
-        body = json.dumps({
-            "model": model_name,
-            "messages": [
-                {"role": "system", "content": system_prompt + "\nReturn ONLY valid JSON matching the requested schema."},
-                {"role": "user", "content": user_payload},
-            ],
-            "response_format": {"type": "json_object"},
-            "temperature": 0.0,
-            "max_tokens": 1600,
-        }).encode("utf-8")
-        req_url = _ensure_https_url(f"{OPENROUTER_BASE_URL}/chat/completions")
-        req = urllib.request.Request(  # noqa: S310  # nosec B310
-            req_url,
-            data=body,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            method="POST",
-        )
-        with safe_urlopen(req, timeout=timeout) as resp:
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
-        raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
-        if raw.startswith("```"):
-            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.DOTALL).strip()
-        return model_cls.model_validate(json.loads(raw))
-    except Exception as exc:
-        logger.debug("Structured HTTP fallback failed (%s): %s", model_cls.__name__, exc)
-        return None
+def _has_valid_image_magic(data: bytes, ext: str) -> bool:
+    if len(data) < 12:
+        return False
+    if ext == ".png":
+        return data.startswith(b"\x89PNG\r\n\x1a\n")
+    if ext in {".jpg", ".jpeg"}:
+        return data.startswith(b"\xff\xd8\xff")
+    if ext == ".webp":
+        return data[:4] == b"RIFF" and data[8:12] == b"WEBP"
+    if ext == ".heic":
+        return data[4:8] == b"ftyp" and data[8:12] in (b"heic", b"heix", b"hevc", b"mif1", b"msf1")
+    return False
 
 
 def _ocr_image_bytes_via_openrouter(image_bytes: bytes, mime: str = "image/png") -> str:
     api_key = get_env_var("OPENROUTER_API_KEY")
-    if not api_key or not image_bytes:
+    if not api_key or not image_bytes or len(image_bytes) > MAX_IMAGE_FILE_BYTES:
         return ""
     model_name = get_env_var("RECRUITER_VISION_MODEL", DEFAULT_VISION_MODEL) or DEFAULT_VISION_MODEL
     b64 = base64.b64encode(image_bytes).decode("ascii")
@@ -297,7 +274,7 @@ def _ocr_image_bytes_via_openrouter(image_bytes: bytes, mime: str = "image/png")
     )
     try:
         with safe_urlopen(req, timeout=35) as resp:
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
+            data = json.loads(read_bounded_response(resp).decode("utf-8", errors="replace"))
         return str((((data.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
     except Exception as exc:
         logger.debug("Vision OCR call failed: %s", exc)
@@ -306,13 +283,48 @@ def _ocr_image_bytes_via_openrouter(image_bytes: bytes, mime: str = "image/png")
 
 # ── Pure-Stdlib Format Fallbacks (DOCX, XLSX, PDF, CSV) ──────────────────────────────────────
 
+def _is_zip_symlink(info: zipfile.ZipInfo) -> bool:
+    return stat.S_ISLNK((info.external_attr >> 16) & 0xFFFF)
+
+
+def _safe_read_zip_member(
+    zf: zipfile.ZipFile,
+    member: str | zipfile.ZipInfo,
+    *,
+    max_bytes: int = MAX_XML_UNCOMPRESSED_BYTES,
+) -> bytes | None:
+    """Read a ZIP member with symlink, ratio, and actual decompressed byte-stream caps."""
+    try:
+        info = member if isinstance(member, zipfile.ZipInfo) else zf.getinfo(member)
+    except KeyError:
+        return None
+    if info.is_dir() or _is_zip_symlink(info) or max_bytes <= 0:
+        return None
+    if info.file_size > max_bytes:
+        return None
+    if info.compress_size > 0 and (info.file_size / info.compress_size) > MAX_ZIP_COMPRESSION_RATIO:
+        return None
+    chunks: list[bytes] = []
+    total = 0
+    with zf.open(info, "r") as fh:
+        while True:
+            buf = fh.read(65536)
+            if not buf:
+                break
+            total += len(buf)
+            if total > max_bytes:
+                return None
+            chunks.append(buf)
+    return b"".join(chunks)
+
+
 def _extract_docx_stdlib(path: Path) -> str:
-    """Fallback DOCX parser using zipfile + defusedxml (paragraphs + tables)."""
+    """Fallback DOCX parser using zipfile + defusedxml with zip-bomb caps."""
     try:
         with zipfile.ZipFile(path, "r") as zf:
-            if "word/document.xml" not in zf.namelist():
+            xml_bytes = _safe_read_zip_member(zf, "word/document.xml", max_bytes=MAX_XML_UNCOMPRESSED_BYTES)
+            if not xml_bytes:
                 return ""
-            xml_bytes = zf.read("word/document.xml")
         root = ET.fromstring(xml_bytes)
         lines: list[str] = []
         for elem in root.iter():
@@ -339,7 +351,10 @@ def _xlsx_col_idx(cell_ref: str) -> int:
 def _xlsx_shared_strings(zf: zipfile.ZipFile, names: list[str]) -> list[str]:
     if "xl/sharedStrings.xml" not in names:
         return []
-    sroot = ET.fromstring(zf.read("xl/sharedStrings.xml"))
+    xml_bytes = _safe_read_zip_member(zf, "xl/sharedStrings.xml", max_bytes=MAX_XML_UNCOMPRESSED_BYTES)
+    if not xml_bytes:
+        return []
+    sroot = ET.fromstring(xml_bytes)
     return [
         "".join(t.text or "" for t in si.iter() if t.tag.split("}")[-1] == "t")
         for si in sroot
@@ -374,7 +389,7 @@ def _xlsx_parse_row(row_el: Any, shared: list[str]) -> list[str]:
 
 
 def _extract_xlsx_rows_stdlib(path: Path, max_rows: int = 300) -> list[dict[str, Any]]:
-    """Pure-stdlib XLSX reader returning list[dict] from the first worksheet."""
+    """Pure-stdlib XLSX reader returning list[dict] from the first worksheet with zip-bomb caps."""
     try:
         with zipfile.ZipFile(path, "r") as zf:
             names = zf.namelist()
@@ -382,7 +397,10 @@ def _extract_xlsx_rows_stdlib(path: Path, max_rows: int = 300) -> list[dict[str,
             sheet_candidates = sorted(n for n in names if re.match(r"^xl/worksheets/sheet\d+\.xml$", n))
             if not sheet_candidates:
                 return []
-            wroot = ET.fromstring(zf.read(sheet_candidates[0]))
+            sheet_bytes = _safe_read_zip_member(zf, sheet_candidates[0], max_bytes=MAX_XML_UNCOMPRESSED_BYTES)
+            if not sheet_bytes:
+                return []
+            wroot = ET.fromstring(sheet_bytes)
 
         raw_rows: list[list[str]] = []
         for row_el in wroot.iter():
@@ -407,8 +425,13 @@ def _extract_xlsx_rows_stdlib(path: Path, max_rows: int = 300) -> list[dict[str,
         return []
 
 
+def _read_bounded_text(path: Path, *, max_bytes: int = MAX_TEXT_READ_BYTES) -> str:
+    with path.open("rb") as fh:
+        return fh.read(max_bytes).decode("utf-8-sig", errors="replace")
+
+
 def _extract_csv_rows(path: Path, max_rows: int = 500) -> list[dict[str, Any]]:
-    raw_text = path.read_text(encoding="utf-8-sig", errors="replace")
+    raw_text = _read_bounded_text(path)
     sample = raw_text[:4096]
     delimiter = "\t" if path.suffix.lower() == ".tsv" else ","
     try:
@@ -527,9 +550,13 @@ def _extract_raw_by_ext(path: Path, ext: str) -> tuple[str, list[dict[str, Any]]
         text, method = _extract_office_text(path, ext)
         return text, [], method
     if ext in IMAGE_EXTS:
+        with path.open("rb") as fh:
+            img_bytes = fh.read(MAX_IMAGE_FILE_BYTES + 1)
+        if len(img_bytes) > MAX_IMAGE_FILE_BYTES or not _has_valid_image_magic(img_bytes, ext):
+            return "", [], "vision_ocr"
         mime = "image/jpeg" if ext in {".jpg", ".jpeg"} else f"image/{ext.lstrip('.')}"
-        return _ocr_image_bytes_via_openrouter(path.read_bytes(), mime), [], "vision_ocr"
-    return path.read_text(encoding="utf-8", errors="replace"), [], "plaintext"
+        return _ocr_image_bytes_via_openrouter(img_bytes, mime), [], "vision_ocr"
+    return _read_bounded_text(path), [], "plaintext"
 
 
 def extract_document_content(path: Path) -> dict[str, Any]:
@@ -560,35 +587,45 @@ def extract_document_content(path: Path) -> dict[str, Any]:
     }
 
 
+def _safe_zip_member_name(info: zipfile.ZipInfo) -> str | None:
+    if info.is_dir() or _is_zip_symlink(info):
+        return None
+    raw_member = info.filename.replace("\\", "/")
+    if "\x00" in raw_member or raw_member.startswith("/") or ".." in raw_member.split("/") or "__MACOSX" in raw_member:
+        return None
+    fname = Path(raw_member).name
+    if not fname or fname.startswith(".") or fname.lower() in _FORBIDDEN_FILE_NAMES:
+        return None
+    ext = Path(fname).suffix.lower()
+    if ext not in SUPPORTED_DOC_EXTS or ext == ".zip":
+        return None
+    return fname
+
+
 def _extract_zip_archive(zip_path: Path) -> dict[str, Any]:
-    """Safely unpack supported CV/JD documents from a ZIP archive with zip-slip/bomb guards."""
-    out_dir = PROFILE_DIR / "workspace" / "uploads" / f"zip_{zip_path.stem[:24]}_{int(datetime.datetime.now(datetime.UTC).timestamp())}"
+    """Safely unpack supported CV/JD documents from a ZIP archive with zip-slip/symlink/bomb guards."""
+    safe_stem = re.sub(r"[^A-Za-z0-9_-]+", "_", zip_path.stem)[:24] or "archive"
+    out_dir = PROFILE_DIR / "workspace" / "uploads" / f"zip_{safe_stem}_{int(datetime.datetime.now(datetime.UTC).timestamp())}"
     out_dir.mkdir(parents=True, exist_ok=True)
+    out_root = out_dir.resolve()
     extracted: list[dict[str, Any]] = []
     total_bytes = 0
     try:
         with zipfile.ZipFile(zip_path, "r") as zf:
-            for info in zf.infolist():
-                if info.is_dir():
-                    continue
-                raw_member = info.filename.replace("\\", "/")
-                if raw_member.startswith("/") or ".." in raw_member.split("/"):
-                    continue
-                fname = Path(raw_member).name
-                if not fname or fname.startswith(".") or "__MACOSX" in raw_member:
-                    continue
-                ext = Path(fname).suffix.lower()
-                if ext not in SUPPORTED_DOC_EXTS or ext == ".zip":
+            for idx, info in enumerate(zf.infolist()):
+                fname = _safe_zip_member_name(info)
+                if not fname:
                     continue
                 if len(extracted) >= MAX_ZIP_FILES:
                     break
-                if info.file_size > 10 * 1024 * 1024 or total_bytes + info.file_size > MAX_ZIP_UNCOMPRESSED_BYTES:
+                remaining = MAX_ZIP_UNCOMPRESSED_BYTES - total_bytes
+                data = _safe_read_zip_member(zf, info, max_bytes=min(MAX_ZIP_MEMBER_BYTES, remaining))
+                if data is None:
                     continue
-                data = zf.read(info)
                 total_bytes += len(data)
-                safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", fname)[:100]
-                dest = out_dir / safe_name
-                if not str(dest.resolve()).startswith(str(out_dir.resolve()) + os.sep):
+                safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", fname).lstrip(".")[:90] or f"doc_{idx}.txt"
+                dest = out_dir / f"{idx:02d}_{safe_name}"
+                if not dest.resolve().is_relative_to(out_root):
                     continue
                 dest.write_bytes(data)
                 doc = extract_document_content(dest)
@@ -860,7 +897,7 @@ def _extract_deterministic_jd(text: str, filename: str = "") -> dict[str, Any]:
     skills = [sk for sk in _KNOWN_TECH_AND_SKILLS if re.search(rf"(?<!\w){re.escape(sk.lower())}(?!\w)", low)]
     languages = [lg for lg in _KNOWN_LANGUAGES if re.search(rf"\b{re.escape(lg.lower())}\b", low)]
     locs = [place for place in _JD_KNOWN_PLACES if re.search(rf"\b{re.escape(place)}\b", body, re.IGNORECASE)]
-    cm = re.search(r"(?:€|\$|£)\s?\d{2,3}[,.]?\d{0,3}\s*[kK]?\s*(?:[-–to]+\s*(?:€|\$|£)?\s?\d{2,3}[,.]?\d{0,3}\s*[kK]?)?", body)
+    cm = re.search(r"(?:€|\$|£)\s?\d{2,3}[,.]?\d{0,3}\s*[kK]?\s*(?:[-\u2013to]+\s*(?:€|\$|£)?\s?\d{2,3}[,.]?\d{0,3}\s*[kK]?)?", body)
     return {
         "title": sanitize_untrusted_text(title or "Open Role", 110),
         "department": "",

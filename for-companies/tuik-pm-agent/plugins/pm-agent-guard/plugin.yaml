@@ -14,3 +14,4 @@ provides_hooks:
   - transform_tool_result
 provides_commands:
   - access
+  - connect

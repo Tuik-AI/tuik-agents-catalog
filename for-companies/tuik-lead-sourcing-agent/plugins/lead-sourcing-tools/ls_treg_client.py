@@ -396,21 +396,24 @@ def _extract_person_names(item: dict[str, Any]) -> tuple[str, str, str]:
     return full_name, first, last
 
 
-def _unwrap_exa_person_item(item: dict[str, Any]) -> dict[str, Any]:
+def _find_exa_entity_props(item: dict[str, Any], entity_type: str) -> dict[str, Any] | None:
     entities = item.get("entities")
     if not isinstance(entities, list):
-        return item
-    props: dict[str, Any] = {}
+        return None
     for ent in entities:
-        if isinstance(ent, dict) and ent.get("type") == "person" and isinstance(ent.get("properties"), dict):
-            props = ent["properties"]
-            break
+        if isinstance(ent, dict) and ent.get("type") == entity_type and isinstance(ent.get("properties"), dict):
+            return ent["properties"]
+    return None
+
+
+def _unwrap_exa_person_item(item: dict[str, Any]) -> dict[str, Any]:
+    props = _find_exa_entity_props(item, "person")
     if not props:
         return item
     work = props.get("workHistory")
     job0 = work[0] if isinstance(work, list) and work and isinstance(work[0], dict) else {}
     comp0 = job0.get("company") if isinstance(job0.get("company"), dict) else {}
-    merged: dict[str, Any] = {
+    return {
         "full_name": props.get("name") or item.get("title") or "",
         "first_name": props.get("firstName") or "",
         "last_name": props.get("lastName") or "",
@@ -421,25 +424,10 @@ def _unwrap_exa_person_item(item: dict[str, Any]) -> dict[str, Any]:
         "linkedin_url": item.get("url") or "",
         "summary": props.get("summary") or props.get("bio") or "",
     }
-    return merged
 
 
-def _unwrap_exa_company_item(item: dict[str, Any]) -> dict[str, Any]:
-    entities = item.get("entities")
-    if not isinstance(entities, list):
-        return item
-    props: dict[str, Any] = {}
-    for ent in entities:
-        if isinstance(ent, dict) and ent.get("type") == "company" and isinstance(ent.get("properties"), dict):
-            props = ent["properties"]
-            break
-    if not props:
-        return item
-    wf = props.get("workforce") if isinstance(props.get("workforce"), dict) else {}
-    hq = props.get("headquarters") if isinstance(props.get("headquarters"), dict) else {}
-    fin = props.get("financials") if isinstance(props.get("financials"), dict) else {}
+def _format_exa_funding(fin: dict[str, Any]) -> str:
     latest = fin.get("fundingLatestRound") if isinstance(fin.get("fundingLatestRound"), dict) else {}
-    loc_parts = [str(hq.get(k) or "").strip() for k in ("city", "country") if hq.get(k)]
     funding_parts: list[str] = []
     if latest.get("name"):
         funding_parts.append(str(latest["name"]).replace("_", " ").title())
@@ -448,13 +436,24 @@ def _unwrap_exa_company_item(item: dict[str, Any]) -> dict[str, Any]:
             funding_parts.append(f"${int(fin['fundingTotal']):,}")
         except (TypeError, ValueError):
             funding_parts.append(str(fin["fundingTotal"]))
+    return " · ".join(funding_parts)
+
+
+def _unwrap_exa_company_item(item: dict[str, Any]) -> dict[str, Any]:
+    props = _find_exa_entity_props(item, "company")
+    if not props:
+        return item
+    wf = props.get("workforce") if isinstance(props.get("workforce"), dict) else {}
+    hq = props.get("headquarters") if isinstance(props.get("headquarters"), dict) else {}
+    fin = props.get("financials") if isinstance(props.get("financials"), dict) else {}
+    loc_parts = [str(hq.get(k) or "").strip() for k in ("city", "country") if hq.get(k)]
     return {
         "name": props.get("name") or item.get("title") or "",
         "url": item.get("url") or props.get("website") or "",
         "industry": props.get("industry") or props.get("category") or "",
         "employee_count": wf.get("total") or props.get("employees") or "",
         "location": ", ".join(loc_parts),
-        "funding": " · ".join(funding_parts),
+        "funding": _format_exa_funding(fin),
         "description": props.get("description") or item.get("summary") or "",
         "linkedin_url": props.get("linkedinUrl") or props.get("linkedin_url") or "",
     }
@@ -895,6 +894,55 @@ def _should_use_harvest_people(
     )
 
 
+def _build_web_people_query(query: str, full_name: str, company_name: str) -> tuple[str, str, str]:
+    clean_name = " ".join((full_name or "").split()).strip()
+    clean_co = " ".join((company_name or "").split()).strip()
+    clean_q = " ".join((query or "").split()).strip()
+    if clean_name and clean_co:
+        return f'site:linkedin.com/in "{clean_name}" "{clean_co}"', clean_name, clean_co
+    if clean_name:
+        return f'site:linkedin.com/in "{clean_name}"', clean_name, clean_co
+    if clean_q:
+        return f"site:linkedin.com/in {clean_q}", clean_name, clean_co
+    return "", clean_name, clean_co
+
+
+def _parse_web_linkedin_person_row(
+    row: dict[str, Any],
+    *,
+    clean_name: str,
+    clean_co: str,
+    name_tokens: list[str],
+    seen: set[str],
+) -> dict[str, Any] | None:
+    raw_url = str(_first(row, "url", "link", "href", "linkedin_url", "profile_url")).strip()
+    m = _LI_URL_RE.search(raw_url)
+    if not m or "/in/" not in m.group(0).lower():
+        return None
+    li_url = m.group(0).rstrip("/")
+    if li_url.lower() in seen:
+        return None
+    title_txt = sanitize_untrusted_text(str(_first(row, "title", "name")), 140)
+    snip = sanitize_untrusted_text(str(_first(row, "snippet", "description", "summary")), 240)
+    slug = li_url.lower().split("/in/", 1)[-1].split("/", 1)[0]
+    hay = f"{title_txt.lower()} {snip.lower()} {slug.replace('-', ' ')} {re.sub(r'[^a-z0-9]+', '', slug)}"
+    if name_tokens and not all(tok in hay for tok in name_tokens[:2]):
+        return None
+    seen.add(li_url.lower())
+    parsed_name = clean_name or title_txt.split(" - ", 1)[0].split(" | ", 1)[0].strip()[:100]
+    parsed_title = title_txt.split(" - ", 1)[1].split(" | ", 1)[0].strip()[:120] if " - " in title_txt else ""
+    return {
+        "full_name": parsed_name,
+        "title": parsed_title,
+        "company": clean_co,
+        "company_domain": "",
+        "location": "",
+        "linkedin_url": li_url,
+        "source": "treg.web.search",
+        "summary": snip,
+    }
+
+
 def _web_search_linkedin_people(
     query: str,
     *,
@@ -904,16 +952,8 @@ def _web_search_linkedin_people(
     thread_key: str = "default",
 ) -> dict[str, Any]:
     """Fallback people lookup via treg.web.search targeting LinkedIn profiles when structured endpoints miss."""
-    clean_name = " ".join((full_name or "").split()).strip()
-    clean_co = " ".join((company_name or "").split()).strip()
-    clean_q = " ".join((query or "").split()).strip()
-    if clean_name and clean_co:
-        q = f'site:linkedin.com/in "{clean_name}" "{clean_co}"'
-    elif clean_name:
-        q = f'site:linkedin.com/in "{clean_name}"'
-    elif clean_q:
-        q = f"site:linkedin.com/in {clean_q}"
-    else:
+    q, clean_name, clean_co = _build_web_people_query(query, full_name, company_name)
+    if not q:
         return {"ok": True, "source": "treg.web.search", "people": [], "estimated_cost_usd": 0.0, "actual_cost_usd": 0.0}
 
     res = call_treg(
@@ -934,34 +974,13 @@ def _web_search_linkedin_people(
     out: list[dict[str, Any]] = []
     seen: set[str] = set()
     for row in _unwrap_rows(res.get("data"))[: max(5, lim)]:
-        raw_url = str(_first(row, "url", "link", "href", "linkedin_url", "profile_url")).strip()
-        m = _LI_URL_RE.search(raw_url)
-        if not m or "/in/" not in m.group(0).lower():
-            continue
-        li_url = m.group(0).rstrip("/")
-        if li_url.lower() in seen:
-            continue
-        title_txt = sanitize_untrusted_text(str(_first(row, "title", "name")), 140)
-        snip = sanitize_untrusted_text(str(_first(row, "snippet", "description", "summary")), 240)
-        slug = li_url.lower().split("/in/", 1)[-1].split("/", 1)[0]
-        hay = f"{title_txt.lower()} {snip.lower()} {slug.replace('-', ' ')} {re.sub(r'[^a-z0-9]+', '', slug)}"
-        if name_tokens and not all(tok in hay for tok in name_tokens[:2]):
-            continue
-        seen.add(li_url.lower())
-        parsed_name = clean_name or title_txt.split(" - ", 1)[0].split(" | ", 1)[0].strip()[:100]
-        parsed_title = title_txt.split(" - ", 1)[1].split(" | ", 1)[0].strip()[:120] if " - " in title_txt else ""
-        out.append({
-            "full_name": parsed_name,
-            "title": parsed_title,
-            "company": clean_co,
-            "company_domain": "",
-            "location": "",
-            "linkedin_url": li_url,
-            "source": "treg.web.search",
-            "summary": snip,
-        })
-        if len(out) >= lim:
-            break
+        parsed = _parse_web_linkedin_person_row(
+            row, clean_name=clean_name, clean_co=clean_co, name_tokens=name_tokens, seen=seen
+        )
+        if parsed is not None:
+            out.append(parsed)
+            if len(out) >= lim:
+                break
     return {
         "ok": True,
         "source": "treg.web.search",
@@ -1371,6 +1390,136 @@ def _has_people_filters(
     return has_any, structured
 
 
+def _has_usable_results(res: dict[str, Any], key: str) -> bool:
+    return bool(res.get("ok") and res.get(key))
+
+
+def _people_search_semantic_waterfall(clean_query: str, *, lim: int, thread_key: str) -> dict[str, Any]:
+    single = _exa_people_lookup(clean_query, lim=lim, thread_key=thread_key)
+    if single.get("credits_exhausted") or _has_usable_results(single, "people"):
+        return single
+    fb_struct = _single_people_lookup(
+        lim=lim,
+        norm_titles=[],
+        exclude_titles=None,
+        dom="",
+        company_name="",
+        industries=None,
+        exclude_industries=None,
+        norm_hc=[],
+        locations=None,
+        keywords=clean_query,
+        posted_on_linkedin=False,
+        recently_changed_jobs=False,
+        full_name="",
+        thread_key=thread_key,
+    )
+    if fb_struct.get("credits_exhausted") or _has_usable_results(fb_struct, "people"):
+        return fb_struct
+    fb_web = _web_search_linkedin_people(clean_query, lim=lim, thread_key=thread_key)
+    if fb_web.get("credits_exhausted") or _has_usable_results(fb_web, "people"):
+        return fb_web
+    return single
+
+
+def _people_search_structured_waterfall(
+    *,
+    lim: int,
+    norm_titles: list[str],
+    exclude_titles: list[str] | None,
+    dom: str,
+    company_name: str,
+    industries: list[str] | None,
+    exclude_industries: list[str] | None,
+    norm_hc: list[str],
+    locations: list[str] | None,
+    clean_locs: list[str],
+    effective_keywords: str,
+    posted_on_linkedin: bool,
+    recently_changed_jobs: bool,
+    full_name: str,
+    thread_key: str,
+) -> dict[str, Any]:
+    single = _single_people_lookup(
+        lim=lim,
+        norm_titles=norm_titles,
+        exclude_titles=exclude_titles,
+        dom=dom,
+        company_name=company_name,
+        industries=industries,
+        exclude_industries=exclude_industries,
+        norm_hc=norm_hc,
+        locations=locations,
+        keywords=effective_keywords,
+        posted_on_linkedin=posted_on_linkedin,
+        recently_changed_jobs=recently_changed_jobs,
+        full_name=full_name,
+        thread_key=thread_key,
+    )
+    if single.get("credits_exhausted") or _has_usable_results(single, "people"):
+        return single
+    fallback_q = " ".join(
+        p for p in (
+            full_name,
+            " ".join(norm_titles[:3]),
+            company_name or dom,
+            effective_keywords,
+            " ".join(clean_locs[:2]),
+        )
+        if p
+    ).strip()
+    if fallback_q and not full_name:
+        fb_exa = _exa_people_lookup(fallback_q, lim=lim, thread_key=thread_key)
+        if fb_exa.get("credits_exhausted") or _has_usable_results(fb_exa, "people"):
+            return fb_exa
+    if full_name or fallback_q:
+        fb_web = _web_search_linkedin_people(
+            fallback_q, full_name=full_name, company_name=company_name or dom, lim=lim, thread_key=thread_key,
+        )
+        if fb_web.get("credits_exhausted") or _has_usable_results(fb_web, "people"):
+            return fb_web
+    return single
+
+
+def _persist_people_search_results(
+    single: dict[str, Any],
+    *,
+    source_query: str,
+    append: bool,
+    campaign: str,
+    thread_key: str,
+) -> dict[str, Any]:
+    people = list(single.get("people") or [])
+    saved_meta: dict[str, Any] = {}
+    if people:
+        saved_meta = save_active_list(
+            thread_key=thread_key,
+            list_name=f"{campaign.strip() or 'People'} ({len(people)})",
+            list_kind="people",
+            rows=people,
+            source_query=source_query,
+            append=bool(append or campaign),
+            campaign=campaign,
+        )
+    total_saved = int(saved_meta.get("count") or len(people))
+    return {
+        "ok": True,
+        "source": single.get("source", "treg.people.search"),
+        "count": len(people),
+        "total_saved_in_list": total_saved,
+        "campaign_key": saved_meta.get("campaign_key", ""),
+        "cache_hit": bool(single.get("cache_hit")),
+        "csv_recommended": total_saved > 100,
+        "estimated_cost_usd": single.get("estimated_cost_usd", 0.0),
+        "actual_cost_usd": single.get("actual_cost_usd", 0.0),
+        "people": people[:30],
+        "note": (
+            f"Saved to active list ({total_saved} total rows; auto-merged within active batch). "
+            "Present up to 20 leads inline (paginate if >20; do NOT export CSV unless >100 leads or explicitly asked)."
+        ),
+    }
+
+
 def people_search(
     *,
     query: str = "",
@@ -1443,39 +1592,9 @@ def people_search(
         )
 
     if clean_query and not has_structured_filters:
-        single = _exa_people_lookup(clean_query, lim=lim, thread_key=thread_key)
-        if single.get("credits_exhausted"):
-            return single
-        if not single.get("ok") or not single.get("people"):
-            fb_struct = _single_people_lookup(
-                lim=lim,
-                norm_titles=[],
-                exclude_titles=None,
-                dom="",
-                company_name="",
-                industries=None,
-                exclude_industries=None,
-                norm_hc=[],
-                locations=None,
-                keywords=clean_query,
-                posted_on_linkedin=False,
-                recently_changed_jobs=False,
-                full_name="",
-                thread_key=thread_key,
-            )
-            if fb_struct.get("credits_exhausted"):
-                return fb_struct
-            if fb_struct.get("ok") and fb_struct.get("people"):
-                single = fb_struct
-        if not single.get("ok") or not single.get("people"):
-            fb_web = _web_search_linkedin_people(clean_query, lim=lim, thread_key=thread_key)
-            if fb_web.get("credits_exhausted"):
-                return fb_web
-            if fb_web.get("ok") and fb_web.get("people"):
-                single = fb_web
+        single = _people_search_semantic_waterfall(clean_query, lim=lim, thread_key=thread_key)
     else:
-        effective_keywords = (keywords or "").strip() or clean_query
-        single = _single_people_lookup(
+        single = _people_search_structured_waterfall(
             lim=lim,
             norm_titles=norm_titles,
             exclude_titles=exclude_titles,
@@ -1485,71 +1604,22 @@ def people_search(
             exclude_industries=exclude_industries,
             norm_hc=norm_hc,
             locations=locations,
-            keywords=effective_keywords,
+            clean_locs=clean_locs,
+            effective_keywords=(keywords or "").strip() or clean_query,
             posted_on_linkedin=posted_on_linkedin,
             recently_changed_jobs=recently_changed_jobs,
             full_name=full_name,
             thread_key=thread_key,
         )
-        if single.get("credits_exhausted"):
-            return single
-        # Non-blocking waterfall: if structured search failed or returned 0, try Exa semantic -> Treg web search
-        if not single.get("ok") or not single.get("people"):
-            fallback_q = " ".join(
-                p for p in (
-                    full_name,
-                    " ".join(norm_titles[:3]),
-                    company_name or dom,
-                    effective_keywords,
-                    " ".join(clean_locs[:2]),
-                ) if p
-            ).strip()
-            if fallback_q and not full_name:
-                fb_exa = _exa_people_lookup(fallback_q, lim=lim, thread_key=thread_key)
-                if fb_exa.get("credits_exhausted"):
-                    return fb_exa
-                if fb_exa.get("ok") and fb_exa.get("people"):
-                    single = fb_exa
-            if (not single.get("ok") or not single.get("people")) and (full_name or fallback_q):
-                fb_web = _web_search_linkedin_people(
-                    fallback_q, full_name=full_name, company_name=company_name or dom, lim=lim, thread_key=thread_key,
-                )
-                if fb_web.get("credits_exhausted"):
-                    return fb_web
-                if fb_web.get("ok") and fb_web.get("people"):
-                    single = fb_web
     if not single.get("ok"):
         return single
-
-    people = list(single.get("people") or [])
-    saved_meta: dict[str, Any] = {}
-    if people:
-        saved_meta = save_active_list(
-            thread_key=thread_key,
-            list_name=f"{campaign.strip() or 'People'} ({len(people)})",
-            list_kind="people",
-            rows=people,
-            source_query=keywords or clean_query or ", ".join(norm_titles[:3]) or dom or full_name,
-            append=bool(append or campaign),
-            campaign=campaign,
-        )
-    total_saved = int(saved_meta.get("count") or len(people))
-    return {
-        "ok": True,
-        "source": single.get("source", "treg.people.search"),
-        "count": len(people),
-        "total_saved_in_list": total_saved,
-        "campaign_key": saved_meta.get("campaign_key", ""),
-        "cache_hit": bool(single.get("cache_hit")),
-        "csv_recommended": total_saved > 100,
-        "estimated_cost_usd": single.get("estimated_cost_usd", 0.0),
-        "actual_cost_usd": single.get("actual_cost_usd", 0.0),
-        "people": people[:30],
-        "note": (
-            f"Saved to active list ({total_saved} total rows; auto-merged within active batch). "
-            "Present up to 20 leads inline (paginate if >20; do NOT export CSV unless >100 leads or explicitly asked)."
-        ),
-    }
+    return _persist_people_search_results(
+        single,
+        source_query=keywords or clean_query or ", ".join(norm_titles[:3]) or dom or full_name,
+        append=append,
+        campaign=campaign,
+        thread_key=thread_key,
+    )
 
 
 def _build_company_search_request(
@@ -1831,6 +1901,110 @@ def _exa_company_lookup(query: str, *, lim: int, thread_key: str) -> dict[str, A
     }
 
 
+def _company_search_semantic_waterfall(clean_query: str, *, lim: int, thread_key: str) -> dict[str, Any]:
+    single = _exa_company_lookup(clean_query, lim=lim, thread_key=thread_key)
+    if single.get("credits_exhausted") or _has_usable_results(single, "companies"):
+        return single
+    fb_struct = _single_company_lookup(
+        lim=lim,
+        industries=None,
+        norm_hc=[],
+        locations=None,
+        technologies=None,
+        keywords=clean_query,
+        min_revenue_usd=None,
+        max_revenue_usd=None,
+        thread_key=thread_key,
+    )
+    if fb_struct.get("credits_exhausted") or _has_usable_results(fb_struct, "companies"):
+        return fb_struct
+    fb_web = _web_search_linkedin_companies(clean_query, lim=lim, thread_key=thread_key)
+    if fb_web.get("credits_exhausted") or _has_usable_results(fb_web, "companies"):
+        return fb_web
+    return single
+
+
+def _company_search_structured_waterfall(
+    *,
+    lim: int,
+    industries: list[str] | None,
+    norm_hc: list[str],
+    locations: list[str] | None,
+    clean_locs: list[str],
+    technologies: list[str] | None,
+    effective_keywords: str,
+    min_revenue_usd: int | None,
+    max_revenue_usd: int | None,
+    thread_key: str,
+) -> dict[str, Any]:
+    single = _single_company_lookup(
+        lim=lim,
+        industries=industries,
+        norm_hc=norm_hc,
+        locations=locations,
+        technologies=technologies,
+        keywords=effective_keywords,
+        min_revenue_usd=min_revenue_usd,
+        max_revenue_usd=max_revenue_usd,
+        thread_key=thread_key,
+    )
+    if single.get("credits_exhausted") or _has_usable_results(single, "companies"):
+        return single
+    fb_q = " ".join(
+        p for p in (
+            effective_keywords,
+            " ".join((industries or [])[:2]),
+            " ".join(clean_locs[:2]),
+            " ".join((technologies or [])[:2]),
+        )
+        if p
+    ).strip()
+    if not fb_q:
+        return single
+    fb_exa = _exa_company_lookup(fb_q, lim=lim, thread_key=thread_key)
+    if fb_exa.get("credits_exhausted") or _has_usable_results(fb_exa, "companies"):
+        return fb_exa
+    fb_web = _web_search_linkedin_companies(fb_q, lim=lim, thread_key=thread_key)
+    if fb_web.get("credits_exhausted") or _has_usable_results(fb_web, "companies"):
+        return fb_web
+    return single
+
+
+def _persist_company_search_results(
+    single: dict[str, Any],
+    *,
+    source_query: str,
+    append: bool,
+    campaign: str,
+    thread_key: str,
+) -> dict[str, Any]:
+    companies = list(single.get("companies") or [])
+    saved_meta: dict[str, Any] = {}
+    if companies:
+        saved_meta = save_active_list(
+            thread_key=thread_key,
+            list_name=f"{campaign.strip() or 'Companies'} ({len(companies)})",
+            list_kind="companies",
+            rows=companies,
+            source_query=source_query,
+            append=bool(append or campaign),
+            campaign=campaign,
+        )
+    total_saved = int(saved_meta.get("count") or len(companies))
+    return {
+        "ok": True,
+        "source": single.get("source", "treg.companies.search"),
+        "count": len(companies),
+        "total_saved_in_list": total_saved,
+        "campaign_key": saved_meta.get("campaign_key", ""),
+        "cache_hit": bool(single.get("cache_hit")),
+        "csv_recommended": total_saved > 100,
+        "estimated_cost_usd": single.get("estimated_cost_usd", 0.0),
+        "actual_cost_usd": single.get("actual_cost_usd", 0.0),
+        "companies": companies[:30],
+    }
+
+
 def company_search(
     *,
     query: str = "",
@@ -1868,104 +2042,38 @@ def company_search(
         )
 
     clean_locs = _clean_geo_locations(locations)
-    has_structured_company_filters = bool(
-        industries
-        or norm_hc
-        or clean_locs
-        or technologies
-        or min_revenue_usd is not None
-        or max_revenue_usd is not None
-    )
+    has_structured_company_filters = any((
+        industries,
+        norm_hc,
+        clean_locs,
+        technologies,
+        min_revenue_usd is not None,
+        max_revenue_usd is not None,
+    ))
     if clean_query and not has_structured_company_filters:
-        single = _exa_company_lookup(clean_query, lim=lim, thread_key=thread_key)
-        if single.get("credits_exhausted"):
-            return single
-        if not single.get("ok") or not single.get("companies"):
-            fb_struct = _single_company_lookup(
-                lim=lim,
-                industries=None,
-                norm_hc=[],
-                locations=None,
-                technologies=None,
-                keywords=clean_query,
-                min_revenue_usd=None,
-                max_revenue_usd=None,
-                thread_key=thread_key,
-            )
-            if fb_struct.get("credits_exhausted"):
-                return fb_struct
-            if fb_struct.get("ok") and fb_struct.get("companies"):
-                single = fb_struct
-        if not single.get("ok") or not single.get("companies"):
-            fb_web = _web_search_linkedin_companies(clean_query, lim=lim, thread_key=thread_key)
-            if fb_web.get("credits_exhausted"):
-                return fb_web
-            if fb_web.get("ok") and fb_web.get("companies"):
-                single = fb_web
+        single = _company_search_semantic_waterfall(clean_query, lim=lim, thread_key=thread_key)
     else:
-        effective_keywords = (keywords or "").strip() or clean_query
-        single = _single_company_lookup(
+        single = _company_search_structured_waterfall(
             lim=lim,
             industries=industries,
             norm_hc=norm_hc,
             locations=locations,
+            clean_locs=clean_locs,
             technologies=technologies,
-            keywords=effective_keywords,
+            effective_keywords=(keywords or "").strip() or clean_query,
             min_revenue_usd=min_revenue_usd,
             max_revenue_usd=max_revenue_usd,
             thread_key=thread_key,
         )
-        if single.get("credits_exhausted"):
-            return single
-        if not single.get("ok") or not single.get("companies"):
-            fb_q = " ".join(
-                p for p in (
-                    effective_keywords,
-                    " ".join((industries or [])[:2]),
-                    " ".join(clean_locs[:2]),
-                    " ".join((technologies or [])[:2]),
-                ) if p
-            ).strip()
-            if fb_q:
-                fb_exa = _exa_company_lookup(fb_q, lim=lim, thread_key=thread_key)
-                if fb_exa.get("credits_exhausted"):
-                    return fb_exa
-                if fb_exa.get("ok") and fb_exa.get("companies"):
-                    single = fb_exa
-                if not single.get("ok") or not single.get("companies"):
-                    fb_web = _web_search_linkedin_companies(fb_q, lim=lim, thread_key=thread_key)
-                    if fb_web.get("credits_exhausted"):
-                        return fb_web
-                    if fb_web.get("ok") and fb_web.get("companies"):
-                        single = fb_web
     if not single.get("ok"):
         return single
-
-    companies = list(single.get("companies") or [])
-    saved_meta: dict[str, Any] = {}
-    if companies:
-        saved_meta = save_active_list(
-            thread_key=thread_key,
-            list_name=f"{campaign.strip() or 'Companies'} ({len(companies)})",
-            list_kind="companies",
-            rows=companies,
-            source_query=keywords or clean_query or ", ".join((industries or [])[:3]),
-            append=bool(append or campaign),
-            campaign=campaign,
-        )
-    total_saved = int(saved_meta.get("count") or len(companies))
-    return {
-        "ok": True,
-        "source": single.get("source", "treg.companies.search"),
-        "count": len(companies),
-        "total_saved_in_list": total_saved,
-        "campaign_key": saved_meta.get("campaign_key", ""),
-        "cache_hit": bool(single.get("cache_hit")),
-        "csv_recommended": total_saved > 100,
-        "estimated_cost_usd": single.get("estimated_cost_usd", 0.0),
-        "actual_cost_usd": single.get("actual_cost_usd", 0.0),
-        "companies": companies[:30],
-    }
+    return _persist_company_search_results(
+        single,
+        source_query=keywords or clean_query or ", ".join((industries or [])[:3]),
+        append=append,
+        campaign=campaign,
+        thread_key=thread_key,
+    )
 
 
 def company_enrich(*, domain: str = "", company_name: str = "", thread_key: str = "default") -> dict[str, Any]:
@@ -2780,6 +2888,47 @@ def _check_person_enrich_preconditions(
     return None
 
 
+def _resolve_missing_linkedin_via_web(
+    person: dict[str, Any],
+    *,
+    full_name: str,
+    dom: str,
+    li: str,
+    deadline: float,
+    credits_stop: threading.Event,
+    thread_key: str,
+) -> tuple[str, dict[str, Any] | None]:
+    if dom or li or person.get("email") or len(full_name.split()) < 2:
+        return li, None
+    if credits_stop.is_set() or time.monotonic() >= deadline:
+        return li, None
+    comp_hint = str(person.get("company") or person.get("company_name") or "").strip()
+    web_hit = _web_search_linkedin_people(
+        f"{full_name} {comp_hint}".strip(),
+        full_name=full_name,
+        company_name=comp_hint,
+        lim=3,
+        thread_key=thread_key,
+    )
+    if web_hit.get("credits_exhausted"):
+        credits_stop.set()
+        return li, web_hit
+    if web_hit.get("ok") and web_hit.get("people"):
+        first_match = web_hit["people"][0]
+        if first_match.get("linkedin_url"):
+            person["linkedin_url"] = first_match["linkedin_url"]
+            return first_match["linkedin_url"], None
+    return li, None
+
+
+def _cache_enriched_person(person: dict[str, Any], orig_ckey: str, *, li: str, dom: str, full_name: str) -> None:
+    ttl = TTL_PHONE_SEC if person.get("phone") else TTL_EMAIL_SEC
+    cache_put(orig_ckey, "person", person, ttl_sec=ttl)
+    new_ckey = make_identity_key("person", linkedin_url=li, domain=dom, full_name=full_name)
+    if new_ckey != orig_ckey:
+        cache_put(new_ckey, "person", person, ttl_sec=ttl)
+
+
 def _enrich_single_person(
     person_in: dict[str, Any],
     *,
@@ -2794,27 +2943,13 @@ def _enrich_single_person(
     person = dict(person_in)
     delta = _empty_enrich_stats(total=1)
     full_name, first, last, dom, li = _parse_person_identity(person)
-    orig_ckey = make_identity_key("person", linkedin_url=li, domain=dom, full_name=full_name)
 
-    # Waterfall before giving up on missing identifiers: resolve LinkedIn URL via treg.web.search if we have full_name (+ company)
-    if not dom and not li and not person.get("email") and full_name and len(full_name.split()) >= 2 and not credits_stop.is_set() and time.monotonic() < deadline:
-        comp_hint = str(person.get("company") or person.get("company_name") or "").strip()
-        web_hit = _web_search_linkedin_people(
-            f"{full_name} {comp_hint}".strip(),
-            full_name=full_name,
-            company_name=comp_hint,
-            lim=3,
-            thread_key=thread_key,
-        )
-        if web_hit.get("credits_exhausted"):
-            credits_stop.set()
-            return person, delta, web_hit
-        if web_hit.get("ok") and web_hit.get("people"):
-            first_match = web_hit["people"][0]
-            if first_match.get("linkedin_url"):
-                person["linkedin_url"] = first_match["linkedin_url"]
-                li = first_match["linkedin_url"]
-                orig_ckey = make_identity_key("person", linkedin_url=li, domain=dom, full_name=full_name)
+    li, web_err = _resolve_missing_linkedin_via_web(
+        person, full_name=full_name, dom=dom, li=li, deadline=deadline, credits_stop=credits_stop, thread_key=thread_key
+    )
+    if web_err is not None:
+        return person, delta, web_err
+    orig_ckey = make_identity_key("person", linkedin_url=li, domain=dom, full_name=full_name)
 
     early = _check_person_enrich_preconditions(
         person, delta, orig_ckey,
@@ -2825,7 +2960,6 @@ def _enrich_single_person(
         return early
     full_name, first, last, dom, li = _parse_person_identity(person)
 
-    # Only run upfront profile enrichment when NOT doing fast email lookup or when name is missing
     if (not find_email or not full_name) and not person.get("email"):
         cerr = _enrich_person_profile(person, li, dom, full_name, deadline=deadline, credits_stop=credits_stop, thread_key=thread_key)
         if cerr is not None:
@@ -2849,11 +2983,7 @@ def _enrich_single_person(
     if cerr is not None:
         return person, delta, cerr
 
-    ttl = TTL_PHONE_SEC if person.get("phone") else TTL_EMAIL_SEC
-    cache_put(orig_ckey, "person", person, ttl_sec=ttl)
-    new_ckey = make_identity_key("person", linkedin_url=li, domain=dom, full_name=full_name)
-    if new_ckey != orig_ckey:
-        cache_put(new_ckey, "person", person, ttl_sec=ttl)
+    _cache_enriched_person(person, orig_ckey, li=li, dom=dom, full_name=full_name)
     return person, delta, None
 
 
@@ -2965,6 +3095,112 @@ def _aggregate_enrichment_results(
     return enriched, credits_err
 
 
+def _empty_enrichment_response(
+    *,
+    people: list[dict[str, Any]] | None,
+    use_active_list: bool,
+    skip_already_enriched: bool,
+    campaign: str,
+    list_key: str,
+    thread_key: str,
+) -> dict[str, Any]:
+    if people and not (use_active_list or campaign or list_key):
+        return {
+            "ok": False,
+            "error": (
+                "Provided 'people' entries had no usable identifiers (full_name, linkedin_url, company_domain, or email). "
+                "Prefer passing campaign, list_key, or use_active_list=true (after ls_active_list_manage save_shortlist) "
+                "to enrich saved contacts directly."
+            ),
+        }
+    if skip_already_enriched and (use_active_list or campaign or list_key):
+        target_key = list_key.strip() or (normalize_campaign_key(campaign, "") if campaign else "")
+        existing = get_active_list_for_chat(thread_key, list_key=target_key)
+        if existing and existing.get("rows"):
+            return {
+                "ok": True,
+                "already_complete": True,
+                "count": 0,
+                "total_saved_in_list": len(existing["rows"]),
+                "list_key": str(existing.get("thread_key") or target_key or thread_key),
+                "note": "All rows in this list already have terminal email statuses; stop enriching and present your results.",
+            }
+    return {"ok": False, "error": "No people provided and no matching active/campaign people list found."}
+
+
+def _persist_enriched_contacts(
+    enriched: list[dict[str, Any]],
+    *,
+    resolved_list_key: str,
+    thread_key: str,
+    campaign: str,
+) -> int:
+    list_name = f"{campaign.strip() or 'Enriched'} ({len(enriched)})"
+    saved_meta = save_active_list(
+        thread_key=resolved_list_key or thread_key,
+        list_name=list_name,
+        list_kind="people",
+        rows=enriched,
+        source_query="enrichment",
+        append=True,
+        prefer_incoming=True,
+        campaign=campaign,
+    )
+    if resolved_list_key and resolved_list_key != thread_key:
+        save_active_list(
+            thread_key=thread_key,
+            list_name=list_name,
+            list_kind="people",
+            rows=enriched,
+            source_query="enrichment",
+            append=True,
+            prefer_incoming=True,
+        )
+    return int(saved_meta.get("count") or len(enriched))
+
+
+def _build_enrichment_response(
+    *,
+    enriched: list[dict[str, Any]],
+    stats: dict[str, int],
+    total_saved: int,
+    actual_cost_usd: float,
+    resolved_list_key: str,
+    thread_key: str,
+    credits_err: dict[str, Any] | None,
+) -> dict[str, Any]:
+    timeout_note = (
+        f" Note: {stats['skipped_timeout']} rows hit this batch's time budget and remain untouched for resuming; "
+        "report these live progress counts to the user (and check any mid-run user message) before launching another long pass."
+        if stats.get("skipped_timeout")
+        else ""
+    )
+    out_payload: dict[str, Any] = {
+        "ok": True,
+        "stats": stats,
+        "count": len(enriched),
+        "total_saved_in_list": total_saved,
+        "actual_cost_usd": actual_cost_usd,
+        "list_key": resolved_list_key or thread_key,
+        "csv_recommended": total_saved > 100,
+        "people": enriched[:30],
+        "note": (
+            f"Enriched {len(enriched)} contacts and merged into saved list ({total_saved} total rows preserved). "
+            "Only addresses marked 'deliverable' are verified deliverable. 'catch_all', 'needs_domain_or_linkedin', "
+            "'company_page_skipped', and 'not_found' are reported separately."
+            + timeout_note
+        ),
+    }
+    if credits_err is not None:
+        out_payload["credits_exhausted"] = True
+        out_payload["provider"] = "treg.to"
+        out_payload["billing_url"] = TREG_BILLING_URL
+        out_payload["credits_warning"] = (
+            credits_err.get("message") or f"Data credits on treg.to are exhausted. Top up at {TREG_BILLING_URL}"
+        )
+    return out_payload
+
+
 def enrich_contacts(
     *,
     people: list[dict[str, Any]] | None = None,
@@ -2991,28 +3227,14 @@ def enrich_contacts(
         verify_email=verify_email,
     )
     if not rows:
-        if people and not (use_active_list or campaign or list_key):
-            return {
-                "ok": False,
-                "error": (
-                    "Provided 'people' entries had no usable identifiers (full_name, linkedin_url, company_domain, or email). "
-                    "Prefer passing campaign, list_key, or use_active_list=true (after ls_active_list_manage save_shortlist) "
-                    "to enrich saved contacts directly."
-                ),
-            }
-        if skip_already_enriched and (use_active_list or campaign or list_key):
-            target_key = list_key.strip() or (normalize_campaign_key(campaign, "") if campaign else "")
-            existing = get_active_list_for_chat(thread_key, list_key=target_key)
-            if existing and existing.get("rows"):
-                return {
-                    "ok": True,
-                    "already_complete": True,
-                    "count": 0,
-                    "total_saved_in_list": len(existing["rows"]),
-                    "list_key": str(existing.get("thread_key") or target_key or thread_key),
-                    "note": "All rows in this list already have terminal email statuses; stop enriching and present your results.",
-                }
-        return {"ok": False, "error": "No people provided and no matching active/campaign people list found."}
+        return _empty_enrichment_response(
+            people=people,
+            use_active_list=use_active_list,
+            skip_already_enriched=skip_already_enriched,
+            campaign=campaign,
+            list_key=list_key,
+            thread_key=thread_key,
+        )
 
     active_icp = (list_icps() or {}).get("active_icp") or {}
     icp_geos = list(active_icp.get("geos") or []) if isinstance(active_icp, dict) else []
@@ -3028,55 +3250,18 @@ def enrich_contacts(
     if credits_err is not None and not any(stats[k] for k in ("deliverable", "catch_all", "cache_hits", "phones_found")):
         return credits_err
 
-    # Merge enriched fields IN PLACE into the active/campaign list so untouched rows are never wiped.
-    saved_meta = save_active_list(
-        thread_key=resolved_list_key or thread_key,
-        list_name=f"{campaign.strip() or 'Enriched'} ({len(enriched)})",
-        list_kind="people",
-        rows=enriched,
-        source_query="enrichment",
-        append=True,
-        prefer_incoming=True,
-        campaign=campaign,
+    total_saved = _persist_enriched_contacts(
+        enriched, resolved_list_key=resolved_list_key, thread_key=thread_key, campaign=campaign
     )
-    if resolved_list_key and resolved_list_key != thread_key:
-        save_active_list(
-            thread_key=thread_key,
-            list_name=f"{campaign.strip() or 'Enriched'} ({len(enriched)})",
-            list_kind="people",
-            rows=enriched,
-            source_query="enrichment",
-            append=True,
-            prefer_incoming=True,
-        )
-    total_saved = int(saved_meta.get("count") or len(enriched))
-    out_payload: dict[str, Any] = {
-        "ok": True,
-        "stats": stats,
-        "count": len(enriched),
-        "total_saved_in_list": total_saved,
-        "actual_cost_usd": actual_cost_usd,
-        "list_key": resolved_list_key or thread_key,
-        "csv_recommended": total_saved > 100,
-        "people": enriched[:30],
-        "note": (
-            f"Enriched {len(enriched)} contacts and merged into saved list ({total_saved} total rows preserved). "
-            "Only addresses marked 'deliverable' are verified deliverable. 'catch_all', 'needs_domain_or_linkedin', "
-            "'company_page_skipped', and 'not_found' are reported separately."
-            + (
-                f" Note: {stats['skipped_timeout']} rows hit this batch's time budget and remain untouched for resuming; "
-                "report these live progress counts to the user (and check any mid-run user message) before launching another long pass."
-                if stats.get("skipped_timeout")
-                else ""
-            )
-        ),
-    }
-    if credits_err is not None:
-        out_payload["credits_exhausted"] = True
-        out_payload["provider"] = "treg.to"
-        out_payload["billing_url"] = TREG_BILLING_URL
-        out_payload["credits_warning"] = credits_err.get("message") or f"Data credits on treg.to are exhausted. Top up at {TREG_BILLING_URL}"
-    return out_payload
+    return _build_enrichment_response(
+        enriched=enriched,
+        stats=stats,
+        total_saved=total_saved,
+        actual_cost_usd=actual_cost_usd,
+        resolved_list_key=resolved_list_key,
+        thread_key=thread_key,
+        credits_err=credits_err,
+    )
 
 
 def _utc_iso_from_ts(ts: Any) -> str:
@@ -3573,6 +3758,47 @@ def _has_explicit_social_scope(
     return bool(cluster_names and any(str(c).strip() for c in cluster_names))
 
 
+def _clean_plan_queries(items: list[str], *, allow: bool) -> list[str]:
+    if not allow:
+        return []
+    return [q.strip() for q in items if q.strip()][:6]
+
+
+def _merge_social_scope_plan(
+    plan: Any,
+    *,
+    has_explicit_scope: bool,
+    nl_prompt: str,
+    query: str,
+    queries: list[str] | None,
+    use_icp_clusters: bool,
+    cluster_names: list[str] | None,
+    platform: str,
+    time_window: str,
+    intent_context: str,
+    verified_only: bool,
+    language: str,
+) -> tuple[str, list[str] | None, bool, list[str] | None, str, str, str, bool, str, list[str], list[str]]:
+    eff_use_clusters = use_icp_clusters or (not has_explicit_scope and bool(plan.use_icp_clusters))
+    eff_clusters = cluster_names or (list(plan.cluster_names) if eff_use_clusters and plan.cluster_names else None)
+    use_custom_plan_q = not has_explicit_scope and not eff_use_clusters
+    eff_intent = (intent_context or "").strip() or plan.intent_context or nl_prompt[:300]
+    eff_lang = (language or "").strip() or (plan.language or "").strip()
+    return (
+        query,
+        queries,
+        eff_use_clusters,
+        eff_clusters,
+        platform or plan.platform or "both",
+        time_window or plan.time_window or "7d",
+        eff_intent,
+        verified_only or bool(plan.verified_only),
+        eff_lang,
+        _clean_plan_queries(plan.x_queries, allow=use_custom_plan_q),
+        _clean_plan_queries(plan.linkedin_queries, allow=use_custom_plan_q),
+    )
+
+
 def _resolve_llm_social_scope(
     *,
     user_prompt: str,
@@ -3597,26 +3823,25 @@ def _resolve_llm_social_scope(
     )
     if not nl_prompt:
         return default_tuple
-
     plan = build_social_search_scope_with_llm(
         nl_prompt, active_icp=active_icp,
         explicit_platform=platform, explicit_time_window=time_window,
     )
     if plan is None:
         return default_tuple
-
-    eff_use_clusters = use_icp_clusters or (not has_explicit_scope and bool(plan.use_icp_clusters))
-    eff_clusters = cluster_names or (list(plan.cluster_names) if eff_use_clusters and plan.cluster_names else None)
-    llm_x = [q.strip() for q in plan.x_queries if q.strip()][:6] if (not has_explicit_scope and not eff_use_clusters) else []
-    llm_li = [q.strip() for q in plan.linkedin_queries if q.strip()][:6] if (not has_explicit_scope and not eff_use_clusters) else []
-    return (
-        query, queries, eff_use_clusters, eff_clusters,
-        platform or plan.platform or "both",
-        time_window or plan.time_window or "7d",
-        (intent_context or "").strip() or plan.intent_context or nl_prompt[:300],
-        verified_only or bool(plan.verified_only),
-        (language or "").strip() or (plan.language or "").strip(),
-        llm_x, llm_li,
+    return _merge_social_scope_plan(
+        plan,
+        has_explicit_scope=has_explicit_scope,
+        nl_prompt=nl_prompt,
+        query=query,
+        queries=queries,
+        use_icp_clusters=use_icp_clusters,
+        cluster_names=cluster_names,
+        platform=platform,
+        time_window=time_window,
+        intent_context=intent_context,
+        verified_only=verified_only,
+        language=language,
     )
 
 
@@ -3640,6 +3865,41 @@ def _merge_llm_compiled_queries(
                 li_queries.append(q)
                 seen_li.add(q.lower())
     return x_queries, li_queries
+
+
+def _filter_and_dedupe_social_rows(
+    x_raw: list[dict[str, Any]],
+    li_raw: list[dict[str, Any]],
+    *,
+    verified_only: bool,
+    dedupe_seen: bool,
+    seen_lookback_days: int,
+    exclude_company_pages: bool,
+    exclude_hiring: bool,
+    exclude_vendor_bait: bool,
+    icp_geos: list[str],
+) -> tuple[list[dict[str, Any]], list[dict[str, Any]], list[dict[str, Any]], dict[str, Any]]:
+    deduped_raw = merge_lead_rows([], _interleave_social_rows(x_raw, li_raw))
+    dropped_unverified = 0
+    if verified_only and deduped_raw:
+        before_ver = len(deduped_raw)
+        deduped_raw = [r for r in deduped_raw if bool(r.get("verified"))]
+        dropped_unverified = before_ver - len(deduped_raw)
+    working, dropped_seen = (
+        filter_unseen_leads(deduped_raw, lookback_days=seen_lookback_days)
+        if dedupe_seen and deduped_raw
+        else (deduped_raw, 0)
+    )
+    stage1_leads, stage1_stats = deterministic_prefilter_leads(
+        working,
+        exclude_company_pages=exclude_company_pages,
+        exclude_hiring=exclude_hiring,
+        exclude_vendor_bait=exclude_vendor_bait,
+        icp_geos=icp_geos,
+    )
+    stage1_stats["dropped_seen"] = dropped_seen
+    stage1_stats["dropped_unverified"] = dropped_unverified
+    return deduped_raw, working, stage1_leads, stage1_stats
 
 
 def social_search(
@@ -3714,27 +3974,17 @@ def social_search(
     if not sources and errors:
         return {"ok": False, "error": "; ".join(errors)}
 
-    deduped_raw = merge_lead_rows([], _interleave_social_rows(x_raw, li_raw))
-    dropped_unverified = 0
-    if verified_only and deduped_raw:
-        before_ver = len(deduped_raw)
-        deduped_raw = [r for r in deduped_raw if bool(r.get("verified"))]
-        dropped_unverified = before_ver - len(deduped_raw)
-    working, dropped_seen = (
-        filter_unseen_leads(deduped_raw, lookback_days=seen_lookback_days)
-        if dedupe_seen and deduped_raw
-        else (deduped_raw, 0)
-    )
-    stage1_leads, stage1_stats = deterministic_prefilter_leads(
-        working,
+    deduped_raw, working, stage1_leads, stage1_stats = _filter_and_dedupe_social_rows(
+        x_raw,
+        li_raw,
+        verified_only=verified_only,
+        dedupe_seen=dedupe_seen,
+        seen_lookback_days=seen_lookback_days,
         exclude_company_pages=exclude_company_pages,
         exclude_hiring=exclude_hiring,
         exclude_vendor_bait=exclude_vendor_bait,
         icp_geos=icp_geos,
     )
-    stage1_stats["dropped_seen"] = dropped_seen
-    stage1_stats["dropped_unverified"] = dropped_unverified
-
     final_leads, score_meta, saved_total = _score_and_persist_social_leads(
         working=working, stage1_leads=stage1_leads, active_icp=active_icp, icp_slot=icp_slot,
         used_clusters=used_clusters, raw_queries=raw_queries or llm_x_queries or llm_li_queries,

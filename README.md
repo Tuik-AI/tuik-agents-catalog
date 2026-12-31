@@ -137,7 +137,7 @@ Every agent works in any language. Pick from 29 built-in languages during setup 
 
 ---
 
-How this stays free forever: some optional server and API links below are partner links (at no extra cost to you), and companies hire us at [tuik.ai](https://tuik.ai) for custom private builds. Everything here is MIT-licensed and works with any server or direct signup.
+How this stays free forever: some server and tool links below are partner links (at no extra cost to you), and companies hire us at [tuik.ai](https://tuik.ai) for custom private builds. Everything here is MIT-licensed and works with any server or direct signup.
 
 ## 🖥️ Do you need a 24/7 cloud server?
 

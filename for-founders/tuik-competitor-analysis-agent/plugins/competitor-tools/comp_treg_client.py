@@ -59,24 +59,27 @@ def _credits_exhausted(provider: str) -> dict[str, Any]:
     }
 
 
+def _is_treg_error_payload(data: dict[str, Any], upstream_status: Any) -> bool:
+    explicit_fail = data.get("ok") is False or data.get("success") is False
+    has_payload_key = any(k in data and data.get(k) not in (None, "", [], {}) for k in _DATA_PAYLOAD_KEYS)
+    error_only = bool(data.get("error")) and not has_payload_key
+    is_5xx = isinstance(upstream_status, int) and upstream_status >= 500
+    return explicit_fail or error_only or is_5xx
+
+
 def _extract_treg_dict_error(
     endpoint: str,
     data: dict[str, Any],
     http_status: int,
 ) -> dict[str, Any] | None:
     upstream_status = data.get("status") if isinstance(data.get("status"), int) else data.get("status_code")
-    explicit_fail = data.get("ok") is False or data.get("success") is False
-    has_payload_key = any(k in data and data.get(k) not in (None, "", [], {}) for k in _DATA_PAYLOAD_KEYS)
-    error_only = bool(data.get("error")) and not has_payload_key
-    is_5xx = isinstance(upstream_status, int) and upstream_status >= 500
-    if not (explicit_fail or error_only or is_5xx):
+    if not _is_treg_error_payload(data, upstream_status):
         return None
     raw_err = _first(data, "error", "message", "detail", default=f"Upstream error ({upstream_status or http_status})")
     if isinstance(raw_err, dict):
         raw_err = _first(raw_err, "message", "error", "detail", default=str(raw_err))
     message = str(raw_err or "Upstream error")
-    low_msg = message.lower()
-    if upstream_status == 402 or data.get("code") == 402 or any(word in low_msg for word in _CREDIT_WORDS):
+    if upstream_status == 402 or data.get("code") == 402 or any(word in message.lower() for word in _CREDIT_WORDS):
         return _credits_exhausted("treg.to")
     return {
         "ok": False,
@@ -214,54 +217,88 @@ def _serp_candidate(item: dict[str, Any]) -> dict[str, Any]:
     }
 
 
+def _treg_similar_step(
+    domain: str,
+    limit: int,
+    candidates: list[dict[str, Any]],
+    sources_used: list[str],
+) -> dict[str, Any] | None:
+    if not domain:
+        return None
+    res = call_treg("treg.companies.similar", {"domain": domain, "limit": limit})
+    if res.get("credits_exhausted") or res.get("budget_reached"):
+        return res
+    if res.get("ok"):
+        sources_used.append("treg.companies.similar")
+        candidates.extend(_similar_candidate(item) for item in _unwrap_items(res.get("data")))
+    return None
+
+
+def _treg_serp_step(
+    search_q: str,
+    limit: int,
+    candidates: list[dict[str, Any]],
+    sources_used: list[str],
+) -> dict[str, Any] | None:
+    if not search_q or len(candidates) >= limit:
+        return None
+    serp = call_treg("treg.google.serp.organic", {"q": search_q, "num": min(10, limit + 4)})
+    if serp.get("credits_exhausted"):
+        return serp
+    if serp.get("budget_reached"):
+        if candidates:
+            return {
+                "ok": True,
+                "sources_used": sources_used,
+                "candidates": candidates[:limit],
+                "budget_reached": True,
+                "budget_notice": serp.get("error", ""),
+            }
+        return serp
+    if serp.get("ok"):
+        serp_items = _unwrap_items(serp.get("data"))[:limit]
+        if serp_items:
+            sources_used.append("treg.google.serp.organic")
+            candidates.extend(_serp_candidate(item) for item in serp_items)
+    return None
+
+
+def _treg_web_search_step(
+    search_q: str,
+    limit: int,
+    candidates: list[dict[str, Any]],
+    sources_used: list[str],
+) -> dict[str, Any] | None:
+    # Non-blocking waterfall fallback to treg.web.search if similar + SERP returned too few candidates
+    if not search_q or len(candidates) >= 2:
+        return None
+    web_res = call_treg(
+        "treg.web.search",
+        {"q": search_q, "limit": min(10, limit + 2)},
+        extra_headers={"X-Treg-Route-Max-Cost": "0.015"},
+    )
+    if web_res.get("credits_exhausted"):
+        return web_res
+    if web_res.get("ok"):
+        web_items = _unwrap_items(web_res.get("data"))[:limit]
+        if web_items:
+            sources_used.append("treg.web.search")
+            candidates.extend(_serp_candidate(item) for item in web_items)
+    return None
+
+
 def find_similar_via_treg(domain: str = "", query: str = "", limit: int = 8) -> dict[str, Any]:
     candidates: list[dict[str, Any]] = []
     sources_used: list[str] = []
-
-    if domain:
-        res = call_treg("treg.companies.similar", {"domain": domain, "limit": limit})
-        if res.get("credits_exhausted") or res.get("budget_reached"):
-            return res
-        if res.get("ok"):
-            sources_used.append("treg.companies.similar")
-            candidates.extend(_similar_candidate(item) for item in _unwrap_items(res.get("data")))
-
     search_q = query.strip() or (f"competitors and alternatives to {domain}" if domain else "")
-    if search_q and len(candidates) < limit:
-        serp = call_treg("treg.google.serp.organic", {"q": search_q, "num": min(10, limit + 4)})
-        if serp.get("credits_exhausted"):
-            return serp
-        if serp.get("budget_reached"):
-            if candidates:
-                return {
-                    "ok": True,
-                    "sources_used": sources_used,
-                    "candidates": candidates[:limit],
-                    "budget_reached": True,
-                    "budget_notice": serp.get("error", ""),
-                }
-            return serp
-        if serp.get("ok"):
-            serp_items = _unwrap_items(serp.get("data"))[:limit]
-            if serp_items:
-                sources_used.append("treg.google.serp.organic")
-                candidates.extend(_serp_candidate(item) for item in serp_items)
-
-    # Non-blocking waterfall fallback to treg.web.search if similar + SERP returned too few candidates
-    if search_q and len(candidates) < 2:
-        web_res = call_treg(
-            "treg.web.search",
-            {"q": search_q, "limit": min(10, limit + 2)},
-            extra_headers={"X-Treg-Route-Max-Cost": "0.015"},
-        )
-        if web_res.get("credits_exhausted"):
-            return web_res
-        if web_res.get("ok"):
-            web_items = _unwrap_items(web_res.get("data"))[:limit]
-            if web_items:
-                sources_used.append("treg.web.search")
-                candidates.extend(_serp_candidate(item) for item in web_items)
-
+    for step in (
+        lambda: _treg_similar_step(domain, limit, candidates, sources_used),
+        lambda: _treg_serp_step(search_q, limit, candidates, sources_used),
+        lambda: _treg_web_search_step(search_q, limit, candidates, sources_used),
+    ):
+        stop = step()
+        if stop is not None:
+            return stop
     return {"ok": True, "sources_used": sources_used, "candidates": candidates[:limit]}
 
 
@@ -280,6 +317,33 @@ def _company_profile(inner: dict[str, Any], *, domain: str, company_name: str, l
     }
 
 
+def _unwrap_inner_dict(raw: Any) -> dict[str, Any] | None:
+    if not isinstance(raw, dict):
+        return None
+    inner_data = raw.get("output") if isinstance(raw.get("output"), dict) else raw.get("data")
+    return inner_data if isinstance(inner_data, dict) else raw
+
+
+def _fallback_company_search(
+    profile: dict[str, Any], domain: str, company_name: str, sources: list[str]
+) -> dict[str, Any] | None:
+    search_pl = {"domain": domain, "limit": 3} if domain else {"name": company_name, "limit": 3}
+    sr = call_treg("treg.companies.search", search_pl, extra_headers={"X-Treg-Route-Max-Cost": "0.02"})
+    if sr.get("credits_exhausted") or sr.get("budget_reached"):
+        return sr
+    if not sr.get("ok"):
+        return None
+    items = _unwrap_items(sr.get("data"))
+    if not items:
+        return None
+    sources.append("treg.companies.search")
+    cand = _company_profile(items[0], domain=domain, company_name=company_name, linkedin_url="")
+    for k, v in cand.items():
+        if v and not profile.get(k):
+            profile[k] = v
+    return None
+
+
 def _enrich_company(profile: dict[str, Any], domain: str, company_name: str, sources: list[str]) -> dict[str, Any] | None:
     payload: dict[str, Any] = {}
     if domain:
@@ -295,26 +359,13 @@ def _enrich_company(profile: dict[str, Any], domain: str, company_name: str, sou
         return res
     if res.get("ok"):
         sources.append("treg.companies.enrich")
-        raw = res.get("data")
-        if isinstance(raw, dict):
-            inner_data = raw.get("output") if isinstance(raw.get("output"), dict) else raw.get("data")
-            inner = inner_data if isinstance(inner_data, dict) else raw
+        inner = _unwrap_inner_dict(res.get("data"))
+        if inner is not None:
             profile.update(_company_profile(inner, domain=domain, company_name=company_name, linkedin_url=""))
 
     # Fallback 1: treg.companies.search if enrich missed or returned minimal info
     if not profile.get("description") and not profile.get("linkedin_url"):
-        search_pl = {"domain": domain, "limit": 3} if domain else {"name": company_name, "limit": 3}
-        sr = call_treg("treg.companies.search", search_pl, extra_headers={"X-Treg-Route-Max-Cost": "0.02"})
-        if sr.get("credits_exhausted") or sr.get("budget_reached"):
-            return sr
-        if sr.get("ok"):
-            items = _unwrap_items(sr.get("data"))
-            if items:
-                sources.append("treg.companies.search")
-                cand = _company_profile(items[0], domain=domain, company_name=company_name, linkedin_url="")
-                for k, v in cand.items():
-                    if v and not profile.get(k):
-                        profile[k] = v
+        return _fallback_company_search(profile, domain, company_name, sources)
     return None
 
 

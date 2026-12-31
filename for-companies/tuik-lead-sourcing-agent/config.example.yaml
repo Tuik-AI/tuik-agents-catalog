@@ -64,6 +64,7 @@ agent:
     - memory
     - onboarding
     - project
+    - search
     - session_search
     - terminal
     - todo

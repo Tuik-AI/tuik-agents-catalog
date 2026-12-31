@@ -21,7 +21,9 @@ import contextlib
 import hashlib
 import logging
 import math
+import os
 from pathlib import Path
+import tempfile
 from typing import Any
 
 from PIL import Image, ImageChops, ImageDraw, ImageFilter, ImageFont
@@ -704,74 +706,81 @@ def _draw_houses_and_aspects(
     return Image.alpha_composite(img.convert("RGBA"), aspect_overlay).convert("RGB"), inner_planets
 
 
-def _draw_bottom_cards_and_legend(
+def _draw_synastry_bottom_cards(
     img: Any,
     chart_inner: dict[str, Any],
-    chart_outer: dict[str, Any] | None,
+    chart_outer: dict[str, Any],
     *,
     width: int,
-    cx: float,
+    y_top: float,
+    card_h: float,
+    margin_x: float,
+    font_card_kicker: Any,
+) -> None:
+    gap = 38.0
+    card_w = (width - 2 * margin_x - gap) / 2.0
+    pairs = (
+        (f"{chart_inner.get('name', 'Person A')} (inner)", chart_inner.get("big_three", {}), "Earth", INK_SEPIA, INK_SEPIA_SOFT),
+        (f"{chart_outer.get('name', 'Person B')} (outer)", chart_outer.get("big_three", {}), "Air", OUTER_INK_BLUE, (84, 118, 152)),
+    )
+    font_syn_val = _load_font(44, role="serif", weight=650)
+    for idx, (who, bdata, elem_wash, fg_c, out_c) in enumerate(pairs):
+        x0 = margin_x + idx * (card_w + gap)
+        x1 = x0 + card_w
+        poly = _rounded_rect_sketch_pts(x0, y_top, x1, y_top + card_h, 36.0, seed=600.0 + idx, amp=2.0)
+        _composite_watercolor_region(img, poly, elem_wash, variant_idx=20 + idx, bloom_strength=0.22)
+        draw = ImageDraw.Draw(img)
+        draw.line(poly, fill=out_c, width=4, joint="curve")
+        _draw_centered_text(draw, (x0 + x1) / 2.0, y_top + 56, who, font_card_kicker, fg_c)
+        sun_v = str(bdata.get("sun") or bdata.get("sol") or "")
+        moon_v = str(bdata.get("moon") or bdata.get("lua") or "")
+        asc_v = str(bdata.get("ascendant") or bdata.get("ascendente") or "")
+        _draw_centered_text(draw, (x0 + x1) / 2.0, y_top + 124, f"Sun {_short_pos(sun_v)}  ·  Moon {_short_pos(moon_v)}", font_syn_val, INK_SEPIA)
+        _draw_centered_text(draw, (x0 + x1) / 2.0, y_top + 178, f"Rising: {_short_pos(asc_v)}", font_syn_val, INK_SEPIA_SOFT)
+
+
+def _draw_single_bottom_cards(
+    img: Any,
+    b3: dict[str, Any],
+    *,
+    width: int,
+    y_top: float,
+    card_h: float,
+    margin_x: float,
     font_card_kicker: Any,
     font_card_val: Any,
-    font_legend: Any,
 ) -> None:
-    y_cards_top = 2378.0
-    card_h = 224.0
-    margin_x = 66.0
-    b3 = chart_inner.get("big_three", {})
-    outer_b3 = chart_outer.get("big_three") if isinstance(chart_outer, dict) else None
+    gap = 32.0
+    card_w = (width - 2 * margin_x - 2 * gap) / 3.0
+    pillars = (
+        ("SUN", _short_pos(str(b3.get("sun") or b3.get("sol") or ""))),
+        ("MOON", _short_pos(str(b3.get("moon") or b3.get("lua") or ""))),
+        ("RISING", _short_pos(str(b3.get("ascendant") or b3.get("ascendente") or ""))),
+    )
+    for idx, (kicker, val) in enumerate(pillars):
+        x0 = margin_x + idx * (card_w + gap)
+        x1 = x0 + card_w
+        sign_part = val.split(" ", 1)[1] if " " in val else ""
+        elem = SIGN_ELEMENT_MAP.get(sign_part, "Earth")
+        accent = ELEMENT_ACCENT.get(elem, INK_SEPIA_SOFT)
+        poly = _rounded_rect_sketch_pts(x0, y_top, x1, y_top + card_h, 36.0, seed=620.0 + idx * 2.0, amp=2.0)
+        _composite_watercolor_region(img, poly, elem, variant_idx=30 + idx, bloom_strength=0.26)
+        draw = ImageDraw.Draw(img)
+        draw.line(poly, fill=INK_SEPIA_SOFT, width=4, joint="curve")
+        _draw_centered_text(draw, (x0 + x1) / 2.0, y_top + 64, kicker, font_card_kicker, accent)
+        f_val = _fit_font_to_width(draw, val, 58, 42, 4, card_w - 48, role="card_val") if _text_size(draw, val, font_card_val)[0] > (card_w - 48) else font_card_val
+        _draw_centered_text(draw, (x0 + x1) / 2.0, y_top + 148, val, f_val, INK_SEPIA)
 
-    if outer_b3:
-        gap = 38.0
-        card_w = (width - 2 * margin_x - gap) / 2.0
-        pairs = [
-            (f"{chart_inner.get('name', 'Person A')} (inner)", b3, "Earth", INK_SEPIA, INK_SEPIA_SOFT),
-            (f"{chart_outer.get('name', 'Person B')} (outer)", outer_b3, "Air", OUTER_INK_BLUE, (84, 118, 152)),
-        ]
-        font_syn_val = _load_font(44, role="serif", weight=650)
-        for idx, (who, bdata, elem_wash, fg_c, out_c) in enumerate(pairs):
-            x0 = margin_x + idx * (card_w + gap)
-            x1 = x0 + card_w
-            poly = _rounded_rect_sketch_pts(x0, y_cards_top, x1, y_cards_top + card_h, 36.0, seed=600.0 + idx, amp=2.0)
-            _composite_watercolor_region(img, poly, elem_wash, variant_idx=20 + idx, bloom_strength=0.22)
-            draw = ImageDraw.Draw(img)
-            draw.line(poly, fill=out_c, width=4, joint="curve")
-            _draw_centered_text(draw, (x0 + x1) / 2.0, y_cards_top + 56, who, font_card_kicker, fg_c)
-            sun_v = str(bdata.get("sun") or bdata.get("sol") or "")
-            moon_v = str(bdata.get("moon") or bdata.get("lua") or "")
-            asc_v = str(bdata.get("ascendant") or bdata.get("ascendente") or "")
-            _draw_centered_text(draw, (x0 + x1) / 2.0, y_cards_top + 124, f"Sun {_short_pos(sun_v)}  ·  Moon {_short_pos(moon_v)}", font_syn_val, INK_SEPIA)
-            _draw_centered_text(draw, (x0 + x1) / 2.0, y_cards_top + 178, f"Rising: {_short_pos(asc_v)}", font_syn_val, INK_SEPIA_SOFT)
-    else:
-        gap = 32.0
-        card_w = (width - 2 * margin_x - 2 * gap) / 3.0
-        pillars = [
-            ("SUN", _short_pos(str(b3.get("sun") or b3.get("sol") or ""))),
-            ("MOON", _short_pos(str(b3.get("moon") or b3.get("lua") or ""))),
-            ("RISING", _short_pos(str(b3.get("ascendant") or b3.get("ascendente") or ""))),
-        ]
-        for idx, (kicker, val) in enumerate(pillars):
-            x0 = margin_x + idx * (card_w + gap)
-            x1 = x0 + card_w
-            sign_part = val.split(" ", 1)[1] if " " in val else ""
-            elem = SIGN_ELEMENT_MAP.get(sign_part, "Earth")
-            accent = ELEMENT_ACCENT.get(elem, INK_SEPIA_SOFT)
-            poly = _rounded_rect_sketch_pts(x0, y_cards_top, x1, y_cards_top + card_h, 36.0, seed=620.0 + idx * 2.0, amp=2.0)
-            _composite_watercolor_region(img, poly, elem, variant_idx=30 + idx, bloom_strength=0.26)
-            draw = ImageDraw.Draw(img)
-            draw.line(poly, fill=INK_SEPIA_SOFT, width=4, joint="curve")
-            _draw_centered_text(draw, (x0 + x1) / 2.0, y_cards_top + 64, kicker, font_card_kicker, accent)
-            f_val = _fit_font_to_width(draw, val, 58, 42, 4, card_w - 48, role="card_val") if _text_size(draw, val, font_card_val)[0] > (card_w - 48) else font_card_val
-            _draw_centered_text(draw, (x0 + x1) / 2.0, y_cards_top + 148, val, f_val, INK_SEPIA)
 
+def _draw_aspect_legend(img: Any, cx: float, font_legend: Any) -> None:
     draw = ImageDraw.Draw(img)
     y_leg = 2678.0
-    leg_items = [
+    leg_items = (
         ("Trine", ASPECT_COLORS["Trine"]),
         ("Sextile", ASPECT_COLORS["Sextile"]),
         ("Square / Opposition", ASPECT_COLORS["Square"]),
         ("Conjunction", ASPECT_COLORS["Conjunction"]),
-    ]
+    )
     dot_r = 15.0
     item_gap = 64.0
     total_w = sum(_text_size(draw, lbl, font_legend)[0] + dot_r * 2 + 18 for lbl, _ in leg_items) + item_gap * (len(leg_items) - 1)
@@ -783,6 +792,26 @@ def _draw_bottom_cards_and_legend(
         tw, _ = _text_size(draw, lbl, font_legend)
         _draw_centered_text(draw, cur_x + dot_r * 2 + 18 + tw / 2.0, y_leg, lbl, font_legend, INK_SEPIA)
         cur_x += dot_r * 2 + 18 + tw + item_gap
+
+
+def _draw_bottom_cards_and_legend(
+    img: Any,
+    chart_inner: dict[str, Any],
+    chart_outer: dict[str, Any] | None,
+    *,
+    width: int,
+    cx: float,
+    font_card_kicker: Any,
+    font_card_val: Any,
+    font_legend: Any,
+) -> None:
+    y_cards_top, card_h, margin_x = 2378.0, 224.0, 66.0
+    outer_b3 = chart_outer.get("big_three") if isinstance(chart_outer, dict) else None
+    if outer_b3 and chart_outer is not None:
+        _draw_synastry_bottom_cards(img, chart_inner, chart_outer, width=width, y_top=y_cards_top, card_h=card_h, margin_x=margin_x, font_card_kicker=font_card_kicker)
+    else:
+        _draw_single_bottom_cards(img, chart_inner.get("big_three", {}), width=width, y_top=y_cards_top, card_h=card_h, margin_x=margin_x, font_card_kicker=font_card_kicker, font_card_val=font_card_val)
+    _draw_aspect_legend(img, cx, font_legend)
 
 
 def render_chart_wheel(
@@ -893,5 +922,13 @@ def render_chart_wheel(
         f"browne_v6|{main_title}|{subtitle}|{chart_inner.get('julian_day')}|{bool(chart_outer)}".encode()
     ).hexdigest()[:12]
     out_path = store.IMAGE_CACHE_DIR / f"astro-chart-{digest}.png"
-    final.save(str(out_path), format="PNG", optimize=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".astro-chart-", suffix=".png", dir=str(store.IMAGE_CACHE_DIR))
+    os.close(fd)
+    try:
+        final.save(tmp_name, format="PNG", optimize=True)
+        os.replace(tmp_name, out_path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
     return str(out_path.resolve())

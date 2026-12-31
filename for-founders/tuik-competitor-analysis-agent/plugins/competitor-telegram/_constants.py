@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import contextlib
+import importlib
+from pathlib import Path
 import re
 import sys
-from pathlib import Path
 
 PROFILE_DIR = Path(__file__).resolve().parents[2]
 COMPETITOR_PROFILE = PROFILE_DIR.name
@@ -14,11 +16,10 @@ COMPETITOR_PROFILE = PROFILE_DIR.name
 _TOOLS_DIR = str(PROFILE_DIR / "plugins" / "competitor-tools")
 if _TOOLS_DIR not in sys.path:
     sys.path.insert(0, _TOOLS_DIR)
-import importlib
 
 for _shared_name in ("comp_http_utils", "comp_button_selector"):
     if _shared_name in sys.modules:
-        with __import__("contextlib").suppress(Exception):
+        with contextlib.suppress(Exception):
             importlib.reload(sys.modules[_shared_name])
 MAX_USER_CRONS = 5
 MAX_INLINE_BUTTONS = 4
@@ -82,21 +83,25 @@ INTERNAL_NAMES_RE = re.compile(
     r"comp_matrix_plotter|comp_context_dev_client|comp_treg_client|comp_http_utils|"
     r"comp_competitors|comp_site_analyzer|comp_tool_handlers|comp_tool_schemas|"
     r"comp_treg_reviews|comp_treg_social|competitor-tools|competitor-telegram|"
+    r"tuik-ops-commands|competitor-commands|keys_manager|decision_api|remove_approval|"
     r"hermes-agent-gateway|openrouter-everything|"
-    r"guard-competitor|brands_state\.json)\b",
+    r"guard-competitor|brands_state\.json|pending_removals\.json)\b",
     re.IGNORECASE,
 )
 
 SECRET_RE = re.compile(
-    r"(?:sk-or-v1-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|treg_[A-Za-z0-9_-]{12,}|"
-    r"ctxt_secret_[A-Za-z0-9_-]{12,}|xox[baprs]-[A-Za-z0-9-]{10,}|gh[po]_[A-Za-z0-9]{20,}|"
+    r"(?:sk-or-v1-[A-Za-z0-9_-]{16,}|sk-(?:ant|proj|live|test)-[A-Za-z0-9_-]{16,}|"
+    r"treg_[A-Za-z0-9_-]{12,}|ctxt_(?:secret_)?[A-Za-z0-9_-]{12,}|"
+    r"xox[baprs]-[A-Za-z0-9-]{10,}|gh[pos]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+    r"AIza[0-9A-Za-z_-]{20,}|AKIA[0-9A-Z]{16}|"
     r"\b\d{8,12}:AA[A-Za-z0-9_-]{20,}\b|Bearer\s+[A-Za-z0-9._-]{20,})"
 )
 
 LEAK_DEFENSE_RE = re.compile(
     r"(?:Traceback \(most recent call last\)|\[Errno \d+\]|httpx\.\w*Error|"
-    r"RemoteProtocolError|/(?:etc|proc|usr/local/lib/hermes-agent)/[A-Za-z0-9._/-]+|"
-    r"/(?:root|home/[^/\s]+)/\.hermes/)",
+    r"RemoteProtocolError|/(?:etc|proc|sys|usr/local/lib/hermes-agent)/[A-Za-z0-9._/-]+|"
+    r"/(?:root|home/[^/\s]+)/\.(?:hermes|ssh|aws|gnupg)/|"
+    r"/(?:root|home/[^/\s]+)/[^/\s]*agents-catalog/)",
     re.IGNORECASE,
 )
 
@@ -139,13 +144,6 @@ TOOL_PHASE_LABELS = {
     "cronjob_manage": "⏰ Updating your briefing schedule…",
     "cronjob": "⏰ Updating your briefing schedule…",
 }
-
-STATUS_FALLBACK_STEPS = (
-    "🔎 Researching competitor intelligence…",
-    "💰 Comparing pricing, positioning & reviews…",
-    "📊 Synthesizing competitor gaps & insights…",
-    "✍️ Putting the competitor brief together…",
-)
 
 ACTION_LABELS = {
     "discover_competitors": ("🔍 Find Competitors", "ca:act:discover"),

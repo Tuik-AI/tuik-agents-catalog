@@ -12,6 +12,7 @@ if _DIR not in sys.path:
 
 import rc_composio_client as _comp  # noqa: E402
 import rc_doc_parser as _doc  # noqa: E402
+import rc_http_utils as _http  # noqa: E402
 import rc_match_engine as _match  # noqa: E402
 import rc_store as _store  # noqa: E402
 import rc_treg_client as _treg  # noqa: E402
@@ -329,13 +330,19 @@ def _ingest_inline_source(
         if not gdoc.get("ok"):
             return gdoc
         return _ingest_single_extracted(
-            {"filename": gdoc["title"], "text": gdoc["text"], "rows": [], "injection_flagged": False},
+            {
+                "filename": gdoc["title"],
+                "text": gdoc["text"],
+                "rows": [],
+                "injection_flagged": bool(gdoc.get("injection_flagged")),
+            },
             expected_type=expected, save_to_db=save_to_db, auto_match=auto_match, role_id=role_id, source_path="", thread_key=tkey,
         )
     raw_text = str(a.get("raw_text") or "").strip()
     if raw_text:
+        clean_raw, inj_flag = _http.sanitize_multiline_doc(raw_text, 20000)
         return _ingest_single_extracted(
-            {"filename": str(a.get("filename") or "pasted-text.txt"), "text": raw_text, "rows": [], "injection_flagged": False},
+            {"filename": str(a.get("filename") or "pasted-text.txt"), "text": clean_raw, "rows": [], "injection_flagged": inj_flag},
             expected_type=expected, save_to_db=save_to_db, auto_match=auto_match, role_id=role_id, source_path="", thread_key=tkey,
         )
     return None

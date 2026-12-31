@@ -16,7 +16,7 @@ from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 
-from ls_http_utils import sanitize_untrusted_text
+from ls_http_utils import _SAFE_OPENER, sanitize_untrusted_text
 
 logger = logging.getLogger("lead_sourcing_tools.intent_engine")
 
@@ -561,7 +561,7 @@ def _call_structured_llm(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
+        with _SAFE_OPENER.open(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
             payload = json.loads(resp.read().decode("utf-8", errors="replace"))
         raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
         if raw.startswith("```"):

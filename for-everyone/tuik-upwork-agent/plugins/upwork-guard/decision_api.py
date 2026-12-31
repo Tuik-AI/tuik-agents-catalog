@@ -8,6 +8,7 @@ verification, and Option A semantic leak audit, with graceful fallback to Muse E
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -100,10 +101,22 @@ def resolve_openrouter_key(profile_dir: Path | None = None) -> str:
     return ""
 
 
+_MAX_DECISION_RESPONSE_BYTES = 65_536
+
+
 def _ensure_https_url(url: str) -> str:
     parsed = urllib.parse.urlparse(url)
     if parsed.scheme != "https" or not parsed.netloc:
         raise ValueError(f"Unsupported non-HTTPS Decisions URL: {url!r}")
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if not host or host in {"localhost", "metadata.google.internal"} or host.endswith((".local", ".internal", ".localhost")):
+        raise ValueError(f"Refusing private/local Decisions host: {host!r}")
+    try:
+        addr = ipaddress.ip_address(host)
+    except ValueError:
+        addr = None
+    if addr is not None and (addr.is_private or addr.is_loopback or addr.is_link_local or addr.is_reserved or addr.is_multicast):
+        raise ValueError(f"Refusing non-public Decisions IP: {host!r}")
     return url
 
 
@@ -147,7 +160,7 @@ def call_decision_api(
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            payload = json.loads(resp.read(_MAX_DECISION_RESPONSE_BYTES).decode("utf-8", errors="replace"))
         answers = payload.get("answers") if isinstance(payload, dict) else None
         return answers if isinstance(answers, dict) else None
     except urllib.error.HTTPError as exc:
@@ -199,7 +212,7 @@ def call_json_fallback(
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            payload = json.loads(resp.read(_MAX_DECISION_RESPONSE_BYTES).decode("utf-8", errors="replace"))
         raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
         if raw.startswith("```"):
             raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.DOTALL).strip()

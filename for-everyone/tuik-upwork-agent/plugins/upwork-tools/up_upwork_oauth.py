@@ -13,10 +13,12 @@ import base64
 import contextlib
 import hashlib
 import hmac
+import html as html_lib
 import http.server
 import json
 import os
 from pathlib import Path
+import platform
 import re
 import secrets
 import socket
@@ -81,16 +83,14 @@ def _atomic_write_json_0600(
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     tmp_path = Path(tmp_name)
     try:
+        with contextlib.suppress(OSError):
+            os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             json.dump(data, fh, ensure_ascii=False, indent=2)
             fh.flush()
             with contextlib.suppress(OSError):
                 os.fsync(fh.fileno())
-        with contextlib.suppress(OSError):
-            os.chmod(tmp_path, 0o600)
         os.replace(tmp_path, path)
-        with contextlib.suppress(OSError):
-            os.chmod(path, 0o600)
     except Exception:
         with contextlib.suppress(OSError):
             tmp_path.unlink(missing_ok=True)
@@ -298,8 +298,8 @@ def _notify_telegram_connected(pdir: Path, message: str) -> None:
 def _render_callback_html(ok: bool, headline: str, detail: str) -> bytes:
     accent = "#14A800" if ok else "#D97706"
     icon = "&#10003;" if ok else "&#9888;"
-    safe_h = headline.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
-    safe_d = detail.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    safe_h = html_lib.escape(headline, quote=True)
+    safe_d = html_lib.escape(detail, quote=True)
     return (
         "<!doctype html><html><head><meta charset='utf-8'>"
         "<meta name='viewport' content='width=device-width,initial-scale=1'>"
@@ -313,6 +313,16 @@ def _render_callback_html(ok: bool, headline: str, detail: str) -> bytes:
         f"<p style='margin:0;color:#d6e5d6;line-height:1.5;font-size:15px'>{safe_d}</p>"
         "</div></body></html>"
     ).encode("utf-8")
+
+
+def _is_local_desktop_env() -> bool:
+    """Return True when running on a local desktop computer rather than a headless remote server."""
+    if os.environ.get("SSH_CONNECTION") or os.environ.get("SSH_CLIENT") or os.environ.get("SSH_TTY"):
+        return False
+    system = platform.system()
+    if system in ("Darwin", "Windows"):
+        return True
+    return bool(os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY"))
 
 
 def _stop_callback_server(profile_key: str) -> None:
@@ -358,6 +368,10 @@ def _start_loopback_callback_server(port: int, pdir: Path) -> bool:
                 )
             self.send_response(200 if ok else 400)
             self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'")
+            self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("X-Frame-Options", "DENY")
+            self.send_header("X-Content-Type-Options", "nosniff")
             self.send_header("Cache-Control", "no-store")
             self.send_header("Content-Length", str(len(html)))
             self.end_headers()
@@ -760,12 +774,30 @@ def up_upwork_auth_start(profile_dir: str | Path | None = None) -> dict[str, Any
         }
 
     local_listener_ok = _start_loopback_callback_server(port, pdir)
+    is_desktop = local_listener_ok and _is_local_desktop_env()
 
-    instructions = (
-        "1. Tap the Sign in to Upwork button below and click Allow on Upwork.\n"
-        "2. If you are on the same computer where your agent runs, it finishes automatically in one click.\n"
-        "3. If you are signing in from your phone or a remote server and see a page that cannot connect, copy the address from your browser bar and paste it right back here within 15 minutes."
-    )
+    if is_desktop:
+        instructions = (
+            "Tap the Sign in to Upwork button below and click Allow on Upwork. "
+            "Your Upwork account will connect automatically in one click."
+        )
+        message = (
+            f"Tap the button below to sign in to Upwork: [Sign in to Upwork]({auth_url})\n\n"
+            "Click Allow on Upwork and your connection will finish automatically in one click."
+        )
+    else:
+        instructions = (
+            "1. Tap the Sign in to Upwork button below and click Allow on Upwork.\n"
+            "2. If you are on the same computer where your agent runs, it finishes automatically in one click.\n"
+            "3. If you are signing in from your phone or another device and your browser shows a page that cannot connect, "
+            "copy the address from your browser bar and paste it right back here within 15 minutes."
+        )
+        message = (
+            f"Tap the button below to sign in to Upwork: [Sign in to Upwork]({auth_url})\n\n"
+            "Click Allow on Upwork. If you are on the same computer where your agent runs, it finishes automatically in one click. "
+            "If you are on your phone or another device and your browser shows a page that cannot connect, "
+            "just copy the address from your browser bar and paste it right back here within 15 minutes."
+        )
     return {
         "ok": True,
         "app": "upwork",
@@ -773,122 +805,121 @@ def up_upwork_auth_start(profile_dir: str | Path | None = None) -> dict[str, Any
         "auth_url": auth_url,
         "connect_url": auth_url,
         "local_auto_callback": local_listener_ok,
+        "desktop_one_click": is_desktop,
         "expires_in_minutes": PENDING_TTL_SECONDS // 60,
         "instructions": instructions,
-        "message": (
-            f"Tap the button below to sign in to Upwork: [Sign in to Upwork]({auth_url})\n\n"
-            "Click Allow on Upwork. If you are on the same computer where your agent runs, it finishes automatically in one click. "
-            "If you are on your phone or a remote server and your browser shows a page that cannot connect, just copy the address from your browser bar and paste it right back here within 15 minutes."
-        ),
+        "message": message,
     }
 
 
-def up_upwork_auth_complete(
+def _validate_pending_callback(
+    pfile: Path,
     redirect_url: str,
-    profile_dir: str | Path | None = None,
-) -> dict[str, Any]:
-    """Verify state, exchange the authorization code with PKCE, and write Hermes-compatible token files."""
-    pdir = _resolve_profile_dir(profile_dir)
-    pfile = _pending_path(pdir)
+) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     pending = _read_json_file(pfile)
     if not pending:
-        return {
+        return None, {
             "ok": False,
             "error": "no_pending_signin",
             "message": "There is no active Upwork sign-in link right now. Ask me to connect Upwork for a fresh link.",
         }
-
     expires_at = _coerce_epoch_float(pending.get("expires_at"))
     if expires_at is None or time.time() > expires_at:
         with contextlib.suppress(OSError):
             pfile.unlink(missing_ok=True)
-        return {
+        return None, {
             "ok": False,
             "error": "signin_expired",
             "message": "That Upwork sign-in link expired after 15 minutes. Ask me to connect Upwork for a fresh link.",
         }
-
     params = extract_oauth_callback_params(redirect_url)
     if params["error"]:
         with contextlib.suppress(OSError):
             pfile.unlink(missing_ok=True)
         if params["error"].lower() == "access_denied":
-            return {
+            return None, {
                 "ok": False,
                 "error": "access_denied",
                 "message": "Upwork sign-in was cancelled. Ask anytime whenever you want a fresh sign-in link.",
             }
-        return {
+        return None, {
             "ok": False,
             "error": "upwork_auth_error",
             "message": "Upwork could not finish signing you in. Please ask for a fresh sign-in link and try again.",
         }
-
     code = params["code"]
     received_state = params["state"]
     expected_state = str(pending.get("state") or "")
     if not code:
-        return {
+        return None, {
             "ok": False,
             "error": "missing_code",
             "message": "I could not find the sign-in confirmation in that message. Please copy and paste the full web address from your browser bar.",
         }
     if not expected_state or not received_state or not hmac.compare_digest(expected_state, received_state):
-        return {
+        return None, {
             "ok": False,
             "error": "state_mismatch",
             "message": "That link does not match your latest Upwork sign-in request. Please paste the newest browser address or ask for a fresh sign-in link.",
         }
-
     metadata = pending.get("metadata") if isinstance(pending.get("metadata"), dict) else {}
     client_info = pending.get("client_info") if isinstance(pending.get("client_info"), dict) else {}
     issuer = str(pending.get("issuer") or metadata.get("issuer") or UPWORK_DEFAULT_ISSUER).strip().rstrip("/") or UPWORK_DEFAULT_ISSUER
     if params["iss"] and params["iss"].rstrip("/") != issuer:
-        return {
+        return None, {
             "ok": False,
             "error": "issuer_mismatch",
             "message": "That sign-in link came from an unexpected address. Please ask for a fresh Upwork sign-in link.",
         }
-
     token_endpoint = str(metadata.get("token_endpoint") or "").strip()
     client_id = str(client_info.get("client_id") or "").strip()
-    client_secret = str(client_info.get("client_secret") or "").strip()
-    auth_method = str(client_info.get("token_endpoint_auth_method") or "none").strip()
     redirect_uri = str(pending.get("redirect_uri") or "").strip()
     code_verifier = str(pending.get("code_verifier") or "").strip()
-    resource = str(pending.get("resource") or UPWORK_MCP_RESOURCE).strip()
-
     if not (_validate_https_endpoint(token_endpoint) and client_id and redirect_uri and code_verifier):
         with contextlib.suppress(OSError):
             pfile.unlink(missing_ok=True)
-        return {
+        return None, {
             "ok": False,
             "error": "invalid_pending_state",
             "message": "Your pending sign-in session was incomplete. Please ask for a fresh Upwork sign-in link.",
         }
+    return {
+        "code": code,
+        "metadata": metadata,
+        "client_info": client_info,
+        "issuer": issuer,
+        "token_endpoint": token_endpoint,
+        "client_id": client_id,
+        "client_secret": str(client_info.get("client_secret") or "").strip(),
+        "auth_method": str(client_info.get("token_endpoint_auth_method") or "none").strip(),
+        "redirect_uri": redirect_uri,
+        "code_verifier": code_verifier,
+        "resource": str(pending.get("resource") or UPWORK_MCP_RESOURCE).strip(),
+    }, None
 
+
+def _exchange_oauth_code(ctx: dict[str, Any]) -> tuple[dict[str, Any] | None, dict[str, Any] | None]:
     form_data: dict[str, str] = {
         "grant_type": "authorization_code",
-        "code": code,
-        "redirect_uri": redirect_uri,
-        "client_id": client_id,
-        "code_verifier": code_verifier,
-        "resource": resource,
+        "code": ctx["code"],
+        "redirect_uri": ctx["redirect_uri"],
+        "client_id": ctx["client_id"],
+        "code_verifier": ctx["code_verifier"],
+        "resource": ctx["resource"],
     }
     headers: dict[str, str] = {
         "Content-Type": "application/x-www-form-urlencoded",
         "Accept": "application/json",
     }
-    if client_secret:
-        if auth_method == "client_secret_basic":
-            creds = f"{quote(client_id, safe='')}:{quote(client_secret, safe='')}"
+    if ctx["client_secret"]:
+        if ctx["auth_method"] == "client_secret_basic":
+            creds = f"{quote(ctx['client_id'], safe='')}:{quote(ctx['client_secret'], safe='')}"
             b64 = base64.b64encode(creds.encode("ascii")).decode("ascii")
             headers["Authorization"] = f"Basic {b64}"
         else:
-            form_data["client_secret"] = client_secret
-
+            form_data["client_secret"] = ctx["client_secret"]
     tok_raw = http_raw_request(
-        token_endpoint,
+        ctx["token_endpoint"],
         method="POST",
         headers=headers,
         body_bytes=urlencode(form_data).encode("utf-8"),
@@ -896,13 +927,21 @@ def up_upwork_auth_complete(
     )
     tok_data, tok_err = _parse_json_response(tok_raw)
     if tok_data is None or not str(tok_data.get("access_token") or "").strip():
-        return {
+        return None, {
             "ok": False,
             "error": "token_exchange_failed",
             "message": "Upwork did not accept that sign-in link (it may have already been used or expired). Ask me for a fresh Upwork sign-in link.",
             "detail": tok_err[:160],
         }
+    return tok_data, None
 
+
+def _persist_upwork_tokens(
+    pdir: Path,
+    pfile: Path,
+    ctx: dict[str, Any],
+    tok_data: dict[str, Any],
+) -> dict[str, Any]:
     access_token = str(tok_data["access_token"]).strip()
     raw_token_type = str(tok_data.get("token_type") or "Bearer").strip()
     token_type = "Bearer" if raw_token_type.lower() == "bearer" else raw_token_type
@@ -913,7 +952,7 @@ def up_upwork_auth_complete(
     token_payload: dict[str, Any] = {
         "access_token": access_token,
         "token_type": token_type,
-        "hermes_issuer": issuer,
+        "hermes_issuer": ctx["issuer"],
     }
     if expires_in is not None:
         token_payload["expires_in"] = expires_in
@@ -923,11 +962,10 @@ def up_upwork_auth_complete(
     if scope:
         token_payload["scope"] = scope
 
-    meta_payload = {**metadata, "hermes_server": issuer}
-
+    meta_payload = {**ctx["metadata"], "hermes_server": ctx["issuer"]}
     tok_dir = _token_dir(pdir)
     try:
-        _atomic_write_json_0600(tok_dir / f"{UPWORK_SERVER_NAME}.client.json", client_info, dir_mode=0o700)
+        _atomic_write_json_0600(tok_dir / f"{UPWORK_SERVER_NAME}.client.json", ctx["client_info"], dir_mode=0o700)
         _atomic_write_json_0600(tok_dir / f"{UPWORK_SERVER_NAME}.meta.json", meta_payload, dir_mode=0o700)
         _atomic_write_json_0600(tok_dir / f"{UPWORK_SERVER_NAME}.json", token_payload, dir_mode=0o700)
     except OSError:
@@ -936,12 +974,9 @@ def up_upwork_auth_complete(
             "error": "token_save_failed",
             "message": "I signed in with Upwork, but could not save your connection locally. Please try again.",
         }
-
     with contextlib.suppress(OSError):
         pfile.unlink(missing_ok=True)
-
     _notify_hermes_mcp_live(pdir)
-
     return {
         "ok": True,
         "connected": True,
@@ -949,3 +984,19 @@ def up_upwork_auth_complete(
         "expires_in": expires_in,
         "message": "✓ Upwork is now connected! Send a message like 'Check my Upwork page' to get started.",
     }
+
+
+def up_upwork_auth_complete(
+    redirect_url: str,
+    profile_dir: str | Path | None = None,
+) -> dict[str, Any]:
+    """Verify state, exchange the authorization code with PKCE, and write Hermes-compatible token files."""
+    pdir = _resolve_profile_dir(profile_dir)
+    pfile = _pending_path(pdir)
+    ctx, err = _validate_pending_callback(pfile, redirect_url)
+    if err is not None or ctx is None:
+        return err or {"ok": False, "error": "no_pending_signin", "message": "There is no active Upwork sign-in link right now."}
+    tok_data, tok_err = _exchange_oauth_code(ctx)
+    if tok_err is not None or tok_data is None:
+        return tok_err or {"ok": False, "error": "token_exchange_failed", "message": "Could not finish Upwork sign-in."}
+    return _persist_upwork_tokens(pdir, pfile, ctx, tok_data)

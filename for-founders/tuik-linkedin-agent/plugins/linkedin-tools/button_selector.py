@@ -20,7 +20,6 @@ from pathlib import Path
 import sys
 from typing import Any
 import urllib.error
-import urllib.request
 
 logger = logging.getLogger(__name__)
 
@@ -28,8 +27,9 @@ from http_utils import (
     OPENROUTER_CHAT_URL,
     build_openrouter_chat_request,
     extract_json_object,
+    read_bounded,
     resolve_openrouter_key,
-    validate_http_url,
+    urlopen_checked,
 )
 try:
     from openai import OpenAI
@@ -312,6 +312,8 @@ def _get_button_client(resolved_key: str, timeout_s: float) -> Any:
     cache_key = (resolved_key, timeout_s)
     client = _BUTTON_CLIENTS.get(cache_key)
     if client is None and OpenAI is not None:
+        if len(_BUTTON_CLIENTS) >= 8:
+            _BUTTON_CLIENTS.clear()
         client = OpenAI(
             api_key=resolved_key,
             base_url=OPENROUTER_BASE_URL,
@@ -374,7 +376,7 @@ def _select_buttons_with_decision_api(
         return None, ""
     mode = _decision_api.choice_value(answers, "mode", default="none")
     if mode == "custom":
-        # Rare custom row layout: let DeepSeek select exact custom callback subset.
+        # Rare custom row layout: let Muse Ember 1.1 select exact custom callback subset.
         return None, ""
     return (
         {
@@ -400,29 +402,29 @@ def _call_button_selector_api(
         try:
             client = _get_button_client(resolved_key, timeout_s)
             parse_fn = getattr(getattr(client, "chat", None), "completions", None)
-            parse_call = getattr(parse_fn, "parse", None) or getattr(
-                getattr(getattr(client, "beta", None), "chat", None), "completions", None
-            ).parse
-            completion = parse_call(
-                model=btn_model,
-                messages=[
-                    {"role": "system", "content": sys_prompt},
-                    {"role": "user", "content": user_msg},
-                ],
-                temperature=0.0,
-                max_tokens=300,
-                response_format=LinkedInButtonDecision,
-                extra_body={"reasoning": {"effort": "none"}},
-            )
-            msg = completion.choices[0].message if getattr(completion, "choices", None) else None
-            parsed = getattr(msg, "parsed", None) if msg is not None else None
-            if isinstance(parsed, BaseModel):
-                return parsed.model_dump(), ""
-            raw_content = getattr(msg, "content", None) if msg is not None else None
-            if isinstance(raw_content, str) and raw_content.strip():
-                decision = extract_json_object(raw_content)
-                if decision:
-                    return decision, ""
+            beta_fn = getattr(getattr(getattr(client, "beta", None), "chat", None), "completions", None)
+            parse_call = getattr(parse_fn, "parse", None) or getattr(beta_fn, "parse", None)
+            if callable(parse_call):
+                completion = parse_call(
+                    model=btn_model,
+                    messages=[
+                        {"role": "system", "content": sys_prompt},
+                        {"role": "user", "content": user_msg},
+                    ],
+                    temperature=0.0,
+                    max_tokens=300,
+                    response_format=LinkedInButtonDecision,
+                    extra_body={"reasoning": {"effort": "none"}},
+                )
+                msg = completion.choices[0].message if getattr(completion, "choices", None) else None
+                parsed = getattr(msg, "parsed", None) if msg is not None else None
+                if isinstance(parsed, BaseModel):
+                    return parsed.model_dump(), ""
+                raw_content = getattr(msg, "content", None) if msg is not None else None
+                if isinstance(raw_content, str) and raw_content.strip():
+                    decision = extract_json_object(raw_content)
+                    if decision:
+                        return decision, ""
         except Exception as exc:
             _LOG.debug("OpenAI button selector failed, falling back to urllib: %s", exc)
 
@@ -435,17 +437,58 @@ def _call_button_selector_api(
         max_tokens=300,
         temperature=0.0,
     )
-    ok, err = validate_http_url(req.full_url)
-    if not ok:
-        return None, err
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8"))
+        with urlopen_checked(req, timeout=timeout_s) as resp:
+            payload = json.loads(read_bounded(resp).decode("utf-8"))
         content = str((((payload.get("choices") or [{}])[0]).get("message") or {}).get("content") or "")
         decision = extract_json_object(content)
         return (decision, "") if decision else (None, "invalid_json_response")
     except (urllib.error.URLError, TimeoutError, json.JSONDecodeError, OSError, ValueError) as exc:
         return None, f"request_error:{type(exc).__name__}"
+
+
+def _resolve_button_decision(
+    *,
+    resolved_key: str,
+    btn_model: str,
+    explicit_model: str | None,
+    sys_prompt: str,
+    user_msg: str,
+    timeout_s: float,
+) -> tuple[dict[str, Any] | None, str, str]:
+    use_decisions_api = (
+        _get_button_client is _ORIG_GET_BUTTON_CLIENT
+        and not explicit_model
+        and not os.environ.get("LINKEDIN_BUTTON_MODEL")
+    )
+    if use_decisions_api:
+        decision, dec_model = _select_buttons_with_decision_api(resolved_key, user_msg, timeout_s=timeout_s)
+        if decision is not None:
+            return decision, dec_model or btn_model, ""
+    decision, err = _call_button_selector_api(
+        btn_model=btn_model,
+        resolved_key=resolved_key,
+        sys_prompt=sys_prompt,
+        user_msg=user_msg,
+        timeout_s=timeout_s,
+    )
+    return decision, btn_model, err
+
+
+def _rows_for_decision(
+    mode: str,
+    decision: dict[str, Any],
+    *,
+    lang: str | None,
+) -> list[list[dict[str, str]]]:
+    raw_labels = decision.get("labels") if isinstance(decision.get("labels"), dict) else {}
+    custom_labels = {str(k): str(v) for k, v in raw_labels.items() if isinstance(k, str) and isinstance(v, str)}
+    if mode in PRESET_ROWS:
+        return _rows_from_ids(PRESET_ROWS[mode], custom_labels, mode=mode, lang=lang)
+    if mode == "custom":
+        raw_rows = decision.get("rows")
+        return _rows_from_ids(raw_rows if isinstance(raw_rows, list) else [], custom_labels, mode=mode, lang=lang)
+    return []
 
 
 def select_telegram_buttons(
@@ -480,40 +523,19 @@ def select_telegram_buttons(
         turn_events=list(turn_events or []),
         has_media=has_media,
     )
-    decision: dict[str, Any] | None = None
-    err = ""
-    used_model = btn_model
-    if (
-        _get_button_client is _ORIG_GET_BUTTON_CLIENT
-        and not model
-        and not os.environ.get("LINKEDIN_BUTTON_MODEL")
-    ):
-        decision, dec_model = _select_buttons_with_decision_api(resolved_key, user_msg, timeout_s=timeout_s)
-        if decision is not None and dec_model:
-            used_model = dec_model
-    if decision is None:
-        decision, err = _call_button_selector_api(
-            btn_model=btn_model,
-            resolved_key=resolved_key,
-            sys_prompt=sys_prompt,
-            user_msg=user_msg,
-            timeout_s=timeout_s,
-        )
+    decision, used_model, err = _resolve_button_decision(
+        resolved_key=resolved_key,
+        btn_model=btn_model,
+        explicit_model=model,
+        sys_prompt=sys_prompt,
+        user_msg=user_msg,
+        timeout_s=timeout_s,
+    )
     if decision is None:
         return {"ran": False, "skipped_reason": err, "rows": []}
 
     mode = str(decision.get("mode") or "none").strip().lower()
-    raw_labels = decision.get("labels") if isinstance(decision.get("labels"), dict) else {}
-    custom_labels = {str(k): str(v) for k, v in raw_labels.items() if isinstance(k, str) and isinstance(v, str)}
-
-    if mode in PRESET_ROWS:
-        rows = _rows_from_ids(PRESET_ROWS[mode], custom_labels, mode=mode, lang=lang)
-    elif mode == "custom":
-        raw_rows = decision.get("rows")
-        rows = _rows_from_ids(raw_rows if isinstance(raw_rows, list) else [], custom_labels, mode=mode, lang=lang)
-    else:
-        rows = []
-
+    rows = _rows_for_decision(mode, decision, lang=lang)
     mode, rows = _validate_rows_against_message(mode, rows, text, has_media=has_media)
     return {
         "ran": True,

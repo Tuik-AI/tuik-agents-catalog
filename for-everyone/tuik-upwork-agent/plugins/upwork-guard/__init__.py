@@ -1016,6 +1016,67 @@ async def _handle_reminder_callback(query: Any, adapter: Any, chat_id: str, data
     return False
 
 
+async def _handle_hitl_callback(
+    query: Any,
+    adapter: Any,
+    source: Any,
+    *,
+    data: str,
+    skey_gate: str,
+    chat_id: str,
+    thread_id: str,
+    user_id: str,
+    chat_type: str,
+    lang: str,
+) -> bool:
+    if data == "up:hitl:approve":
+        _gate.approve_via_button(scope_key=skey_gate, chat_id=chat_id, thread_id=thread_id, user_id=user_id)
+        prompt = _i18n.t("hitl_approve_prompt", lang=lang)
+        with contextlib.suppress(Exception):
+            await query.edit_message_reply_markup(reply_markup=None)
+        await asyncio.gather(_answer_callback(query, _i18n.t("cb_approved", lang=lang)), _send_typing_now(adapter, chat_id))
+        LAST_USER_MSG[chat_id] = prompt
+        _begin_turn_tracking(source)
+        _status.clear_slow_status(source)
+        _status.start_slow_status(source)
+        delivered = await _inject_followup(adapter, source, prompt, user_id=user_id, chat_type=chat_type)
+        if not delivered:
+            await _send_instant_card(adapter, chat_id, _i18n.t("cb_undelivered", lang=lang), [])
+        return True
+    if data == "up:hitl:cancel":
+        _gate.reject_via_button(scope_key=skey_gate, chat_id=chat_id, thread_id=thread_id, user_id=user_id)
+        with contextlib.suppress(Exception):
+            await query.edit_message_reply_markup(reply_markup=None)
+        await _answer_callback(query, _i18n.t("cb_cancelled", lang=lang))
+        await _send_instant_card(adapter, chat_id, _i18n.t("hitl_cancelled_msg", lang=lang), [])
+        return True
+    return False
+
+
+async def _handle_confirm_token_callback(query: Any, adapter: Any, chat_id: str, data: str, lang: str) -> None:
+    parts = data.split(":", 3)
+    if len(parts) != 4 or parts[2] not in {"ok", "no"}:
+        await _answer_callback(query, _i18n.t("cb_done", lang=lang))
+        return
+    entry = _gate.pop_pending_confirmation(parts[3], chat_id=chat_id)
+    with contextlib.suppress(Exception):
+        await query.edit_message_reply_markup(reply_markup=None)
+    if entry is None:
+        await _answer_callback(query, _i18n.t("cb_expired", lang=lang))
+        return
+    if parts[2] == "no":
+        await _answer_callback(query, _i18n.t("cb_cancelled", lang=lang))
+        await _send_instant_card(adapter, chat_id, _i18n.t("hitl_cancelled_msg", lang=lang), [])
+        return
+    args = entry.get("args") if isinstance(entry.get("args"), dict) else {}
+    if entry.get("kind") == "reminder_delete":
+        _ok, msg = _ui.mutate_user_reminder("remove", str(args.get("job_id") or ""), lang=lang)
+        await _answer_callback(query, msg)
+        await _send_instant_card(adapter, chat_id, msg, [])
+        return
+    await _answer_callback(query, _i18n.t("cb_done", lang=lang))
+
+
 async def handle_callback_query(update: Any, adapter: Any) -> bool:
     query = getattr(update, "callback_query", None)
     if query is None:
@@ -1049,51 +1110,14 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
     )
     skey_gate = _gate.make_scope_key(chat_id, thread_id, user_id)
 
-    # HITL Approve / Cancel buttons
-    if data == "up:hitl:approve":
-        _gate.approve_via_button(scope_key=skey_gate, chat_id=chat_id, thread_id=thread_id, user_id=user_id)
-        prompt = _i18n.t("hitl_approve_prompt", lang=lang)
-        with contextlib.suppress(Exception):
-            await query.edit_message_reply_markup(reply_markup=None)
-        await asyncio.gather(_answer_callback(query, _i18n.t("cb_approved", lang=lang)), _send_typing_now(adapter, chat_id))
-        LAST_USER_MSG[chat_id] = prompt
-        _begin_turn_tracking(source)
-        _status.clear_slow_status(source)
-        _status.start_slow_status(source)
-        delivered = await _inject_followup(adapter, source, prompt, user_id=user_id, chat_type=chat_type)
-        if not delivered:
-            await _send_instant_card(adapter, chat_id, _i18n.t("cb_undelivered", lang=lang), [])
+    if await _handle_hitl_callback(
+        query, adapter, source, data=data, skey_gate=skey_gate,
+        chat_id=chat_id, thread_id=thread_id, user_id=user_id, chat_type=chat_type, lang=lang,
+    ):
         return True
 
-    if data == "up:hitl:cancel":
-        _gate.reject_via_button(scope_key=skey_gate, chat_id=chat_id, thread_id=thread_id, user_id=user_id)
-        with contextlib.suppress(Exception):
-            await query.edit_message_reply_markup(reply_markup=None)
-        await _answer_callback(query, _i18n.t("cb_cancelled", lang=lang))
-        await _send_instant_card(adapter, chat_id, _i18n.t("hitl_cancelled_msg", lang=lang), [])
-        return True
-
-    # One-shot pending confirmation callbacks (e.g. reminder deletion)
     if data.startswith("up:cf:"):
-        parts = data.split(":", 3)
-        if len(parts) == 4 and parts[2] in {"ok", "no"}:
-            entry = _gate.pop_pending_confirmation(parts[3], chat_id=chat_id)
-            with contextlib.suppress(Exception):
-                await query.edit_message_reply_markup(reply_markup=None)
-            if entry is None:
-                await _answer_callback(query, _i18n.t("cb_expired", lang=lang))
-                return True
-            if parts[2] == "no":
-                await _answer_callback(query, _i18n.t("cb_cancelled", lang=lang))
-                await _send_instant_card(adapter, chat_id, _i18n.t("hitl_cancelled_msg", lang=lang), [])
-                return True
-            args = entry.get("args") if isinstance(entry.get("args"), dict) else {}
-            if entry.get("kind") == "reminder_delete":
-                _ok, msg = _ui.mutate_user_reminder("remove", str(args.get("job_id") or ""), lang=lang)
-                await _answer_callback(query, msg)
-                await _send_instant_card(adapter, chat_id, msg, [])
-                return True
-        await _answer_callback(query, _i18n.t("cb_done", lang=lang))
+        await _handle_confirm_token_callback(query, adapter, chat_id, data, lang)
         return True
 
     if data == "up:reminders":
@@ -1277,6 +1301,115 @@ def wire_telegram_ux(app: Any = None, adapter: Any = None) -> bool:
 # ── Hermes lifecycle hooks ───────────────────────────────────────────────────────────────────
 
 
+async def _maybe_handle_oauth_paste(
+    text: str,
+    *,
+    source: Any,
+    event: Any,
+    adapter: Any,
+    chat_id: str,
+    metadata: Any,
+) -> dict[str, Any] | None:
+    if text.startswith("/") or not ("code=" in text or ("error=" in text and "127.0.0.1" in text and "/callback" in text)):
+        return None
+    oauth_mod = _load_upwork_oauth()
+    if oauth_mod is None or not oauth_mod.has_active_pending_oauth(profile_dir=PROFILE_DIR):
+        return None
+    _status.suppress_slow_status(source)
+    lang = _lang_for(source, event)
+    res = await asyncio.to_thread(oauth_mod.up_upwork_auth_complete, text, profile_dir=PROFILE_DIR)
+    if isinstance(res, dict) and res.get("ok"):
+        reply = _i18n.t("upwork_connected_msg", lang=lang)
+    else:
+        err_msg = str((res or {}).get("message") or "").strip()
+        reply = err_msg or _i18n.t("upwork_connect_failed_msg", lang=lang)
+    if adapter is not None:
+        await _send_instant_card(adapter, chat_id, reply, [], metadata=metadata)
+    return {"action": "skip", "reason": "handled_by_upwork_oauth_callback"}
+
+
+async def _handle_busy_non_slash(
+    text: str,
+    *,
+    gateway: Any,
+    event: Any,
+    source: Any,
+    adapter: Any,
+    chat_id: str,
+    skey_gate: str,
+    busy_phase: str,
+    busy_elapsed: float,
+    metadata: Any,
+) -> dict[str, Any] | None:
+    if _gate.read_gate(scope_key=skey_gate, chat_id=chat_id).get("preview_active"):
+        _gate.begin_user_turn(text, scope_key=skey_gate, chat_id=chat_id, thread_id=thread_id_for(source), user_id=user_id_for(source))
+        return None
+    intent = await asyncio.to_thread(_decision.classify_busy_message, text, busy_phase)
+    if intent == "stop_request":
+        _status.suppress_slow_status(source)
+        return {"action": "rewrite", "text": "/stop"}
+    if intent == "status_checkin" and adapter is not None and chat_id:
+        lang = _lang_for(source, event)
+        live_detail = await asyncio.to_thread(_status.read_live_activity_progress, PROFILE_DIR)
+        elapsed_str = _status.format_elapsed(busy_elapsed) if busy_elapsed >= 4.0 else ""
+        raw_phase = (busy_phase or _i18n.status_steps(lang)[0]).rstrip(".… ")
+        phase_clean = _status.strip_leading_emoji(raw_phase) or raw_phase
+        if live_detail:
+            notice = _i18n.t("busy_progress_detail", lang=lang, phase=phase_clean, detail=live_detail)
+        elif elapsed_str:
+            notice = _i18n.t("busy_progress_elapsed", lang=lang, phase=phase_clean, elapsed=elapsed_str)
+        else:
+            notice = _i18n.t("busy_progress_basic", lang=lang, phase=phase_clean)
+        if not notice.startswith("⏳"):
+            notice = f"⏳ {notice}"
+        if await _status.send_non_disruptive_notice(adapter, chat_id, notice, metadata=metadata):
+            return {"action": "skip"}
+    return None
+
+
+async def _dispatch_slash_command(
+    gateway: Any,
+    event: Any,
+    source: Any,
+    *,
+    adapter: Any,
+    chat_id: str,
+    metadata: Any,
+) -> dict[str, Any] | None:
+    cmd = _command_name(event)
+    if cmd in {"keys", "key", "apikey", "apikeys", "credits", "billing"}:
+        _status.suppress_slow_status(source)
+        return None
+    handler = COMMAND_HANDLERS.get(cmd)
+    if handler is None:
+        return None
+    _begin_turn_tracking(source, gateway=gateway)
+    _status.suppress_slow_status(source)
+    result: dict[str, Any] | None = None
+    try:
+        result = await handler(gateway, event, source, adapter=adapter, metadata=metadata)
+        return result
+    finally:
+        if isinstance(result, dict) and result.get("action") == "rewrite":
+            rewritten = str(result.get("text") or "")
+            if rewritten.startswith("/"):
+                _status.suppress_slow_status(source)
+            else:
+                if chat_id and rewritten:
+                    LAST_USER_MSG[chat_id] = rewritten[:1000]
+                _gate.begin_user_turn(
+                    rewritten,
+                    scope_key=scope_key_for(source),
+                    chat_id=chat_id,
+                    thread_id=thread_id_for(source),
+                    user_id=user_id_for(source),
+                )
+                _status.clear_slow_status(source)
+                _status.start_slow_status(source, metadata=metadata)
+        else:
+            _status.suppress_slow_status(source)
+
+
 async def on_pre_gateway_dispatch(
     gateway: Any,
     event: Any = None,
@@ -1316,94 +1449,33 @@ async def on_pre_gateway_dispatch(
     if _leak.is_stt_transcript_echo(text):
         return None
 
-    # Intercept pasted Upwork OAuth callback URLs BEFORE the LLM ever sees the auth code
-    if not text.startswith("/") and (
-        "code=" in text
-        or ("error=" in text and "127.0.0.1" in text and "/callback" in text)
-    ):
-        oauth_mod = _load_upwork_oauth()
-        if oauth_mod is not None and oauth_mod.has_active_pending_oauth(profile_dir=PROFILE_DIR):
-            _status.suppress_slow_status(source)
-            lang = _lang_for(source, event)
-            res = await asyncio.to_thread(oauth_mod.up_upwork_auth_complete, text, profile_dir=PROFILE_DIR)
-            if isinstance(res, dict) and res.get("ok"):
-                reply = _i18n.t("upwork_connected_msg", lang=lang)
-            else:
-                err_msg = str((res or {}).get("message") or "").strip()
-                reply = err_msg or _i18n.t("upwork_connect_failed_msg", lang=lang)
-            if adapter is not None:
-                await _send_instant_card(adapter, chat_id, reply, [], metadata=metadata)
-            return {"action": "skip", "reason": "handled_by_upwork_oauth_callback"}
+    oauth_res = await _maybe_handle_oauth_paste(
+        text, source=source, event=event, adapter=adapter, chat_id=chat_id, metadata=metadata,
+    )
+    if oauth_res is not None:
+        return oauth_res
 
-    if not text.startswith("/"):
-        skey_gate = scope_key_for(source)
-        busy_now, busy_phase, busy_elapsed = _status.get_active_busy_status(chat_id, gateway=gateway, source=source)
-        if busy_now and text:
-            if _gate.read_gate(scope_key=skey_gate, chat_id=chat_id).get("preview_active"):
-                _gate.begin_user_turn(text, scope_key=skey_gate, chat_id=chat_id, thread_id=thread_id_for(source), user_id=user_id_for(source))
-                return None
-            intent = await asyncio.to_thread(_decision.classify_busy_message, text, busy_phase)
-            if intent == "stop_request":
-                _status.suppress_slow_status(source)
-                return {"action": "rewrite", "text": "/stop"}
-            if intent == "status_checkin" and adapter is not None and chat_id:
-                lang = _lang_for(source, event)
-                live_detail = await asyncio.to_thread(_status.read_live_activity_progress, PROFILE_DIR)
-                elapsed_str = _status.format_elapsed(busy_elapsed) if busy_elapsed >= 4.0 else ""
-                phase_clean = (busy_phase or _i18n.status_steps(lang)[0]).rstrip(".… ")
-                if live_detail:
-                    notice = _i18n.t("busy_progress_detail", lang=lang, phase=phase_clean, detail=live_detail)
-                elif elapsed_str:
-                    notice = _i18n.t("busy_progress_elapsed", lang=lang, phase=phase_clean, elapsed=elapsed_str)
-                else:
-                    notice = _i18n.t("busy_progress_basic", lang=lang, phase=phase_clean)
-                if await _status.send_non_disruptive_notice(adapter, chat_id, notice, metadata=metadata):
-                    return {"action": "skip"}
-            return None
+    if text.startswith("/"):
+        return await _dispatch_slash_command(
+            gateway, event, source, adapter=adapter, chat_id=chat_id, metadata=metadata,
+        )
 
-        if chat_id and text:
-            LAST_USER_MSG[chat_id] = text[:1000]
-        _gate.begin_user_turn(text, scope_key=skey_gate, chat_id=chat_id, thread_id=thread_id_for(source), user_id=user_id_for(source))
-        _begin_turn_tracking(source, gateway=gateway)
-        _status.clear_slow_status(source)
-        _status.start_slow_status(source, metadata=metadata)
-        return None
+    skey_gate = scope_key_for(source)
+    busy_now, busy_phase, busy_elapsed = _status.get_active_busy_status(chat_id, gateway=gateway, source=source)
+    if busy_now and text:
+        return await _handle_busy_non_slash(
+            text, gateway=gateway, event=event, source=source, adapter=adapter,
+            chat_id=chat_id, skey_gate=skey_gate, busy_phase=busy_phase,
+            busy_elapsed=busy_elapsed, metadata=metadata,
+        )
 
-    cmd = _command_name(event)
-    # Pass /keys and /credits cleanly to tuik-ops-commands
-    if cmd in {"keys", "key", "apikey", "apikeys", "credits", "billing"}:
-        _status.suppress_slow_status(source)
-        return None
-
-    handler = COMMAND_HANDLERS.get(cmd)
-    if handler is None:
-        return None
-
+    if chat_id and text:
+        LAST_USER_MSG[chat_id] = text[:1000]
+    _gate.begin_user_turn(text, scope_key=skey_gate, chat_id=chat_id, thread_id=thread_id_for(source), user_id=user_id_for(source))
     _begin_turn_tracking(source, gateway=gateway)
-    _status.suppress_slow_status(source)
-    result: dict[str, Any] | None = None
-    try:
-        result = await handler(gateway, event, source, adapter=adapter, metadata=metadata)
-        return result
-    finally:
-        if isinstance(result, dict) and result.get("action") == "rewrite":
-            rewritten = str(result.get("text") or "")
-            if rewritten.startswith("/"):
-                _status.suppress_slow_status(source)
-            else:
-                if chat_id and rewritten:
-                    LAST_USER_MSG[chat_id] = rewritten[:1000]
-                _gate.begin_user_turn(
-                    rewritten,
-                    scope_key=scope_key_for(source),
-                    chat_id=chat_id,
-                    thread_id=thread_id_for(source),
-                    user_id=user_id_for(source),
-                )
-                _status.clear_slow_status(source)
-                _status.start_slow_status(source, metadata=metadata)
-        else:
-            _status.suppress_slow_status(source)
+    _status.clear_slow_status(source)
+    _status.start_slow_status(source, metadata=metadata)
+    return None
 
 
 def on_pre_llm_call(session_id: str = "", session_key: str = "", **_kwargs: Any) -> dict[str, str] | None:

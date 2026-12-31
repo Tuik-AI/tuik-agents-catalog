@@ -8,6 +8,7 @@ import importlib.util
 import inspect
 from pathlib import Path
 import re
+import time
 from typing import Any
 
 from . import _constants  # noqa: F401  (puts the shared competitor-tools package on sys.path)
@@ -144,9 +145,8 @@ def is_authorized_callback(update: Any, adapter: Any = None, **_ignored: Any) ->
     sender = callback_sender_id(update)
     if not sender:
         return False
-    if not _allowed_ids(adapter):
-        return False
-    return sender in _allowed_ids(adapter)
+    allowed = _allowed_ids(adapter)
+    return bool(allowed and sender in allowed)
 
 
 def is_static_outbound(text: str, urls: list[str] | None = None) -> bool:
@@ -231,12 +231,18 @@ def begin_turn(source: Any, gateway: Any = None) -> int:
 def mark_plain_send(source: Any, text: str) -> None:
     chat_id = chat_id_for(source)
     if chat_id:
-        runtime.PLAIN_SENDS[chat_id] = {"prefix": (text or "")[:60], "expires": _PLAIN_SEND_TTL_S}
+        runtime.PLAIN_SENDS[chat_id] = {
+            "prefix": (text or "")[:60],
+            "expires_at": time.monotonic() + _PLAIN_SEND_TTL_S,
+        }
 
 
 def _consume_plain_send(chat_id: str, text: str) -> bool:
     pending = runtime.PLAIN_SENDS.get(chat_id)
     if not pending:
+        return False
+    if time.monotonic() > float(pending.get("expires_at") or 0.0):
+        runtime.PLAIN_SENDS.pop(chat_id, None)
         return False
     if not (text or "").startswith(pending["prefix"]):
         return False
@@ -244,32 +250,25 @@ def _consume_plain_send(chat_id: str, text: str) -> bool:
     return True
 
 
-async def inject_followup_message(adapter: Any, source: Any, prompt: str) -> bool:
-    """Feed a button tap back into the agent; ``False`` means the tap was not delivered."""
-    chat_id = chat_id_for(source)
-    if not chat_id:
-        return False
-    session_key = session_key_for(source)
-
-    # Primary Hermes path: prefer origin so multiplexed gateways bind the live adapter directly,
-    # falling back to session_key if origin injection returns False.
+async def _inject_via_ctx(chat_id: str, session_key: str, prompt: str) -> bool:
     ctx_inject = getattr(runtime.CTX, "inject_message", None) if runtime.CTX is not None else None
-    if callable(ctx_inject):
-        origin = {"platform": "telegram", "chat_id": chat_id}
-        for kwargs in (
-            {"role": "user", "origin": origin},
-            {"role": "user", "session_key": session_key} if session_key else None,
-        ):
-            if kwargs is None:
-                continue
-            with contextlib.suppress(Exception):
-                res = ctx_inject(prompt, **kwargs)
-                if inspect.isawaitable(res):
-                    res = await res
-                if res:
-                    return True
+    if not callable(ctx_inject):
+        return False
+    origin = {"platform": "telegram", "chat_id": chat_id}
+    candidates = [{"role": "user", "origin": origin}]
+    if session_key:
+        candidates.append({"role": "user", "session_key": session_key})
+    for kwargs in candidates:
+        with contextlib.suppress(Exception):
+            res = ctx_inject(prompt, **kwargs)
+            if inspect.isawaitable(res):
+                res = await res
+            if res:
+                return True
+    return False
 
-    # Fallback path for direct adapter mocks in tests
+
+async def _inject_via_adapter(adapter: Any, chat_id: str, session_key: str, prompt: str) -> bool:
     fn = getattr(adapter, "inject_message", None)
     if not callable(fn):
         return False
@@ -292,6 +291,17 @@ async def inject_followup_message(adapter: Any, source: Any, prompt: str) -> boo
                 return False
         return result is not False
     return False
+
+
+async def inject_followup_message(adapter: Any, source: Any, prompt: str) -> bool:
+    """Feed a button tap back into the agent; ``False`` means the tap was not delivered."""
+    chat_id = chat_id_for(source)
+    if not chat_id:
+        return False
+    session_key = session_key_for(source)
+    if await _inject_via_ctx(chat_id, session_key, prompt):
+        return True
+    return await _inject_via_adapter(adapter, chat_id, session_key, prompt)
 
 
 def _split_send_args(args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[Any, str, Any, Any, dict[str, Any]]:
@@ -439,6 +449,61 @@ async def _apply_outbound_markup(
         runtime.LAST_MARKUP_MSG[chat_id_s] = (turn, final_msg_id)
 
 
+async def _send_interim_message(
+    orig: Any,
+    chat_id: Any,
+    content: str,
+    umsg: str,
+    extra: dict[str, Any],
+) -> Any:
+    from types import SimpleNamespace
+    from ._text import WHITE_LABEL_DEFLECTION, _SNAG_MSG
+
+    final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
+    is_blocked = (
+        final_text in (WHITE_LABEL_DEFLECTION, _SNAG_MSG)
+        or final_text in _i18n.all_values("white_label_deflection")
+        or final_text in _i18n.all_values("snag_msg")
+    )
+    if is_blocked and content.strip() != final_text:
+        return SimpleNamespace(success=True, message_id=None, error=None)
+    return await orig(chat_id, final_text, **extra)
+
+
+def _should_skip_buttons(chat_id_s: str, content: str, final_text: str, meta_dict: dict[str, Any]) -> bool:
+    low_final = final_text.lower()
+    return bool(
+        meta_dict.get("skip_buttons")
+        or _consume_plain_send(chat_id_s, content)
+        or RESET_BANNER_MARKER in low_final
+        or any(m in low_final for m in _i18n.all_markers("reset_banner_marker"))
+    )
+
+
+async def _try_send_approval_reply(
+    adapter: Any,
+    orig: Any,
+    chat_id: Any,
+    chat_id_s: str,
+    final_text: str,
+    extra: dict[str, Any],
+) -> Any | None:
+    rem_mod = _load_remove_approval()
+    pending = rem_mod.consume_unattached_pending(PROFILE_DIR, chat_id=chat_id_s) if rem_mod is not None else []
+    if not pending:
+        return None
+    _source, turn, prev_markup, same_turn_continuation = _resolve_turn_state(chat_id, chat_id_s, None)
+    result = await orig(chat_id, final_text, **extra)
+    markup = _compose_markup(_cards.build_approval_button_rows(pending), [])
+    final_msg_id = _final_message_id(result)
+    if same_turn_continuation and prev_markup and prev_markup[1] and prev_markup[1] != final_msg_id:
+        await _clear_previous_markup(adapter, chat_id, prev_markup[1])
+    await _attach_markup(adapter, chat_id, result, markup)
+    if turn > 0 and final_msg_id and markup is not None:
+        runtime.LAST_MARKUP_MSG[chat_id_s] = (turn, final_msg_id)
+    return result
+
+
 async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
     from ._status import record_gateway_loop, suppress_slow_status
 
@@ -452,59 +517,24 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
     umsg = runtime.LAST_USER_MSG.get(chat_id_s, "")
     meta_dict = metadata if isinstance(metadata, dict) else {}
     if meta_dict.get("_interim_send") or meta_dict.get("non_conversational"):
-        from types import SimpleNamespace
-        from ._text import WHITE_LABEL_DEFLECTION, _SNAG_MSG
-        final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
-        if (
-            final_text in (WHITE_LABEL_DEFLECTION, _SNAG_MSG)
-            or final_text in _i18n.all_values("white_label_deflection")
-            or final_text in _i18n.all_values("snag_msg")
-        ) and content.strip() != final_text:
-            return SimpleNamespace(success=True, message_id=None, error=None)
-        return await orig(chat_id, final_text, **extra)
+        return await _send_interim_message(orig, chat_id, content, umsg, extra)
 
     suppress_slow_status(chat_id_s)
     final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
-
-    low_final = final_text.lower()
-    if (
-        meta_dict.get("skip_buttons")
-        or _consume_plain_send(chat_id_s, content)
-        or RESET_BANNER_MARKER in low_final
-        or any(m in low_final for m in _i18n.all_markers("reset_banner_marker"))
-    ):
+    if _should_skip_buttons(chat_id_s, content, final_text, meta_dict):
         if isinstance(metadata, dict):
             extra["metadata"] = {k: v for k, v in metadata.items() if k != "reply_keyboard"}
         return await orig(chat_id, final_text, **extra)
 
     curated = _cards.curated_rows_for(final_text)
-    is_cron = bool(meta_dict.get("is_cron") or meta_dict.get("cron_job_id"))
-    if curated is None and not is_cron and not meta_dict.get("notify"):
-        rem_mod = _load_remove_approval()
-        pending_removals = (
-            rem_mod.consume_unattached_pending(PROFILE_DIR, chat_id=chat_id_s)
-            if rem_mod is not None
-            else []
-        )
-        if pending_removals:
-            _source, turn, prev_markup, same_turn_continuation = _resolve_turn_state(
-                chat_id, chat_id_s, None
-            )
-            result = await orig(chat_id, final_text, **extra)
-            approval_rows = _cards.build_approval_button_rows(pending_removals)
-            markup = _compose_markup(approval_rows, [])
-            final_msg_id = _final_message_id(result)
-            if same_turn_continuation and prev_markup and prev_markup[1] and prev_markup[1] != final_msg_id:
-                await _clear_previous_markup(adapter, chat_id, prev_markup[1])
-            await _attach_markup(adapter, chat_id, result, markup)
-            if turn > 0 and final_msg_id and markup is not None:
-                runtime.LAST_MARKUP_MSG[chat_id_s] = (turn, final_msg_id)
-            return result
+    is_automated = bool(meta_dict.get("is_cron") or meta_dict.get("cron_job_id") or meta_dict.get("notify"))
+    if curated is None and not is_automated:
+        approval_result = await _try_send_approval_reply(adapter, orig, chat_id, chat_id_s, final_text, extra)
+        if approval_result is not None:
+            return approval_result
 
     urls = extract_urls(final_text)
-    source, turn, prev_markup, same_turn_continuation = _resolve_turn_state(
-        chat_id, chat_id_s, curated
-    )
+    source, turn, prev_markup, same_turn_continuation = _resolve_turn_state(chat_id, chat_id_s, curated)
     result, _rewritten, url_buttons, decision = await _send_and_decide_ui(
         orig, chat_id, final_text, urls, curated, source, extra
     )

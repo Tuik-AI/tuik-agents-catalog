@@ -22,6 +22,7 @@ from pathlib import Path
 import re
 import sys
 from typing import Any, Generic, Literal, TypeVar
+import urllib.error
 import urllib.request
 
 from pydantic import BaseModel, Field
@@ -137,6 +138,15 @@ def _load_decision_api() -> Any:
 
 _decision_api = _load_decision_api()
 _ORIG_URLOPEN = urllib.request.urlopen
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.URLError("Redirects are not permitted on OpenRouter requests.")
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+_MAX_ROUTER_RESPONSE_BYTES = 256_000
 
 
 def _using_mocked_llm_transport() -> bool:
@@ -357,8 +367,13 @@ class _OpenRouterStructuredClient(Generic[_ModelT]):  # noqa: UP046
             method="POST",
         )
         try:
-            with urllib.request.urlopen(req, timeout=self.timeout) as resp:  # noqa: S310  # nosec B310
-                payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            opener_ctx = (
+                _NO_REDIRECT_OPENER.open(req, timeout=self.timeout)  # noqa: S310  # nosec B310
+                if urllib.request.urlopen is _ORIG_URLOPEN
+                else urllib.request.urlopen(req, timeout=self.timeout)  # noqa: S310  # nosec B310
+            )
+            with opener_ctx as resp:
+                payload = json.loads(resp.read(_MAX_ROUTER_RESPONSE_BYTES).decode("utf-8", errors="replace"))
             raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
             return _parse_schema_json(self.schema, raw)
         except Exception as exc:
@@ -589,72 +604,99 @@ def decide_telegram_ui(
     return heuristic_ui_decision(text, extracted_urls, has_active_brand, has_competitors, lang=lang)
 
 
+def _detect_focus_via_decision_api(
+    msg: str, saved_brands: list[dict[str, Any]]
+) -> BrandFocusIntentDecision | None:
+    if _decision_api is None or _using_mocked_llm_transport() or os.environ.get("COMPETITOR_ROUTER_MODEL"):
+        return None
+    api_key = get_env_var("OPENROUTER_API_KEY")
+    if not api_key:
+        return None
+    criteria: dict[str, str] = {
+        "none": "User is NOT switching or choosing which of their saved brands to focus on.",
+    }
+    slot_to_name: dict[str, str] = {}
+    for idx, brand in enumerate(saved_brands[:6], start=1):
+        key = f"slot_{brand.get('slot', idx)}"
+        bname = str(brand.get("name") or f"Brand {idx}")
+        criteria[key] = (
+            f"User is explicitly switching focus to Slot {brand.get('slot', idx)}: "
+            f"{bname} ({brand.get('domain', '')})."
+        )
+        slot_to_name[key] = bname
+    answers = _decision_api.call_decision_api(
+        api_key,
+        {
+            "user_message": msg[:500],
+            "saved_brands": [
+                {"slot": b.get("slot"), "name": b.get("name"), "domain": b.get("domain", "")}
+                for b in saved_brands[:6]
+            ],
+        },
+        {
+            "brand_focus": {
+                "type": "choice",
+                "instructions": "Decide whether the user message explicitly switches or sets which saved brand is the active focus.",
+                "criteria": criteria,
+            }
+        },
+        timeout=4.0,
+        title="Competitor Brand Focus Router",
+    )
+    if answers is None:
+        return None
+    picked = _decision_api.choice_value(answers, "brand_focus", min_confidence=0.60, default="none")
+    if picked in slot_to_name:
+        return BrandFocusIntentDecision(
+            is_switching_or_setting_focus=True,
+            matched_brand_name_or_slot=slot_to_name[picked],
+        )
+    return BrandFocusIntentDecision(is_switching_or_setting_focus=False, matched_brand_name_or_slot="")
+
+
+def _detect_focus_via_llm(msg: str, saved_brands: list[dict[str, Any]]) -> BrandFocusIntentDecision | None:
+    chain = _get_structured_llm(BrandFocusIntentDecision)
+    if chain is None:
+        return None
+    brand_list = ", ".join(f"Slot {b.get('slot')}: {b.get('name')} ({b.get('domain', '')})" for b in saved_brands)
+    with contextlib.suppress(Exception):
+        prompt = (
+            "Decide whether the user message is explicitly choosing or switching which of their saved brands "
+            "is the active focus of the conversation.\n"
+            f"Saved user brands: {brand_list}\n"
+            f"User message: {msg[:500]}"
+        )
+        res = chain.invoke(prompt)
+        if isinstance(res, BrandFocusIntentDecision):
+            return res
+    return None
+
+
+def _detect_focus_via_heuristic(msg: str, saved_brands: list[dict[str, Any]]) -> BrandFocusIntentDecision:
+    low = msg.lower()
+    if not any(cue in low for cue in _SWITCH_INTENT_CUES):
+        return BrandFocusIntentDecision()
+    # Match longer brand names first with word boundaries so "Relevance AI" wins over "AI".
+    ordered = sorted(saved_brands, key=lambda b: len(str(b.get("name") or "")), reverse=True)
+    for brand in ordered:
+        name = str(brand.get("name") or "").strip().lower()
+        if name and re.search(rf"\b{re.escape(name)}\b", low):
+            return BrandFocusIntentDecision(
+                is_switching_or_setting_focus=True,
+                matched_brand_name_or_slot=str(brand.get("name")),
+            )
+    return BrandFocusIntentDecision()
+
+
 def detect_brand_focus_switch(user_message: str, saved_brands: list[dict]) -> BrandFocusIntentDecision:
     """Detect whether the user is asking to switch active brand focus among their saved brands."""
     msg = (user_message or "").strip()
     if not msg or not saved_brands:
         return BrandFocusIntentDecision()
-
-    if _decision_api is not None and not _using_mocked_llm_transport() and not os.environ.get("COMPETITOR_ROUTER_MODEL"):
-        api_key = get_env_var("OPENROUTER_API_KEY")
-        if api_key:
-            criteria: dict[str, str] = {
-                "none": "User is NOT switching or choosing which of their saved brands to focus on.",
-            }
-            slot_to_name: dict[str, str] = {}
-            for idx, b in enumerate(saved_brands[:6], start=1):
-                key = f"slot_{b.get('slot', idx)}"
-                bname = str(b.get("name") or f"Brand {idx}")
-                criteria[key] = f"User is explicitly switching focus to Slot {b.get('slot', idx)}: {bname} ({b.get('domain', '')})."
-                slot_to_name[key] = bname
-            answers = _decision_api.call_decision_api(
-                api_key,
-                {"user_message": msg[:500], "saved_brands": [
-                    {"slot": b.get("slot"), "name": b.get("name"), "domain": b.get("domain", "")}
-                    for b in saved_brands[:6]
-                ]},
-                {
-                    "brand_focus": {
-                        "type": "choice",
-                        "instructions": "Decide whether the user message explicitly switches or sets which saved brand is the active focus.",
-                        "criteria": criteria,
-                    }
-                },
-                timeout=4.0,
-                title="Competitor Brand Focus Router",
-            )
-            if answers is not None:
-                picked = _decision_api.choice_value(answers, "brand_focus", min_confidence=0.60, default="none")
-                if picked in slot_to_name:
-                    return BrandFocusIntentDecision(
-                        is_switching_or_setting_focus=True,
-                        matched_brand_name_or_slot=slot_to_name[picked],
-                    )
-                return BrandFocusIntentDecision(is_switching_or_setting_focus=False, matched_brand_name_or_slot="")
-
-    chain = _get_structured_llm(BrandFocusIntentDecision)
-    brand_list = ", ".join(f"Slot {b.get('slot')}: {b.get('name')} ({b.get('domain', '')})" for b in saved_brands)
-    if chain is not None:
-        with contextlib.suppress(Exception):
-            prompt = (
-                "Decide whether the user message is explicitly choosing or switching which of their saved brands "
-                "is the active focus of the conversation.\n"
-                f"Saved user brands: {brand_list}\n"
-                f"User message: {msg[:500]}"
-            )
-            res = chain.invoke(prompt)
-            if isinstance(res, BrandFocusIntentDecision):
-                return res
-
-    low = msg.lower()
-    if any(k in low for k in _SWITCH_INTENT_CUES):
-        # Match longer brand names first with word boundaries so "Relevance AI" wins over "AI".
-        ordered = sorted(saved_brands, key=lambda b: len(str(b.get("name") or "")), reverse=True)
-        for brand in ordered:
-            name = str(brand.get("name") or "").strip().lower()
-            if name and re.search(rf"\b{re.escape(name)}\b", low):
-                return BrandFocusIntentDecision(
-                    is_switching_or_setting_focus=True,
-                    matched_brand_name_or_slot=str(brand.get("name")),
-                )
-    return BrandFocusIntentDecision()
+    dec = _detect_focus_via_decision_api(msg, saved_brands)
+    if dec is not None:
+        return dec
+    llm_dec = _detect_focus_via_llm(msg, saved_brands)
+    if llm_dec is not None:
+        return llm_dec
+    return _detect_focus_via_heuristic(msg, saved_brands)

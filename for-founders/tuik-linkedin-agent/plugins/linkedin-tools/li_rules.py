@@ -8,24 +8,27 @@ from pathlib import Path
 from types import ModuleType
 
 _RULES_MODULE = "linkedin_agent_guard_rules"
+_NET_MODULE = "linkedin_agent_guard_net"
 
 
-def _load_rules() -> ModuleType:
-    cached = sys.modules.get(_RULES_MODULE)
+def _load_hook_module(mod_name: str, filename: str) -> ModuleType:
+    cached = sys.modules.get(mod_name)
     if cached is not None:
         return cached
-    path = Path(__file__).resolve().parents[2] / "agent-hooks" / "guard_rules.py"
-    spec = importlib.util.spec_from_file_location(_RULES_MODULE, path)
+    path = Path(__file__).resolve().parents[2] / "agent-hooks" / filename
+    spec = importlib.util.spec_from_file_location(mod_name, path)
     if spec is None or spec.loader is None:
-        raise ImportError(f"Cannot load guard rules from {path}")
+        raise ImportError(f"Cannot load guard helper from {path}")
     module = importlib.util.module_from_spec(spec)
-    sys.modules[_RULES_MODULE] = module
+    sys.modules[mod_name] = module
     spec.loader.exec_module(module)
     return module
 
 
-rules = _load_rules()
+rules = _load_hook_module(_RULES_MODULE, "guard_rules.py")
+net = _load_hook_module(_NET_MODULE, "guard_net.py")
 
+LOCAL_HOSTS = net.LOCAL_HOSTS
 MAX_USER_CRONS = rules.MAX_USER_CRONS
 SYSTEM_CRON_PREFIX = rules.SYSTEM_CRON_PREFIX
 approval_gate_lock = rules.approval_gate_lock
@@ -35,6 +38,8 @@ consume_unattached_confirmations = rules.consume_unattached_confirmations
 evaluate_live_approval = rules.evaluate_live_approval
 extract_chat_id = rules.extract_chat_id
 is_active_cron = rules.is_active_cron
+is_blocked_host = net.is_blocked_host
+is_blocked_ip_address = net.is_blocked_ip_address
 is_system_cron = rules.is_system_cron
 mutate_approval_gate = rules.mutate_approval_gate
 norm_draft_hash = rules.norm_draft_hash

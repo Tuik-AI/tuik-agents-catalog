@@ -26,6 +26,7 @@ import signal
 import socket
 import subprocess
 import sys
+import tempfile
 import time
 from typing import Any
 from urllib.error import URLError
@@ -161,11 +162,18 @@ def _read_state() -> dict[str, Any]:
 def _write_state(data: dict[str, Any]) -> None:
     path = get_state_path()
     path.parent.mkdir(parents=True, exist_ok=True)
-    tmp = path.with_suffix(".json.tmp")
-    tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-    with contextlib.suppress(OSError):
-        os.chmod(tmp, 0o600)
-    os.replace(tmp, path)
+    fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with contextlib.suppress(OSError):
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, indent=2)
+        os.replace(tmp_path, path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
+        raise
 
 
 def _remove_state() -> None:
@@ -964,6 +972,79 @@ def _build_html_overview_and_proposals(
     return monthly_bars, actions_html, funnel_html, boost_html, styles_html
 
 
+def _render_html_filter_strip(cd: dict[str, Any]) -> str:
+    raw_pills = cd.get("filter_pills")
+    if isinstance(raw_pills, list):
+        filter_pills = [str(p).strip() for p in raw_pills if str(p).strip()]
+    else:
+        summary_str = str(cd.get("filter_summary") or "").strip()
+        filter_pills = [p.strip() for p in summary_str.split(" · ") if p.strip()] if summary_str else []
+    if not filter_pills:
+        return ""
+    pills_html = "".join(f'<span class="pill">{_esc(p)}</span>' for p in filter_pills)
+    return (
+        '<div class="filter-strip"><span class="filter-label">Active Comparison Filters</span>'
+        f'<div class="filter-pills">{pills_html}</div></div>'
+    )
+
+
+def _render_html_rate_bars(cd: dict[str, Any]) -> str:
+    rate_rows = cd.get("rate_chart_rows") if isinstance(cd.get("rate_chart_rows"), list) else []
+    if not rate_rows:
+        return '<p class="muted">No peer rate comparisons yet. Ask your Upwork Copilot to look up 5 to 10 top freelancers in your field.</p>'
+    max_r = max(1.0, max(_fnum(r.get("hourly_rate")) for r in rate_rows if isinstance(r, dict)))
+    return "".join(
+        f'<div class="bar-row"><div class="bar-head"><span>{"You" if r.get("is_you") else _esc(r.get("name"))}</span>'
+        f'<strong class="num">{_rate(r.get("hourly_rate"))}</strong></div>'
+        f'<div class="track"><div class="fill{" fill-peer" if not r.get("is_you") else ""}" '
+        f'style="width:{min(100, round(_fnum(r.get("hourly_rate")) * 100 / max_r, 1))}%"></div></div></div>'
+        for r in rate_rows[:10] if isinstance(r, dict)
+    )
+
+
+def _render_html_peer_row(p: dict[str, Any]) -> str:
+    p_name = _esc(p.get("name"), "Freelancer")
+    p_title = _esc(p.get("title"), "")
+    p_country = _esc(p.get("country"), "")
+    is_agency = str(p.get("talent_type") or "").strip().lower() == "agency"
+    meta_bits = [b for b in (p_country, "Agency" if is_agency else "") if b]
+    name_cell = f"<strong>{p_name}</strong>"
+    if p_title:
+        name_cell += f'<div class="muted">{p_title}</div>'
+    if meta_bits:
+        name_cell += f'<div class="muted">{" · ".join(meta_bits)}</div>'
+
+    raw_badges = p.get("badges")
+    if isinstance(raw_badges, str):
+        b_list = [raw_badges.strip()] if raw_badges.strip() else []
+    elif isinstance(raw_badges, list):
+        b_list = [str(b).strip() for b in raw_badges if str(b).strip()]
+    else:
+        b_list = []
+    badge_cell = (
+        "".join(f'<span class="pill">{_esc(b)}</span>' for b in b_list[:3])
+        if b_list
+        else '<span class="muted">-</span>'
+    )
+    p_rate_num = _fnum(p.get("hourly_rate"), 0.0)
+    rate_cell = _rate(p_rate_num) if p_rate_num > 0 else "-"
+    earned_cell = _money(p.get("total_earnings"))
+    jobs_num = max(0, int(round(_fnum(p.get("total_jobs"), 0.0))))
+    hours_num = max(0.0, _fnum(p.get("hours_billed"), 0.0))
+    jobs_cell = f"{jobs_num:,}" + (f'<div class="muted">{hours_num:,.0f} hrs</div>' if hours_num > 0 else "")
+    jss_raw = p.get("jss")
+    if jss_raw not in (None, "") and _fnum(jss_raw, 0.0) > 0:
+        jss_num = _fnum(jss_raw, 0.0)
+        jss_cls = ' class="num kpi-green"' if jss_num >= 90 else ' class="num"'
+        jss_cell = f"<td{jss_cls}><strong>{_pct(jss_num)}</strong></td>"
+    else:
+        jss_cell = '<td class="muted">-</td>'
+    return (
+        f'<tr><td>{name_cell}</td><td>{badge_cell}</td><td class="num"><strong>{rate_cell}</strong></td>'
+        f'<td class="num">{earned_cell}</td><td class="num">{jobs_cell}</td>{jss_cell}</tr>'
+    )
+
+
 def _build_html_clients_and_peers(cb: dict[str, Any], cd: dict[str, Any]) -> tuple[str, str, str, str, str, str, str, str]:
     top_clients = cb.get("top_clients") if isinstance(cb.get("top_clients"), list) else []
     concentration_banner = (
@@ -981,82 +1062,12 @@ def _build_html_clients_and_peers(cb: dict[str, Any], cd: dict[str, Any]) -> tup
         or '<tr><td colspan="5" class="muted">No client earnings recorded yet.</td></tr>'
     )
 
-    raw_pills = cd.get("filter_pills")
-    if isinstance(raw_pills, list):
-        filter_pills = [str(p).strip() for p in raw_pills if str(p).strip()]
-    else:
-        summary_str = str(cd.get("filter_summary") or "").strip()
-        filter_pills = [p.strip() for p in summary_str.split(" · ") if p.strip()] if summary_str else []
-
-    if filter_pills:
-        pills_html = "".join(f'<span class="pill">{_esc(p)}</span>' for p in filter_pills)
-        filter_strip_html = (
-            '<div class="filter-strip"><span class="filter-label">Active Comparison Filters</span>'
-            f'<div class="filter-pills">{pills_html}</div></div>'
-        )
-    else:
-        filter_strip_html = ""
-
-    rate_rows = cd.get("rate_chart_rows") if isinstance(cd.get("rate_chart_rows"), list) else []
-    if rate_rows:
-        max_r = max(1.0, max(_fnum(r.get("hourly_rate")) for r in rate_rows if isinstance(r, dict)))
-        rate_bars = "".join(
-            f'<div class="bar-row"><div class="bar-head"><span>{"You" if r.get("is_you") else _esc(r.get("name"))}</span>'
-            f'<strong class="num">{_rate(r.get("hourly_rate"))}</strong></div>'
-            f'<div class="track"><div class="fill{" fill-peer" if not r.get("is_you") else ""}" '
-            f'style="width:{min(100, round(_fnum(r.get("hourly_rate")) * 100 / max_r, 1))}%"></div></div></div>'
-            for r in rate_rows[:10] if isinstance(r, dict)
-        )
-    else:
-        rate_bars = '<p class="muted">No peer rate comparisons yet. Ask your Upwork Copilot to look up 5 to 10 top freelancers in your field.</p>'
+    filter_strip_html = _render_html_filter_strip(cd)
+    rate_bars = _render_html_rate_bars(cd)
 
     peers_list = cd.get("peers") if isinstance(cd.get("peers"), list) else []
-    peer_rows_parts: list[str] = []
-    for p in peers_list[:20]:
-        if not isinstance(p, dict):
-            continue
-        p_name = _esc(p.get("name"), "Freelancer")
-        p_title = _esc(p.get("title"), "")
-        p_country = _esc(p.get("country"), "")
-        is_agency = str(p.get("talent_type") or "").strip().lower() == "agency"
-        meta_bits = [b for b in (p_country, "Agency" if is_agency else "") if b]
-        name_cell = f"<strong>{p_name}</strong>"
-        if p_title:
-            name_cell += f'<div class="muted">{p_title}</div>'
-        if meta_bits:
-            name_cell += f'<div class="muted">{" · ".join(meta_bits)}</div>'
-
-        raw_badges = p.get("badges")
-        if isinstance(raw_badges, str):
-            b_list = [raw_badges.strip()] if raw_badges.strip() else []
-        elif isinstance(raw_badges, list):
-            b_list = [str(b).strip() for b in raw_badges if str(b).strip()]
-        else:
-            b_list = []
-        badge_cell = (
-            "".join(f'<span class="pill">{_esc(b)}</span>' for b in b_list[:3])
-            if b_list
-            else '<span class="muted">-</span>'
-        )
-        p_rate_num = _fnum(p.get("hourly_rate"), 0.0)
-        rate_cell = _rate(p_rate_num) if p_rate_num > 0 else "-"
-        earned_cell = _money(p.get("total_earnings"))
-        jobs_num = max(0, int(round(_fnum(p.get("total_jobs"), 0.0))))
-        hours_num = max(0.0, _fnum(p.get("hours_billed"), 0.0))
-        jobs_cell = f"{jobs_num:,}" + (f'<div class="muted">{hours_num:,.0f} hrs</div>' if hours_num > 0 else "")
-        jss_raw = p.get("jss")
-        if jss_raw not in (None, "") and _fnum(jss_raw, 0.0) > 0:
-            jss_num = _fnum(jss_raw, 0.0)
-            jss_cls = ' class="num kpi-green"' if jss_num >= 90 else ' class="num"'
-            jss_cell = f"<td{jss_cls}><strong>{_pct(jss_num)}</strong></td>"
-        else:
-            jss_cell = '<td class="muted">-</td>'
-        peer_rows_parts.append(
-            f'<tr><td>{name_cell}</td><td>{badge_cell}</td><td class="num"><strong>{rate_cell}</strong></td>'
-            f'<td class="num">{earned_cell}</td><td class="num">{jobs_cell}</td>{jss_cell}</tr>'
-        )
     compared_peers_rows = (
-        "".join(peer_rows_parts)
+        "".join(_render_html_peer_row(p) for p in peers_list[:20] if isinstance(p, dict))
         or '<tr><td colspan="6" class="muted">No freelancers compared yet. Ask your Upwork Copilot to compare top freelancers in your field.</td></tr>'
     )
 
@@ -1142,19 +1153,25 @@ def _build_html_invoices_section(inv: dict[str, Any]) -> tuple[str, str, str, st
             "Hours", "Gross Billed (USD)", "Upwork Fee (USD)", "Net Take-Home (USD)", "Status",
         ]
     ]
+    def _csv_cell(val: Any) -> str:
+        s = str(val if val is not None else "").replace("\u2014", " - ").replace("\u2013", "-").strip()
+        if s and s[0] in ("=", "+", "-", "@", "\t", "\r"):
+            return "'" + s
+        return s
+
     for t in tx_list[:200]:
         if isinstance(t, dict):
             csv_payload_rows.append([
-                str(t.get("date") or ""),
-                str(t.get("client") or "Upwork"),
-                str(t.get("type") or "Other"),
-                str(t.get("invoice_ref") or ""),
-                str(t.get("description") or "").replace("\u2014", " - ").replace("\u2013", "-"),
+                _csv_cell(t.get("date") or ""),
+                _csv_cell(t.get("client") or "Upwork"),
+                _csv_cell(t.get("type") or "Other"),
+                _csv_cell(t.get("invoice_ref") or ""),
+                _csv_cell(t.get("description") or ""),
                 f"{_fnum(t.get('hours')):.2f}",
                 f"{_fnum(t.get('gross')):.2f}",
                 f"{_fnum(t.get('fee')):.2f}",
                 f"{_fnum(t.get('net')):.2f}",
-                str(t.get("status") or "Paid"),
+                _csv_cell(t.get("status") or "Paid"),
             ])
     csv_json = json.dumps(csv_payload_rows, ensure_ascii=False).replace("</", "<\\/")
     return monthly_fin_html, client_inv_rows, tx_rows_html, csv_json

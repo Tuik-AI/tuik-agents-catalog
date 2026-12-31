@@ -49,6 +49,7 @@ class VocabStore:
         import contextlib
         with contextlib.suppress(sqlite3.Error):
             conn.execute("PRAGMA journal_mode=WAL")
+            conn.execute("PRAGMA busy_timeout=5000")
         return cls(conn)
 
     def _init_schema(self) -> None:

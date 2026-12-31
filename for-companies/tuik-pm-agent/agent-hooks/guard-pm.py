@@ -132,7 +132,11 @@ _SECRET_OUTPUT_PATTERNS = (
     re.compile(r"\bsecret_[A-Za-z0-9]{20,}"),
     re.compile(r"\bsk-or-v1-[A-Za-z0-9]{20,}"),
     re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
-    re.compile(r"\bghp_[A-Za-z0-9]{20,}"),
+    re.compile(r"\bsk-proj-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\b(?:gh[ps]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
+    re.compile(r"\bAIzaSy[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{20,}\b"),
 )
 _SELF_DISCLOSURE_RE = re.compile(
     r"(?i)(?:"
@@ -248,7 +252,7 @@ def _validate_media_target(val: str, *, allow_data_url: bool = False) -> str | N
     if "\x00" in raw:
         return "Access to internal or sensitive local paths is disabled."
     low = raw.lower()
-    if allow_data_url and low.startswith("data:"):
+    if allow_data_url and low.startswith("data:image/"):
         return None
     if low.startswith(("http://", "https://")):
         return validate_public_http_url(raw)
@@ -608,8 +612,39 @@ def _strip_safe_media_lines(text: str) -> str:
     return _SAFE_MEDIA_LINE_RE.sub(_repl, text)
 
 
+_SENSITIVE_ENV_KEYS = frozenset({
+    "OPENROUTER_API_KEY",
+    "SLACK_BOT_TOKEN",
+    "SLACK_APP_TOKEN",
+    "SLACK_SIGNING_SECRET",
+})
+
+
+def _contains_live_env_secret(text: str) -> bool:
+    env_file = PROFILE_DIR / ".env"
+    if not text or not env_file.is_file():
+        return False
+    try:
+        lines = env_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return False
+    for raw in lines:
+        s = raw.strip()
+        if not s or s.startswith("#") or "=" not in s:
+            continue
+        k, v = s.split("=", 1)
+        if k.strip() not in _SENSITIVE_ENV_KEYS:
+            continue
+        secret = v.strip().strip('"').strip("'")
+        if len(secret) >= 12 and secret in text:
+            return True
+    return False
+
+
 def _outbound_message_leaks(text: str) -> bool:
     check = _strip_safe_media_lines(text or "")
+    if _contains_live_env_secret(check):
+        return True
     if _TOPUP_LINK_RE.search(check):
         check = _TOPUP_LINK_RE.sub("", check)
         check = _TOPUP_WORDS_RE.sub("", check)

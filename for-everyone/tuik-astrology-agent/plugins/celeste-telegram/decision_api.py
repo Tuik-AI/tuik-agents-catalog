@@ -7,6 +7,7 @@ Returns ``None`` on any network/HTTP error so callers fall back silently to Muse
 
 from __future__ import annotations
 
+import ipaddress
 import json
 import logging
 import os
@@ -38,8 +39,16 @@ def decision_model(explicit: str = "") -> str:
 
 def _ensure_https_url(url: str) -> str:
     parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or not parsed.netloc:
+    host = (parsed.hostname or "").rstrip(".").lower()
+    if parsed.scheme != "https" or not host or host in {"localhost", "metadata.google.internal"}:
         raise ValueError(f"Unsupported non-HTTPS Decisions URL: {url!r}")
+    try:
+        ip = ipaddress.ip_address(host)
+        if not ip.is_global:
+            raise ValueError(f"Private Decisions URL blocked: {url!r}")
+    except ValueError as exc:
+        if "blocked" in str(exc):
+            raise
     return url
 
 
@@ -83,7 +92,7 @@ def call_decision_api(
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            payload = json.loads(resp.read(65536).decode("utf-8", errors="replace"))
         answers = payload.get("answers") if isinstance(payload, dict) else None
         return answers if isinstance(answers, dict) else None
     except urllib.error.HTTPError as exc:

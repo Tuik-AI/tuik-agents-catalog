@@ -236,7 +236,7 @@ def _invoke_openai_structured(
         timeout=timeout_s,
         max_retries=1,
         default_headers={
-            "HTTP-Referer": "https://tuikbrain.local",
+            "HTTP-Referer": "https://tuik.ai",
             "X-OpenRouter-Title": "Tuik Brain Telegram Decision Router",
         },
     )
@@ -417,20 +417,15 @@ def _localized_action_button(aid: str) -> dict[str, str] | None:
     return {"text": label or spec["text"], "callback_data": spec["callback_data"]}
 
 
-def _select_telegram_ui_with_decisions(
-    payload: dict[str, Any],
-    *,
+def _build_ui_decision_questions(
     compact_links: list[dict[str, Any]],
+    *,
     mutated_brain: bool,
     saved_in_turn: bool,
     tools_list: list[str],
-) -> dict[str, Any] | None:
-    api_key = _resolve_openrouter_api_key()
-    if not api_key or _decision_api is None:
-        return None
+) -> dict[str, dict[str, Any]]:
     allow_research_save = any("lookup" in t or "web_search" in t for t in tools_list)
     used_connections = _has_any_tool(tools_list, _CONNECTION_TOOLS)
-
     questions: dict[str, dict[str, Any]] = {}
     for aid, rule in _ACTION_DECISION_RULES.items():
         if aid == "undo_last" and not mutated_brain:
@@ -455,24 +450,19 @@ def _select_telegram_ui_with_decisions(
             "instructions": f"Pick the grammatical inline replacement phrase for candidate_links index={idx} in line_context.",
             "criteria": _REPL_CRITERIA,
         }
+    return questions
 
-    answers = _decision_api.call_decision_api(
-        api_key,
-        payload,
-        questions,
-        timeout=4.0,
-        title="Tuik Brain Telegram Decision Router",
-    )
-    if answers is None:
-        return None
 
+def _extract_decision_url_specs(
+    answers: dict[str, Any],
+    compact_links: list[dict[str, Any]],
+) -> tuple[list[dict[str, Any]], int] | None:
     url_buttons: list[dict[str, Any]] = []
     included_urls = 0
     for item in compact_links:
         idx = int(item["index"])
         kind = _decision_api.choice_value(answers, f"url_{idx}_kind", default="ignore")
         if kind == "oauth_other":
-            # Rare unknown OAuth app name: let fallback model synthesize the exact button label
             return None
         lbl = _localized_url_kind_label(kind) if kind != "ignore" else ""
         include = bool(lbl) and included_urls < 4
@@ -485,24 +475,63 @@ def _select_telegram_ui_with_decisions(
             "label": lbl or _i18n.t("url_open_link"),
             "inline_replacement": _localized_repl_text(repl_key),
         })
+    return url_buttons, included_urls
 
-    scored_actions: list[tuple[float, str]] = []
-    for aid in _ACTION_DECISION_RULES:
-        qkey = f"act_{aid}"
-        if qkey not in questions:
-            continue
-        prob = _decision_api.noul_prob(answers, qkey)
-        if prob is not None and prob >= 0.62:
-            scored_actions.append((prob, aid))
-    scored_actions.sort(reverse=True)
-    remaining_budget = max(0, 4 - included_urls)
-    action_ids = [aid for _, aid in scored_actions[: min(3, remaining_budget)]]
+
+def _extract_decision_action_ids(
+    answers: dict[str, Any],
+    questions: dict[str, dict[str, Any]],
+    *,
+    remaining_budget: int,
+) -> list[str]:
+    scored = [
+        (prob, aid)
+        for aid in _ACTION_DECISION_RULES
+        if f"act_{aid}" in questions
+        and (prob := _decision_api.noul_prob(answers, f"act_{aid}")) is not None
+        and prob >= 0.62
+    ]
+    scored.sort(reverse=True)
+    action_ids = [aid for _, aid in scored[: min(3, remaining_budget)]]
     if "save_to_brain" in action_ids and "discard_save" not in action_ids:
         if len(action_ids) >= remaining_budget and len(action_ids) > 1:
             action_ids = action_ids[: max(1, remaining_budget - 1)]
         if remaining_budget >= 2:
             action_ids.append("discard_save")
+    return action_ids
 
+
+def _select_telegram_ui_with_decisions(
+    payload: dict[str, Any],
+    *,
+    compact_links: list[dict[str, Any]],
+    mutated_brain: bool,
+    saved_in_turn: bool,
+    tools_list: list[str],
+) -> dict[str, Any] | None:
+    api_key = _resolve_openrouter_api_key()
+    if not api_key or _decision_api is None:
+        return None
+    questions = _build_ui_decision_questions(
+        compact_links,
+        mutated_brain=mutated_brain,
+        saved_in_turn=saved_in_turn,
+        tools_list=tools_list,
+    )
+    answers = _decision_api.call_decision_api(
+        api_key,
+        payload,
+        questions,
+        timeout=4.0,
+        title="Tuik Brain Telegram Decision Router",
+    )
+    if answers is None:
+        return None
+    extracted = _extract_decision_url_specs(answers, compact_links)
+    if extracted is None:
+        return None
+    url_buttons, included_urls = extracted
+    action_ids = _extract_decision_action_ids(answers, questions, remaining_budget=max(0, 4 - included_urls))
     return {
         "url_buttons": url_buttons,
         "action_buttons": action_ids,
@@ -733,78 +762,65 @@ def select_telegram_ui(
     }
 
 
-def resolve_connect_command(raw_args: str) -> dict[str, Any]:
-    """Parse natural `/connect ...` arguments via decision router (with secret masking)."""
-    clean = (raw_args or "").strip()
-    if not clean:
-        return {"ran": True, "action": "menu", "provider": "", "alias": "", "secret": "", "code_url": ""}
-
-    masked_text, restore = _mask_secrets_for_router(clean)
-    payload = {"input": masked_text[:300], "apps": CONNECT_APP_CATALOG}
-    decision: dict[str, Any] | None = None
-    err = ""
-    if _call_haiku_decision_api is _ORIG_HAIKU_CALLER and _decision_api is not None:
-        api_key = _resolve_openrouter_api_key()
-        if api_key:
-            prov_criteria = {
-                "none": "No specific app/provider named or ambiguous.",
-                **{k: v for k, v in CONNECT_APP_CATALOG.items()},
-            }
-            answers = _decision_api.call_decision_api(
-                api_key,
-                payload,
-                {
-                    "action": {
-                        "type": "choice",
-                        "instructions": "Classify the /connect command action.",
-                        "criteria": {
-                            "connect": "User wants to connect an app/provider.",
-                            "status": "User asks to see current connection status.",
-                            "menu": "Empty or unclear input; show connect menu.",
-                        },
-                    },
-                    "provider": {
-                        "type": "choice",
-                        "instructions": "Pick the exact canonical provider key matching input, or 'none'.",
-                        "criteria": prov_criteria,
-                    },
-                    "has_alias": {
-                        "type": "noul",
-                        "instructions": "True ONLY if the user explicitly specified a custom account label/alias (like 'work', 'personal', 'acme') in addition to the app name.",
-                    },
+def _resolve_connect_with_decisions(
+    clean: str,
+    payload: dict[str, Any],
+    restore: dict[str, str],
+) -> dict[str, Any] | None:
+    if _call_haiku_decision_api is not _ORIG_HAIKU_CALLER or _decision_api is None:
+        return None
+    api_key = _resolve_openrouter_api_key()
+    if not api_key:
+        return None
+    answers = _decision_api.call_decision_api(
+        api_key,
+        payload,
+        {
+            "action": {
+                "type": "choice",
+                "instructions": "Classify the /connect command action.",
+                "criteria": {
+                    "connect": "User wants to connect an app/provider.",
+                    "status": "User asks to see current connection status.",
+                    "menu": "Empty or unclear input; show connect menu.",
                 },
-                timeout=4.0,
-                title="Tuik Brain Connect Command Router",
-            )
-            if answers is not None and not _decision_api.noul_yes(answers, "has_alias", threshold=0.55):
-                prov_choice = _decision_api.choice_value(answers, "provider", default="none")
-                m_local = _LOCALHOST_URL_RE.search(clean)
-                decision = {
-                    "action": _decision_api.choice_value(answers, "action", default="connect"),
-                    "provider": "" if prov_choice == "none" else prov_choice,
-                    "alias": "",
-                    "secret_placeholder": next(iter(restore.keys()), "") if len(restore) == 1 else "",
-                    "code_url": m_local.group(0) if m_local else "",
-                }
-    if decision is None:
-        tok = _ACTIVE_SCHEMA.set(ConnectCommandDecision)
-        try:
-            decision, err = _call_haiku_decision_api(_CONNECT_SYSTEM_PROMPT, payload, max_tokens=180)
-        finally:
-            _ACTIVE_SCHEMA.reset(tok)
-    if decision is None:
-        return {"ran": False, "action": "menu", "provider": "", "alias": "", "secret": "", "code_url": "", "error": err}
+            },
+            "provider": {
+                "type": "choice",
+                "instructions": "Pick the exact canonical provider key matching input, or 'none'.",
+                "criteria": {"none": "No specific app/provider named or ambiguous.", **CONNECT_APP_CATALOG},
+            },
+            "has_alias": {
+                "type": "noul",
+                "instructions": "True ONLY if the user explicitly specified a custom account label/alias (like 'work', 'personal', 'acme') in addition to the app name.",
+            },
+        },
+        timeout=4.0,
+        title="Tuik Brain Connect Command Router",
+    )
+    if answers is None or _decision_api.noul_yes(answers, "has_alias", threshold=0.55):
+        return None
+    prov_choice = _decision_api.choice_value(answers, "provider", default="none")
+    m_local = _LOCALHOST_URL_RE.search(clean)
+    return {
+        "action": _decision_api.choice_value(answers, "action", default="connect"),
+        "provider": "" if prov_choice == "none" else prov_choice,
+        "alias": "",
+        "secret_placeholder": next(iter(restore.keys()), "") if len(restore) == 1 else "",
+        "code_url": m_local.group(0) if m_local else "",
+    }
 
+
+def _normalize_connect_decision(decision: dict[str, Any], restore: dict[str, str]) -> dict[str, Any]:
     action = str(decision.get("action") or "connect").strip().lower()
     if action not in {"connect", "status", "menu"}:
         action = "connect"
-    prov = str(decision.get("provider") or "").strip().lower()
-    prov = _CONNECT_ALIAS_NORM.get(re.sub(r"[^a-z0-9]", "", prov), prov)
+    raw_prov = str(decision.get("provider") or "").strip().lower()
+    prov = _CONNECT_ALIAS_NORM.get(re.sub(r"[^a-z0-9]", "", raw_prov), raw_prov)
     if prov not in CONNECT_APP_CATALOG:
         prov = ""
     if not prov and action == "connect":
         action = "menu"
-
     alias = re.sub(r"[^a-zA-Z0-9._ -]", "", " ".join(str(decision.get("alias") or "").split()))[:48].strip()
     secret_ph = str(decision.get("secret_placeholder") or "").strip()
     return {
@@ -816,6 +832,85 @@ def resolve_connect_command(raw_args: str) -> dict[str, Any]:
         "code_url": str(decision.get("code_url") or "").strip(),
         "error": "",
     }
+
+
+def resolve_connect_command(raw_args: str) -> dict[str, Any]:
+    """Parse natural `/connect ...` arguments via decision router (with secret masking)."""
+    clean = (raw_args or "").strip()
+    if not clean:
+        return {"ran": True, "action": "menu", "provider": "", "alias": "", "secret": "", "code_url": ""}
+
+    masked_text, restore = _mask_secrets_for_router(clean)
+    payload = {"input": masked_text[:300], "apps": CONNECT_APP_CATALOG}
+    err = ""
+    decision = _resolve_connect_with_decisions(clean, payload, restore)
+    if decision is None:
+        tok = _ACTIVE_SCHEMA.set(ConnectCommandDecision)
+        try:
+            decision, err = _call_haiku_decision_api(_CONNECT_SYSTEM_PROMPT, payload, max_tokens=180)
+        finally:
+            _ACTIVE_SCHEMA.reset(tok)
+    if decision is None:
+        return {"ran": False, "action": "menu", "provider": "", "alias": "", "secret": "", "code_url": "", "error": err}
+    return _normalize_connect_decision(decision, restore)
+
+
+def _classify_oauth_with_decisions(
+    clean: str,
+    masked_text: str,
+    restore: dict[str, str],
+    *,
+    pending_provider: str,
+    pending_label: str,
+) -> dict[str, Any] | None:
+    if _call_haiku_decision_api is not _ORIG_HAIKU_CALLER or _decision_api is None:
+        return None
+    api_key = _resolve_openrouter_api_key()
+    if not api_key:
+        return None
+    answers = _decision_api.call_decision_api(
+        api_key,
+        {
+            "pending_provider": pending_provider,
+            "pending_label": pending_label or pending_provider,
+            "message": masked_text[:600],
+        },
+        {
+            "kind": {
+                "type": "choice",
+                "instructions": "Classify the user's reply during an active app-connection prompt so normal chat is never trapped.",
+                "criteria": {
+                    "oauth_callback": "Message contains a localhost/127.0.0.1 redirect URL or code=...&state=... OAuth callback snippet.",
+                    "api_key": "User is pasting an API key or integration token (<SECRET_TOKEN_N>).",
+                    "cancel": "User explicitly says cancel, nevermind, or skip connecting this app.",
+                    "normal_chat": "Anything else: questions, switching topics, asking about notes/calendar, or greetings.",
+                },
+            }
+        },
+        timeout=4.0,
+        title="Tuik Brain Pending OAuth Router",
+    )
+    if answers is None:
+        return None
+    kind = _decision_api.choice_value(answers, "kind", default="normal_chat")
+    m_local = _LOCALHOST_URL_RE.search(clean)
+    return {
+        "kind": kind,
+        "secret_placeholder": next(iter(restore.keys()), "") if (kind == "api_key" and restore) else "",
+        "code_url_or_query": (m_local.group(0) if m_local else clean) if kind == "oauth_callback" else "",
+    }
+
+
+def _normalize_oauth_decision(decision: dict[str, Any], clean: str, restore: dict[str, str]) -> dict[str, Any]:
+    kind = str(decision.get("kind") or "normal_chat").strip().lower()
+    if kind not in {"oauth_callback", "api_key", "cancel", "normal_chat"}:
+        kind = "normal_chat"
+    secret_ph = str(decision.get("secret_placeholder") or "").strip()
+    secret = restore.get(secret_ph, "") if secret_ph else ""
+    if kind == "api_key" and not secret and len(restore) == 1:
+        secret = next(iter(restore.values()))
+    code_val = str(decision.get("code_url_or_query") or "").strip() or (clean if kind == "oauth_callback" else "")
+    return {"ran": True, "kind": kind, "secret": secret, "code_url_or_query": code_val, "error": ""}
 
 
 def classify_pending_oauth_reply(
@@ -830,41 +925,14 @@ def classify_pending_oauth_reply(
         return {"ran": True, "kind": "normal_chat", "secret": "", "code_url_or_query": ""}
 
     masked_text, restore = _mask_secrets_for_router(clean)
-    decision: dict[str, Any] | None = None
     err = ""
-    if _call_haiku_decision_api is _ORIG_HAIKU_CALLER and _decision_api is not None:
-        api_key = _resolve_openrouter_api_key()
-        if api_key:
-            answers = _decision_api.call_decision_api(
-                api_key,
-                {
-                    "pending_provider": pending_provider,
-                    "pending_label": pending_label or pending_provider,
-                    "message": masked_text[:600],
-                },
-                {
-                    "kind": {
-                        "type": "choice",
-                        "instructions": "Classify the user's reply during an active app-connection prompt so normal chat is never trapped.",
-                        "criteria": {
-                            "oauth_callback": "Message contains a localhost/127.0.0.1 redirect URL or code=...&state=... OAuth callback snippet.",
-                            "api_key": "User is pasting an API key or integration token (<SECRET_TOKEN_N>).",
-                            "cancel": "User explicitly says cancel, nevermind, or skip connecting this app.",
-                            "normal_chat": "Anything else: questions, switching topics, asking about notes/calendar, or greetings.",
-                        },
-                    }
-                },
-                timeout=4.0,
-                title="Tuik Brain Pending OAuth Router",
-            )
-            if answers is not None:
-                k = _decision_api.choice_value(answers, "kind", default="normal_chat")
-                m_local = _LOCALHOST_URL_RE.search(clean)
-                decision = {
-                    "kind": k,
-                    "secret_placeholder": next(iter(restore.keys()), "") if (k == "api_key" and restore) else "",
-                    "code_url_or_query": (m_local.group(0) if m_local else clean) if k == "oauth_callback" else "",
-                }
+    decision = _classify_oauth_with_decisions(
+        clean,
+        masked_text,
+        restore,
+        pending_provider=pending_provider,
+        pending_label=pending_label,
+    )
     if decision is None:
         prompt = _PENDING_REPLY_SYSTEM_PROMPT.replace(
             "{pending_label}", pending_label or pending_provider
@@ -876,17 +944,59 @@ def classify_pending_oauth_reply(
             _ACTIVE_SCHEMA.reset(tok)
     if decision is None:
         return {"ran": False, "kind": "normal_chat", "secret": "", "code_url_or_query": "", "error": err}
+    return _normalize_oauth_decision(decision, clean, restore)
 
+
+def _classify_label_with_decisions(
+    clean: str,
+    *,
+    account_desc: str,
+    current_alias: str,
+) -> dict[str, Any] | None:
+    if _call_haiku_decision_api is not _ORIG_HAIKU_CALLER or _decision_api is None:
+        return None
+    api_key = _resolve_openrouter_api_key()
+    if not api_key:
+        return None
+    answers = _decision_api.call_decision_api(
+        api_key,
+        {
+            "account_desc": account_desc or "connected account",
+            "current_alias": current_alias or "none",
+            "message": clean[:300],
+        },
+        {
+            "kind": {
+                "type": "choice",
+                "instructions": "The user was asked for a new account label. Classify their reply.",
+                "criteria": {
+                    "new_label": "User sent a new label/tag for the account (e.g. 'Personal', 'Work', 'call it Consulting').",
+                    "cancel": "User explicitly says cancel, nevermind, skip, or keep it.",
+                    "normal_chat": "User ignored the rename prompt and asked a question or started another request.",
+                },
+            }
+        },
+        timeout=4.0,
+        title="Tuik Brain Pending Label Router",
+    )
+    if answers is None:
+        return None
+    kind = _decision_api.choice_value(answers, "kind", default="normal_chat")
+    if kind in {"cancel", "normal_chat"}:
+        return {"kind": kind, "label": ""}
+    if kind == "new_label" and len(clean) <= 48 and len(clean.split()) <= 4 and not _LABEL_FILLER_RE.search(clean):
+        return {"kind": "new_label", "label": clean.strip("\"'` ")}
+    return None
+
+
+def _normalize_label_decision(decision: dict[str, Any], clean: str) -> dict[str, Any]:
     kind = str(decision.get("kind") or "normal_chat").strip().lower()
-    if kind not in {"oauth_callback", "api_key", "cancel", "normal_chat"}:
+    if kind not in {"new_label", "cancel", "normal_chat"}:
         kind = "normal_chat"
-    secret_ph = str(decision.get("secret_placeholder") or "").strip()
-    secret = restore.get(secret_ph, "") if secret_ph else ""
-    if kind == "api_key" and not secret and len(restore) == 1:
-        secret = next(iter(restore.values()))
-    code_val = str(decision.get("code_url_or_query") or "").strip() or (clean if kind == "oauth_callback" else "")
-
-    return {"ran": True, "kind": kind, "secret": secret, "code_url_or_query": code_val, "error": ""}
+    lbl = " ".join(str(decision.get("label") or "").split()).strip()[:48]
+    if kind == "new_label" and not lbl:
+        lbl = clean[:48]
+    return {"ran": True, "kind": kind, "label": lbl, "error": ""}
 
 
 def classify_pending_label_reply(
@@ -899,42 +1009,11 @@ def classify_pending_label_reply(
     clean = " ".join((raw_text or "").split()).strip()
     if not clean:
         return {"ran": True, "kind": "normal_chat", "label": ""}
-    low = clean.lower()
-    if low in {"cancel", "nevermind", "never mind", "skip", "stop", "keep it"}:
+    if clean.lower() in {"cancel", "nevermind", "never mind", "skip", "stop", "keep it"}:
         return {"ran": True, "kind": "cancel", "label": ""}
 
-    decision: dict[str, Any] | None = None
     err = ""
-    if _call_haiku_decision_api is _ORIG_HAIKU_CALLER and _decision_api is not None:
-        api_key = _resolve_openrouter_api_key()
-        if api_key:
-            answers = _decision_api.call_decision_api(
-                api_key,
-                {
-                    "account_desc": account_desc or "connected account",
-                    "current_alias": current_alias or "none",
-                    "message": clean[:300],
-                },
-                {
-                    "kind": {
-                        "type": "choice",
-                        "instructions": "The user was asked for a new account label. Classify their reply.",
-                        "criteria": {
-                            "new_label": "User sent a new label/tag for the account (e.g. 'Personal', 'Work', 'call it Consulting').",
-                            "cancel": "User explicitly says cancel, nevermind, skip, or keep it.",
-                            "normal_chat": "User ignored the rename prompt and asked a question or started another request.",
-                        },
-                    }
-                },
-                timeout=4.0,
-                title="Tuik Brain Pending Label Router",
-            )
-            if answers is not None:
-                k = _decision_api.choice_value(answers, "kind", default="normal_chat")
-                if k in {"cancel", "normal_chat"}:
-                    decision = {"kind": k, "label": ""}
-                elif k == "new_label" and len(clean) <= 48 and len(clean.split()) <= 4 and not _LABEL_FILLER_RE.search(clean):
-                    decision = {"kind": "new_label", "label": clean.strip("\"'` ")}
+    decision = _classify_label_with_decisions(clean, account_desc=account_desc, current_alias=current_alias)
     if decision is None:
         prompt = _PENDING_LABEL_SYSTEM_PROMPT.replace(
             "{account_desc}", account_desc or "connected account"
@@ -945,15 +1024,7 @@ def classify_pending_label_reply(
         finally:
             _ACTIVE_SCHEMA.reset(tok)
     if decision is None:
-        # Safe short-label fallback when decision router is unavailable offline/timeout
         if len(clean) <= 48 and "?" not in clean and len(clean.split()) <= 5:
             return {"ran": False, "kind": "new_label", "label": clean[:48], "error": err}
         return {"ran": False, "kind": "normal_chat", "label": "", "error": err}
-
-    kind = str(decision.get("kind") or "normal_chat").strip().lower()
-    if kind not in {"new_label", "cancel", "normal_chat"}:
-        kind = "normal_chat"
-    lbl = " ".join(str(decision.get("label") or "").split()).strip()[:48]
-    if kind == "new_label" and not lbl:
-        lbl = clean[:48]
-    return {"ran": True, "kind": kind, "label": lbl, "error": ""}
+    return _normalize_label_decision(decision, clean)

@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import re
 import threading
 import time
 from typing import Any
@@ -10,6 +11,16 @@ from li_rules import mutate_approval_gate, norm_draft_hash, read_approval_gate
 from store_paths import _now_iso, profile_root
 
 _TURN_UI_LOCK = threading.Lock()
+_SECRET_VALUE_RE = re.compile(
+    r"(?:sk-or-v1-[A-Za-z0-9_-]{12,}|sk-ant-[A-Za-z0-9_-]{12,}|"
+    r"sk_[A-Za-z0-9_-]{16,}|Sk_[A-Za-z0-9_-]{16,}|ak_[A-Za-z0-9_-]{16,}|"
+    r"ck_[A-Za-z0-9_-]{16,}|ctxt_[A-Za-z0-9_-]{12,}|treg_[A-Za-z0-9_-]{12,}|"
+    r"\b\d{8,12}:AA[A-Za-z0-9_-]{20,}\b|Bearer\s+[A-Za-z0-9._-]{20,})"
+)
+
+
+def _scrub_user_message(text: str) -> str:
+    return _SECRET_VALUE_RE.sub("[REDACTED]", str(text or ""))[:500]
 
 
 def _default_turn_ui_state() -> dict[str, Any]:
@@ -47,7 +58,7 @@ def reset_turn_ui_state(
         state["keep_text_only"] = bool(keep_text_only)
         state["has_image"] = bool(has_image)
         if user_message is not None:
-            state["user_message"] = str(user_message)[:500]
+            state["user_message"] = _scrub_user_message(user_message)
         elif preserve_user_message:
             state["user_message"] = prev_msg
         state["updated_at"] = _now_iso()
@@ -160,7 +171,7 @@ def begin_turn_approval_gate(
             state["current_turn_seq"] = int(state.get("current_turn_seq") or 0) + 1
             state["button_approved"] = bool(button_approved)
             state["source"] = str(source or "telegram")
-            state["user_message"] = str(user_message or "")[:500]
+            state["user_message"] = _scrub_user_message(user_message)
             state["turn_started_at"] = time.time()
 
         return mutate_approval_gate(profile_root(), _update, chat_id=chat_id)

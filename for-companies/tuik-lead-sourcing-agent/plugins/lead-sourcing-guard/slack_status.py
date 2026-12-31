@@ -9,6 +9,7 @@ import importlib.util
 import logging
 import sys
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -198,6 +199,10 @@ def _resolve_telegram_bot(adapter: Any) -> Any:
     return getattr(adapter, "_bot", None) or getattr(adapter, "bot", None)
 
 
+def _has_leading_emoji(text: str) -> bool:
+    return bool(text) and unicodedata.category(text[0]) == "So"
+
+
 async def _post_or_update_fallback_msg(
     adapter: Any,
     key: str,
@@ -208,7 +213,7 @@ async def _post_or_update_fallback_msg(
     client: Any = None,
 ) -> None:
     cli = _resolve_client(adapter, client, chat_id, team_id)
-    rendered = text if (text and ord(text[0]) > 127) else f"⏳ {text}"
+    rendered = text if _has_leading_emoji(text) else f"⏳ {text}"
     existing = _ACTIVE_FALLBACK_MSG.get(key)
     if cli is None:
         tg_bot = _resolve_telegram_bot(adapter)

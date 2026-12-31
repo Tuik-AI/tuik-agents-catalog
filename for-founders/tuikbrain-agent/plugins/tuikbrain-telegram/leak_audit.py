@@ -159,12 +159,17 @@ def _invoke_llm_http_audit(
     req = urllib.request.Request(  # noqa: S310
         url,
         data=body,
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://tuik.ai",
+            "X-OpenRouter-Title": "Tuik Brain Leak Audit",
+        },
         method="POST",
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            payload = json.loads(resp.read(65536).decode("utf-8", errors="replace"))
         raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
         if raw.startswith("```"):
             raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.DOTALL).strip()

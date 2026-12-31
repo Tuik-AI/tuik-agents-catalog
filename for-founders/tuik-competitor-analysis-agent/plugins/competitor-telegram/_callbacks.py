@@ -154,7 +154,16 @@ async def _handle_reminder_page_callback(query: Any, adapter: Any, chat_id: str,
         await _send_notify_card(adapter, chat_id, text)
 
 
-async def _handle_reminder_callback(query: Any, adapter: Any, chat_id: str, op: str, job_id: str) -> None:
+async def _handle_reminder_callback(
+    query: Any,
+    adapter: Any,
+    chat_id: str,
+    op: str,
+    job_id: str,
+    *,
+    user_id: str = "",
+    thread_id: str = "",
+) -> None:
     if op == "remove":
         jobs = _cards.list_user_reminders() or []
         target = next((j for j in jobs if str(j.get("id") or "") == str(job_id)), None)
@@ -169,6 +178,8 @@ async def _handle_reminder_callback(query: Any, adapter: Any, chat_id: str, op: 
             button_label="Remove Briefing",
             args={"job_id": str(job_id), "name": rname, "from_reminders_ui": True},
             chat_id=chat_id,
+            user_id=user_id,
+            thread_id=thread_id,
             attached=True,
         )
         await _answer_callback(query, _i18n.t("cb_confirm_delete_toast"))
@@ -186,34 +197,61 @@ async def _handle_reminder_callback(query: Any, adapter: Any, chat_id: str, op: 
             await _send_notify_card(adapter, chat_id, text)
 
 
+def _execute_remove_brand(args: dict[str, Any]) -> tuple[bool, str]:
+    brand_ref = str(args.get("brand_ref") or "").strip()
+    res = store.remove_brand(brand_ref)
+    if res.get("ok"):
+        removed_name = str(res.get("removed_brand") or args.get("display_name") or brand_ref)
+        return True, _i18n.t("cb_removed_brand", name=removed_name)
+    return False, str(res.get("message") or _i18n.t("cb_remove_failed"))
+
+
+def _execute_remove_competitor(args: dict[str, Any]) -> tuple[bool, str]:
+    comp_ref = str(args.get("competitor_ref") or "").strip()
+    brand_ref = str(args.get("brand_ref") or "").strip()
+    res = store.remove_competitor(comp_ref, brand_ref=brand_ref)
+    if res.get("ok"):
+        removed_name = str(res.get("removed_competitor") or args.get("display_name") or comp_ref)
+        return True, _i18n.t("cb_removed_competitor", name=removed_name)
+    return False, str(res.get("message") or _i18n.t("cb_remove_failed"))
+
+
+def _execute_remove_reminder(args: dict[str, Any]) -> tuple[bool, str]:
+    return _cards.mutate_user_reminder("remove", str(args.get("job_id") or "").strip())
+
+
+_REMOVAL_EXECUTORS = {
+    "remove_brand": _execute_remove_brand,
+    "remove_competitor": _execute_remove_competitor,
+    "remove_reminder": _execute_remove_reminder,
+}
+
+
 def _execute_approved_removal(entry: dict[str, Any]) -> tuple[bool, str]:
     kind = str(entry.get("kind") or "").strip()
     args = entry.get("args") if isinstance(entry.get("args"), dict) else {}
-    if kind == "remove_brand":
-        brand_ref = str(args.get("brand_ref") or "").strip()
-        res = store.remove_brand(brand_ref)
-        if res.get("ok"):
-            removed_name = str(res.get("removed_brand") or args.get("display_name") or brand_ref)
-            return True, _i18n.t("cb_removed_brand", name=removed_name)
-        return False, str(res.get("message") or _i18n.t("cb_remove_failed"))
-    if kind == "remove_competitor":
-        comp_ref = str(args.get("competitor_ref") or "").strip()
-        brand_ref = str(args.get("brand_ref") or "").strip()
-        res = store.remove_competitor(comp_ref, brand_ref=brand_ref)
-        if res.get("ok"):
-            removed_name = str(res.get("removed_competitor") or args.get("display_name") or comp_ref)
-            return True, _i18n.t("cb_removed_competitor", name=removed_name)
-        return False, str(res.get("message") or _i18n.t("cb_remove_failed"))
-    if kind == "remove_reminder":
-        job_id = str(args.get("job_id") or "").strip()
-        return _cards.mutate_user_reminder("remove", job_id)
-    return False, _i18n.t("cb_remove_failed")
+    executor = _REMOVAL_EXECUTORS.get(kind)
+    return executor(args) if executor is not None else (False, _i18n.t("cb_remove_failed"))
 
 
-async def _handle_removal_approval_callback(query: Any, adapter: Any, chat_id: str, data: str) -> None:
+async def _handle_removal_approval_callback(
+    query: Any,
+    adapter: Any,
+    chat_id: str,
+    data: str,
+    *,
+    user_id: str = "",
+    thread_id: str = "",
+) -> None:
     approve = data.startswith("ca:rm_ok:")
     token = data.split(":", 2)[2].strip() if data.count(":") >= 2 else ""
-    entry = _load_remove_approval().pop_pending_removal(PROFILE_DIR, token, chat_id=chat_id)
+    entry = _load_remove_approval().pop_pending_removal(
+        PROFILE_DIR,
+        token,
+        chat_id=chat_id,
+        user_id=user_id,
+        thread_id=thread_id,
+    )
     if entry is None:
         await _answer_callback(query, _i18n.t("cb_expired_confirm"), show_alert=True)
         await _safe_clear_markup(query)
@@ -248,6 +286,7 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
     from ._telegram_io import (
         _SimpleSource,
         _session_for_chat,
+        callback_sender_id,
         inject_followup_message,
         is_authorized_callback,
     )
@@ -264,11 +303,10 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
 
     message = getattr(query, "message", None)
     chat_id = str(getattr(getattr(message, "chat", None), "id", "") or "")
+    sender_id = callback_sender_id(update)
+    thread_id = str(getattr(message, "message_thread_id", "") or "")
     source = runtime.LAST_SOURCES.get(chat_id) or _SimpleSource(chat_id=chat_id, session_id=_session_for_chat(chat_id))
 
-    if data == "ca:tts":
-        await _answer_callback(query, "")
-        return True
     if data.startswith("ca:focus:"):
         await _handle_focus_callback(query, adapter, chat_id, data)
         return True
@@ -276,11 +314,15 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
         await _handle_reminder_page_callback(query, adapter, chat_id, data)
         return True
     if data.startswith(("ca:rm_ok:", "ca:rm_no:")):
-        await _handle_removal_approval_callback(query, adapter, chat_id, data)
+        await _handle_removal_approval_callback(
+            query, adapter, chat_id, data, user_id=sender_id, thread_id=thread_id
+        )
         return True
     reminder = _reminder_action(data)
     if reminder:
-        await _handle_reminder_callback(query, adapter, chat_id, *reminder)
+        await _handle_reminder_callback(
+            query, adapter, chat_id, *reminder, user_id=sender_id, thread_id=thread_id
+        )
         return True
 
     prompt = _i18n.get_action_prompt(data)

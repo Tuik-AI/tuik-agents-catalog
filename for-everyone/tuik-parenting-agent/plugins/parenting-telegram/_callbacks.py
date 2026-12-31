@@ -39,7 +39,7 @@ async def _notify_undelivered(adapter: Any, chat_id: str, lang: str = "") -> Non
             return
     bot = getattr(adapter, "_bot", None) or getattr(adapter, "bot", None)
     if bot is not None and hasattr(bot, "send_message") and chat_id:
-        target: Any = int(chat_id) if chat_id.isdigit() else chat_id
+        target: Any = int(chat_id) if chat_id.lstrip("-").isdigit() else chat_id
         with contextlib.suppress(Exception):
             await bot.send_message(chat_id=target, text=msg)
 

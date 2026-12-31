@@ -21,25 +21,25 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 
-def _load_i18n() -> Any:
+def _load_sibling_mod(name: str) -> Any:
     if __package__:
         with contextlib.suppress(Exception):
-            return importlib.import_module("._i18n", package=__package__)
+            return importlib.import_module(f".{name}", package=__package__)
     tag = hashlib.sha256(str(Path(__file__).resolve().parent).encode("utf-8")).hexdigest()[:12]
-    mod_name = f"pm_guard_{tag}_i18n"
+    mod_name = f"pm_guard_{tag}_{name}"
     existing = sys.modules.get(mod_name)
     if existing is not None:
         return existing
-    spec = importlib.util.spec_from_file_location(mod_name, Path(__file__).with_name("_i18n.py"))
+    spec = importlib.util.spec_from_file_location(mod_name, Path(__file__).with_name(f"{name}.py"))
     if spec is None or spec.loader is None:
-        raise RuntimeError("Could not load sibling module _i18n")
+        raise RuntimeError(f"Could not load sibling module {name}")
     mod = importlib.util.module_from_spec(spec)
     sys.modules[mod_name] = mod
     spec.loader.exec_module(mod)
     return mod
 
 
-_i18n = _load_i18n()
+_i18n = _load_sibling_mod("_i18n")
 
 _WRITE_CONFIRM_MSG = (
     "Before writing to Notion, show the full preview card to the user first and wait for them "
@@ -158,30 +158,35 @@ def _file_lock(path: Path, *, exclusive: bool = True) -> Iterator[None]:
                 fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
 
 
+def _normalize_v2_root(raw: dict[str, Any]) -> dict[str, Any]:
+    scopes = {
+        k: {**_default_scope_state(), **v}
+        for k, v in raw["scopes"].items()
+        if isinstance(k, str) and isinstance(v, dict)
+    }
+    raw_sess = raw.get("session_scopes")
+    session_scopes = (
+        {str(k): str(v) for k, v in raw_sess.items() if isinstance(k, str) and isinstance(v, str) and k and v}
+        if isinstance(raw_sess, dict)
+        else {}
+    )
+    return {
+        "version": 2,
+        "enforced": raw.get("enforced", True) is not False,
+        "active_scope": str(raw.get("active_scope") or ""),
+        "session_scopes": session_scopes,
+        "scopes": scopes,
+        "updated_at": float(raw.get("updated_at") or 0.0),
+    }
+
+
 def _normalize_root(raw: Any) -> dict[str, Any]:
     """Upgrade a v1 flat gate dict or partial v2 dict into canonical v2 structure."""
     if not isinstance(raw, dict):
         return _default_root()
     if isinstance(raw.get("scopes"), dict):
-        scopes: dict[str, dict[str, Any]] = {}
-        for k, v in raw["scopes"].items():
-            if isinstance(k, str) and isinstance(v, dict):
-                scopes[k] = {**_default_scope_state(), **v}
-        session_scopes = {
-            str(k): str(v)
-            for k, v in (raw.get("session_scopes") or {}).items()
-            if isinstance(k, str) and isinstance(v, str) and k and v
-        } if isinstance(raw.get("session_scopes"), dict) else {}
-        return {
-            "version": 2,
-            "enforced": raw.get("enforced", True) is not False,
-            "active_scope": str(raw.get("active_scope") or ""),
-            "session_scopes": session_scopes,
-            "scopes": scopes,
-            "updated_at": float(raw.get("updated_at") or 0.0),
-        }
+        return _normalize_v2_root(raw)
 
-    # Legacy v1 flat format
     legacy_scope = make_scope_key(
         thread_key=str(raw.get("active_thread_key") or raw.get("preview_thread_key") or "")
     )
@@ -467,18 +472,7 @@ def _apply_turn_confirmation(entry: dict[str, Any], user_text: str, button_appro
 
 def _classify_approval(user_text: str, preview_summary: str = "") -> str:
     try:
-        import importlib.util
-        import sys
-
-        mod_name = "pm_ui_approval_helper"
-        mod = sys.modules.get(mod_name)
-        if mod is None:
-            ui_path = Path(__file__).resolve().parent / "slack_ui_selector.py"
-            spec = importlib.util.spec_from_file_location(mod_name, str(ui_path))
-            if spec and spec.loader:
-                mod = importlib.util.module_from_spec(spec)
-                sys.modules[mod_name] = mod
-                spec.loader.exec_module(mod)
+        mod = _load_sibling_mod("slack_ui_selector")
         if mod is not None:
             return str(mod.classify_user_approval_with_llm(user_text, preview_summary) or "other")
     except Exception as exc:

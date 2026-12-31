@@ -153,7 +153,7 @@ def _invoke_llm_http_audit(
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            payload = json.loads(resp.read(65536).decode("utf-8", errors="replace"))
         raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
         if raw.startswith("```"):
             raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.DOTALL).strip()

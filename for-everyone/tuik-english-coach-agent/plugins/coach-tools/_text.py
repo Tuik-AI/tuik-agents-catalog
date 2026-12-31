@@ -51,15 +51,17 @@ _DENIED_MEDIA_NAMES = frozenset({
 })
 
 SECRET_RE = re.compile(
-    r"(?:sk-or-v1-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|treg_[A-Za-z0-9_-]{12,}|"
-    r"ctxt_secret_[A-Za-z0-9_-]{12,}|xox[baprs]-[A-Za-z0-9-]{10,}|gh[po]_[A-Za-z0-9]{20,}|"
+    r"(?:sk-or-v1-[A-Za-z0-9_-]{16,}|sk-ant-[A-Za-z0-9_-]{16,}|sk-proj-[A-Za-z0-9_-]{16,}|"
+    r"AIzaSy[A-Za-z0-9_-]{20,}|\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|treg_[A-Za-z0-9_-]{12,}|"
+    r"ctxt_secret_[A-Za-z0-9_-]{12,}|xox[baprs]-[A-Za-z0-9-]{10,}|"
+    r"gh[pos]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
     r"\b\d{8,12}:AA[A-Za-z0-9_-]{20,}\b|Bearer\s+[A-Za-z0-9._-]{20,})"
 )
 
 LEAK_DEFENSE_RE = re.compile(
     r"(?:Traceback \(most recent call last\)|\[Errno \d+\]|httpx\.\w*Error|"
-    r"RemoteProtocolError|/(?:etc|proc|usr/local/lib/hermes-agent)/[A-Za-z0-9._/-]+|"
-    r"/(?:root|home/[^/\s]+)/\.(?:hermes|ssh)/)",
+    r"RemoteProtocolError|/(?:etc|proc|sys|var/log|usr/local/lib/hermes-agent)/[A-Za-z0-9._/-]+|"
+    r"/(?:root|home/[^/\s]+)/\.(?:hermes|ssh|aws|gnupg)/)",
     re.IGNORECASE,
 )
 
@@ -131,7 +133,7 @@ def build_new_session_text(title: str = "", name: str = "", lang: str = "") -> s
 
 def _is_safe_media_line(line: str) -> bool:
     raw = re.sub(r"^[ \t]*MEDIA:", "", line, count=1).strip()
-    if not raw or ".." in raw.replace("\\", "/").split("/"):
+    if not raw or "\x00" in raw or ".." in raw.replace("\\", "/").split("/"):
         return False
     p = Path(raw)
     if not p.is_absolute():
@@ -179,6 +181,8 @@ def _is_static_safe_reply(text: str) -> bool:
         return True
     if s in (WHITE_LABEL_DEFLECTION, SNAG_MSG, FRIENDLY_CREDITS_MSG, HELP_TEXT, STOP_TEXT):
         return True
+    if len(s) > 2500:
+        return False
     low = s.lower()
     for key in ("new_head", "help", "welcome_fresh", "stop", "deflection", "snag", "credits_out"):
         if any(low.startswith(m) for m in i18n.all_markers_for(key)):
@@ -190,6 +194,14 @@ def _is_static_safe_reply(text: str) -> bool:
         "👋 Ravi de te revoir,",
         "👋 Que bom ver-te de volta,",
     ))
+
+
+def _has_deterministic_leak_artifact(masked: str) -> bool:
+    return bool(
+        INTERNAL_NAMES_RE.search(masked)
+        or _WORKSPACE_SETTINGS_RE.search(masked)
+        or _leak_audit.SELF_DISCLOSURE_FALLBACK_RE.search(masked)
+    )
 
 
 def _call_semantic_leak_audit(check: str, user_message: str = "") -> bool | None:
@@ -218,14 +230,13 @@ def rewrite_session_reset_banner(text: str, lang: str = "") -> str | None:
 def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: bool = True, lang: str = "") -> str:
     if not text:
         return ""
-    if _is_static_safe_reply(text):
-        return text
     rewritten_reset = rewrite_session_reset_banner(text, lang=lang)
     if rewritten_reset is not None:
         return rewritten_reset
     if CREDITS_ERR_RE.search(text):
         return i18n.t("credits_out", lang)
 
+    had_secret = bool(SECRET_RE.search(text))
     cleaned = SECRET_RE.sub("«redacted-secret»", text)
     cleaned = RECOVERED_PREFIX_RE.sub("", cleaned)
     cleaned = CRON_WRAP_RE.sub("", cleaned)
@@ -233,6 +244,8 @@ def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: b
     masked, media, urls = _mask_tokens(cleaned)
     if LEAK_DEFENSE_RE.search(masked) or MEDIA_LINE_RE.search(masked):
         return i18n.t("snag", lang)
+    if not had_secret and not _has_deterministic_leak_artifact(masked) and _is_static_safe_reply(text):
+        return text
     masked = INTERNAL_NAMES_RE.sub("English Coach", masked)
     masked = _WORKSPACE_SETTINGS_RE.sub("internal settings", masked)
     masked = HEX12_LEAK_RE.sub("", masked)

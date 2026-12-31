@@ -86,6 +86,49 @@ def _write_items(path: Path, items: list[dict[str, Any]]) -> bool:
         return False
 
 
+def _caller_matches(
+    item: dict[str, Any],
+    req_cid: str,
+    req_uid: str = "",
+    req_tid: str = "",
+) -> bool:
+    """Fail closed whenever a stored caller dimension is present and does not match."""
+    item_cid = str(item.get("chat_id") or "").strip()
+    if item_cid and item_cid != req_cid:
+        return False
+    item_uid = str(item.get("user_id") or "").strip()
+    if item_uid and item_uid != req_uid:
+        return False
+    item_tid = str(item.get("thread_id") or "").strip()
+    return not (item_tid and item_tid != req_tid)
+
+
+def _find_recent_duplicate(
+    items: list[dict[str, Any]],
+    *,
+    kind: str,
+    norm_cid: str,
+    norm_uid: str,
+    norm_tid: str,
+    norm_args: str,
+    now: float,
+) -> dict[str, Any] | None:
+    for item in reversed(items):
+        same_scope = (
+            item.get("kind") == kind
+            and str(item.get("chat_id") or "").strip() == norm_cid
+            and str(item.get("user_id") or "").strip() == norm_uid
+            and str(item.get("thread_id") or "").strip() == norm_tid
+        )
+        if not same_scope:
+            continue
+        if (now - float(item.get("created_at") or 0.0)) > 120.0:
+            continue
+        if json.dumps(item.get("args") or {}, sort_keys=True, ensure_ascii=False) == norm_args:
+            return item
+    return None
+
+
 def queue_pending_removal(
     profile_dir: Path,
     *,
@@ -94,26 +137,33 @@ def queue_pending_removal(
     button_label: str,
     args: dict[str, Any],
     chat_id: str = "",
+    user_id: str = "",
+    thread_id: str = "",
     attached: bool = False,
 ) -> dict[str, Any]:
     """Queue a one-shot removal waiting for a Telegram Cancel/Approve inline button tap."""
     path = pending_removals_path(profile_dir)
     norm_cid = str(chat_id or "").strip()
+    norm_uid = str(user_id or "").strip()
+    norm_tid = str(thread_id or "").strip()
     norm_args = json.dumps(args or {}, sort_keys=True, ensure_ascii=False)
     with _store_lock(path):
         now = time.time()
         items = _read_items(path)
-        for item in reversed(items):
-            if (
-                item.get("kind") == kind
-                and str(item.get("chat_id") or "").strip() == norm_cid
-                and json.dumps(item.get("args") or {}, sort_keys=True, ensure_ascii=False) == norm_args
-                and (now - float(item.get("created_at") or 0.0)) <= 120.0
-            ):
-                item["attached"] = bool(attached)
-                item["expires_at"] = now + TTL_S
-                _write_items(path, items)
-                return dict(item)
+        dup = _find_recent_duplicate(
+            items,
+            kind=kind,
+            norm_cid=norm_cid,
+            norm_uid=norm_uid,
+            norm_tid=norm_tid,
+            norm_args=norm_args,
+            now=now,
+        )
+        if dup is not None:
+            dup["attached"] = bool(attached)
+            dup["expires_at"] = now + TTL_S
+            _write_items(path, items)
+            return dict(dup)
 
         entry = {
             "token": secrets.token_hex(6),
@@ -122,6 +172,8 @@ def queue_pending_removal(
             "button_label": str(button_label)[:26],
             "args": dict(args or {}),
             "chat_id": norm_cid,
+            "user_id": norm_uid,
+            "thread_id": norm_tid,
             "created_at": now,
             "expires_at": now + TTL_S,
             "attached": bool(attached),
@@ -135,28 +187,46 @@ def consume_unattached_pending(
     profile_dir: Path,
     *,
     chat_id: str = "",
+    user_id: str = "",
+    thread_id: str = "",
     max_age_s: float = 240.0,
 ) -> list[dict[str, Any]]:
-    """Return newly queued removals from the active turn and mark them attached to a message."""
+    """Return newly queued removals from the active turn and mark only returned items attached."""
     path = pending_removals_path(profile_dir)
     req_cid = str(chat_id or "").strip()
+    req_uid = str(user_id or "").strip()
+    req_tid = str(thread_id or "").strip()
     with _store_lock(path):
         now = time.time()
         items = _read_items(path)
-        fresh: list[dict[str, Any]] = []
-        changed = False
-        for item in items:
-            if item.get("attached") or (now - float(item.get("created_at") or 0.0)) > max_age_s:
-                continue
-            item_cid = str(item.get("chat_id") or "").strip()
-            if req_cid and item_cid and item_cid != req_cid:
-                continue
-            item["attached"] = True
-            fresh.append(dict(item))
-            changed = True
-        if changed:
+        candidates = [
+            item
+            for item in items
+            if not item.get("attached")
+            and (now - float(item.get("created_at") or 0.0)) <= max_age_s
+            and _caller_matches(item, req_cid, req_uid, req_tid)
+        ]
+        selected = candidates[-MAX_ATTACHED_PER_REPLY:]
+        if selected:
+            for item in selected:
+                item["attached"] = True
             _write_items(path, items)
-        return fresh[-MAX_ATTACHED_PER_REPLY:]
+        return [dict(item) for item in selected]
+
+
+def _matches_pending_token(
+    item: dict[str, Any],
+    tok: str,
+    now: float,
+    req_cid: str,
+    req_uid: str,
+    req_tid: str,
+) -> bool:
+    return (
+        str(item.get("token") or "") == tok
+        and float(item.get("expires_at") or 0.0) > now
+        and _caller_matches(item, req_cid, req_uid, req_tid)
+    )
 
 
 def pop_pending_removal(
@@ -164,6 +234,8 @@ def pop_pending_removal(
     token: str,
     *,
     chat_id: str = "",
+    user_id: str = "",
+    thread_id: str = "",
 ) -> dict[str, Any] | None:
     """Atomically consume one pending removal by callback token."""
     tok = str(token or "").strip()
@@ -171,20 +243,15 @@ def pop_pending_removal(
         return None
     path = pending_removals_path(profile_dir)
     req_cid = str(chat_id or "").strip()
+    req_uid = str(user_id or "").strip()
+    req_tid = str(thread_id or "").strip()
     with _store_lock(path):
         now = time.time()
         items = _read_items(path)
         matched: dict[str, Any] | None = None
         remaining: list[dict[str, Any]] = []
         for item in items:
-            item_cid = str(item.get("chat_id") or "").strip()
-            cid_ok = not (req_cid and item_cid and item_cid != req_cid)
-            if (
-                matched is None
-                and cid_ok
-                and str(item.get("token") or "") == tok
-                and float(item.get("expires_at") or 0.0) > now
-            ):
+            if matched is None and _matches_pending_token(item, tok, now, req_cid, req_uid, req_tid):
                 matched = dict(item)
                 continue
             remaining.append(item)

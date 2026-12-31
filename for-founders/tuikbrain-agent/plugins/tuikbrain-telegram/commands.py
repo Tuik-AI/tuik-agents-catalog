@@ -226,7 +226,7 @@ async def cmd_search(args: str = "") -> str:
     query = args.strip()
     if not query:
         return _i18n.t("search_usage")
-    data = await call_tb(["search", query, "--limit", "8", "--json"])
+    data = await call_tb(["search", "--limit", "8", "--json", "--", query])
     if data.get("error"):
         return f"⚠️ {_text_utils.friendly_cli_error(str(data['error']))}"
     results = data.get("hits") or data.get("results") or []
@@ -1155,7 +1155,7 @@ async def apply_account_rename(acct: dict[str, Any], new_alias: str) -> str:
     aid = str(acct.get("id") or "").strip()
     if not (toolkit and aid):
         return _i18n.t("label_missing_err")
-    data = await call_tb(["rename-account", toolkit, "--account-id", aid, "--alias", clean_alias], timeout_s=25)
+    data = await call_tb(["rename-account", toolkit, f"--account-id={aid}", f"--alias={clean_alias}"], timeout_s=25)
     if data.get("error"):
         return _i18n.t("label_update_err", err=_text_utils.friendly_cli_error(str(data["error"])))
     app_label = str(acct.get("app_label") or PROVIDER_LABELS.get(toolkit, toolkit.title()))

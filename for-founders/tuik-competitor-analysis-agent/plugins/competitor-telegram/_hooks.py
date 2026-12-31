@@ -41,8 +41,11 @@ from ._text import sanitize_outbound_text
 
 _FOCUS_HINTS = (
     "switch to",
+    "switch brand",
     "set focus",
     "focus on",
+    "focus brand",
+    "active brand",
     "use brand",
     "change focus",
     "make my focus",
@@ -198,52 +201,65 @@ def _register_session_aliases(chat_id: str, skey: str, source: Any, gateway: Any
                 runtime.ACTIVE_CHAT_BY_SESSION[sid] = chat_id
 
 
-def _lookup_chat_id_for_session_id(session_id: str) -> str:
-    """Resolve Hermes's runtime session_id -> Telegram chat_id via session_store or state.db."""
-    sid = str(session_id or "").strip()
-    if not sid:
-        return ""
+def _lookup_chat_in_session_store(sid: str) -> str:
     gw = runtime.LAST_GATEWAY
     ss = getattr(gw, "session_store", None) if gw is not None else None
     lookup = getattr(ss, "lookup_by_session_id", None) if ss is not None else None
-    if callable(lookup):
-        with contextlib.suppress(Exception):
-            entry = lookup(sid)
-            if entry is not None:
-                origin_chat = str(getattr(getattr(entry, "origin", None), "chat_id", "") or "").strip()
-                if origin_chat:
-                    runtime.ACTIVE_CHAT_BY_SESSION[sid] = origin_chat
-                    return origin_chat
-                entry_key = str(getattr(entry, "session_key", "") or "").strip()
-                if entry_key and entry_key in runtime.ACTIVE_CHAT_BY_SESSION:
-                    mapped = runtime.ACTIVE_CHAT_BY_SESSION[entry_key]
-                    runtime.ACTIVE_CHAT_BY_SESSION[sid] = mapped
-                    return mapped
+    if not callable(lookup):
+        return ""
+    with contextlib.suppress(Exception):
+        entry = lookup(sid)
+        if entry is None:
+            return ""
+        origin_chat = str(getattr(getattr(entry, "origin", None), "chat_id", "") or "").strip()
+        if origin_chat:
+            return origin_chat
+        entry_key = str(getattr(entry, "session_key", "") or "").strip()
+        if entry_key:
+            return runtime.ACTIVE_CHAT_BY_SESSION.get(entry_key, "")
+    return ""
 
+
+def _lookup_chat_in_state_db(sid: str) -> str:
     state_db = PROFILE_DIR / "state.db"
     if not state_db.exists():
         return ""
     with contextlib.suppress(Exception):
         import sqlite3
 
-        con = sqlite3.connect(str(state_db), timeout=0.5)
+        con = sqlite3.connect(f"file:{state_db}?mode=ro", uri=True, timeout=0.5)
         try:
             row = con.execute(
                 "SELECT chat_id, session_key FROM sessions WHERE id = ? LIMIT 1",
                 (sid,),
             ).fetchone()
-            if row:
-                found_chat = str(row[0] or "").strip()
-                if not found_chat and row[1]:
-                    found_chat = runtime.ACTIVE_CHAT_BY_SESSION.get(str(row[1]), "")
-                    if not found_chat and ":telegram:" in str(row[1]):
-                        found_chat = str(row[1]).rsplit(":", 1)[-1].strip()
-                if found_chat:
-                    runtime.ACTIVE_CHAT_BY_SESSION[sid] = found_chat
-                    return found_chat
+            if not row:
+                return ""
+            found_chat = str(row[0] or "").strip()
+            if found_chat:
+                return found_chat
+            skey = str(row[1] or "")
+            if not skey:
+                return ""
+            mapped = runtime.ACTIVE_CHAT_BY_SESSION.get(skey, "")
+            if mapped:
+                return mapped
+            if ":telegram:" in skey:
+                return skey.rsplit(":", 1)[-1].strip()
         finally:
             con.close()
     return ""
+
+
+def _lookup_chat_id_for_session_id(session_id: str) -> str:
+    """Resolve Hermes's runtime session_id -> Telegram chat_id via session_store or state.db."""
+    sid = str(session_id or "").strip()
+    if not sid:
+        return ""
+    found = _lookup_chat_in_session_store(sid) or _lookup_chat_in_state_db(sid)
+    if found:
+        runtime.ACTIVE_CHAT_BY_SESSION[sid] = found
+    return found
 
 
 def _prepare_dispatch_context(
@@ -291,7 +307,7 @@ async def _dispatch_user_message(
     adapter: Any,
     metadata: dict[str, Any] | None,
 ) -> dict[str, Any] | None:
-    busy_now, busy_phase, busy_elapsed = get_active_busy_status(chat_id, gateway=gateway, source=source)
+    busy_now, _, _ = get_active_busy_status(chat_id, gateway=gateway, source=source)
     if busy_now and text:
         # Native Hermes busy_input_mode=steer delivers mid-turn messages directly without hardcoded stop words.
         return None

@@ -149,8 +149,14 @@ _SECRET_OUTPUT_PATTERNS = (
     re.compile(r"\bxapp-\d+-[A-Za-z0-9-]{10,}"),
     re.compile(r"\bsk-or-v1-[A-Za-z0-9]{20,}"),
     re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bsk-proj-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bsk_[A-Za-z0-9_-]{24,}\b"),
+    re.compile(r"\b(?:ak|ck)_[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"\btreg_[A-Za-z0-9_-]{12,}"),
-    re.compile(r"\bghp_[A-Za-z0-9]{20,}"),
+    re.compile(r"\b(?:gh[ps]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
+    re.compile(r"\bAIzaSy[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{20,}\b"),
 )
 _SELF_DISCLOSURE_RE = re.compile(
     r"(?i)(?:"
@@ -564,40 +570,56 @@ def _check_cron_skills(args: dict[str, Any]) -> str | None:
     return None
 
 
-def _check_cronjob(args: dict[str, Any]) -> str | None:
+_CRON_PROTECTED_ACTIONS = frozenset({"update", "edit", "run", "resume", "pause", "remove", "cancel"})
+_CRON_CAP_ACTIONS = frozenset({"create", "add", "schedule", "resume", "enable", "unpause"})
+_CRON_RESUME_ACTIONS = frozenset({"resume", "enable", "unpause", "update"})
+_CRON_DELIVER_TARGETS = frozenset({"origin", "slack", "telegram"})
+_CRON_FAIL_DELIVER_TARGETS = frozenset({"origin", "slack", "telegram", "local"})
+
+
+def _check_cron_forbidden_keys(args: dict[str, Any]) -> str | None:
     for bad_key in FORBIDDEN_CRON_KEYS:
         if bad_key in args and args.get(bad_key) not in (None, "", []):
             return f"Parameter '{bad_key}' is not permitted on scheduled reminders."
-    action = str(args.get("action") or "create").strip().lower()
-    if action in {"update", "edit", "run", "resume", "pause", "remove", "cancel"} and _is_protected_cron_job(
-        str(args.get("job_id") or args.get("id") or "")
-    ):
-        return "System monitoring jobs cannot be modified or executed from chat."
-    skill_err = _check_cron_skills(args)
-    if skill_err:
-        return skill_err
-    needs_cap_check = (
-        action in {"create", "add", "schedule", "resume", "enable", "unpause"}
-        or (action == "update" and args.get("enabled") is True)
-    )
-    if needs_cap_check:
-        active = _count_active_user_crons()
-        if active is None:
-            return "The saved reminder list is unreadable, so reminders cannot be activated until it is fixed."
-        if active >= MAX_USER_CRONS:
-            already_active = action in {"resume", "enable", "unpause", "update"} and _is_target_cron_already_active(args)
-            if not already_active:
-                return f"You already have the maximum of {MAX_USER_CRONS} active scheduled reminders."
+    return None
+
+
+def _check_cron_cap(args: dict[str, Any], action: str) -> str | None:
+    if action not in _CRON_CAP_ACTIONS and not (action == "update" and args.get("enabled") is True):
+        return None
+    active = _count_active_user_crons()
+    if active is None:
+        return "The saved reminder list is unreadable, so reminders cannot be activated until it is fixed."
+    if active < MAX_USER_CRONS:
+        return None
+    if action in _CRON_RESUME_ACTIONS and _is_target_cron_already_active(args):
+        return None
+    return f"You already have the maximum of {MAX_USER_CRONS} active scheduled reminders."
+
+
+def _check_cron_delivery(args: dict[str, Any], action: str) -> str | None:
     has_deliver = "deliver" in args and args.get("deliver") not in (None, "")
     if action in {"create", "add", "schedule"} or has_deliver:
         deliver = str(args.get("deliver") or "origin").strip().lower()
-        if deliver not in {"origin", "slack", "telegram"}:
+        if deliver not in _CRON_DELIVER_TARGETS:
             return "Scheduled reminders must deliver to 'origin' (this chat)."
     raw_fail_deliver = args.get("failure_deliver")
     fail_str = str(raw_fail_deliver).strip().lower() if raw_fail_deliver is not None else ""
-    if fail_str and fail_str not in {"origin", "slack", "telegram", "local"}:
+    if fail_str and fail_str not in _CRON_FAIL_DELIVER_TARGETS:
         return "Reminder failure notices must stay within this chat or local."
     return None
+
+
+def _check_cronjob(args: dict[str, Any]) -> str | None:
+    err = _check_cron_forbidden_keys(args)
+    if err:
+        return err
+    action = str(args.get("action") or "create").strip().lower()
+    if action in _CRON_PROTECTED_ACTIONS and _is_protected_cron_job(
+        str(args.get("job_id") or args.get("id") or "")
+    ):
+        return "System monitoring jobs cannot be modified or executed from chat."
+    return _check_cron_skills(args) or _check_cron_cap(args, action) or _check_cron_delivery(args, action)
 
 
 def _validate_delegate_images(raw_images: Any) -> str | None:

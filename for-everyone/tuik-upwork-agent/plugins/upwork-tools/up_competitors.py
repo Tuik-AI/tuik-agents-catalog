@@ -173,6 +173,24 @@ def _fmt_rate_num(val: float) -> str:
     return f"${int(v)}" if v == int(v) else f"${v:.2f}"
 
 
+def _normalize_badge_list(badges: list[str] | str | None) -> list[str]:
+    if isinstance(badges, str):
+        raw_badges: list[Any] = [b.strip() for b in badges.split(",") if b.strip()]
+    elif isinstance(badges, list):
+        raw_badges = badges
+    else:
+        raw_badges = []
+    clean_badges: list[str] = []
+    seen: set[str] = set()
+    for b in raw_badges:
+        cb = _canonicalize_badge(b)
+        bk = _badge_key(cb)
+        if cb and bk not in seen:
+            seen.add(bk)
+            clean_badges.append(cb)
+    return clean_badges
+
+
 def _normalize_active_filters(
     *,
     earnings_min: float | None = None,
@@ -188,48 +206,27 @@ def _normalize_active_filters(
     talent_type: str = "",
 ) -> dict[str, Any]:
     out: dict[str, Any] = {}
-    if isinstance(badges, str):
-        raw_badges = [b.strip() for b in badges.split(",") if b.strip()]
-    elif isinstance(badges, list):
-        raw_badges = badges
-    else:
-        raw_badges = []
-    clean_badges: list[str] = []
-    for b in raw_badges:
-        cb = _canonicalize_badge(b)
-        if cb and _badge_key(cb) not in {_badge_key(x) for x in clean_badges}:
-            clean_badges.append(cb)
+    clean_badges = _normalize_badge_list(badges)
     if clean_badges:
         out["badges"] = clean_badges
 
-    emin = _parse_money_val(earnings_min)
-    emax = _parse_money_val(earnings_max)
-    if emin is not None and emin >= 0:
-        out["earnings_min"] = round(emin, 2)
-    if emax is not None and emax >= 0:
-        out["earnings_max"] = round(emax, 2)
+    for key, raw_val, digits, cap in (
+        ("earnings_min", earnings_min, 2, None),
+        ("earnings_max", earnings_max, 2, None),
+        ("hours_billed_min", hours_billed_min, 2, None),
+        ("job_success_min", job_success_min, 1, 100.0),
+        ("rate_min", rate_min, 2, None),
+        ("rate_max", rate_max, 2, None),
+    ):
+        parsed = _parse_money_val(raw_val)
+        if parsed is not None and parsed >= 0:
+            val = min(cap, parsed) if cap is not None else parsed
+            out[key] = round(val, digits)
 
-    jmin = _parse_opt_int(total_jobs_min)
-    jmax = _parse_opt_int(total_jobs_max)
-    if jmin is not None and jmin >= 0:
-        out["total_jobs_min"] = jmin
-    if jmax is not None and jmax >= 0:
-        out["total_jobs_max"] = jmax
-
-    hmin = _parse_money_val(hours_billed_min)
-    if hmin is not None and hmin >= 0:
-        out["hours_billed_min"] = round(hmin, 2)
-
-    jss_min = _parse_money_val(job_success_min)
-    if jss_min is not None and jss_min >= 0:
-        out["job_success_min"] = round(min(100.0, jss_min), 1)
-
-    rmin = _parse_money_val(rate_min)
-    rmax = _parse_money_val(rate_max)
-    if rmin is not None and rmin >= 0:
-        out["rate_min"] = round(rmin, 2)
-    if rmax is not None and rmax >= 0:
-        out["rate_max"] = round(rmax, 2)
+    for key, raw_int in (("total_jobs_min", total_jobs_min), ("total_jobs_max", total_jobs_max)):
+        parsed_int = _parse_opt_int(raw_int)
+        if parsed_int is not None and parsed_int >= 0:
+            out[key] = parsed_int
 
     clean_country = sanitize_untrusted_text(country or "", max_len=100)
     if clean_country:
@@ -340,59 +337,54 @@ def _country_matches(peer_country: str, req_country: str) -> bool:
     region_set = _REGION_COUNTRIES.get(req_norm)
     if region_set and peer_norm in region_set:
         return True
-    if len(req_norm) >= 4 and req_norm in peer_norm:
-        return True
-    return False
+    return bool(len(req_norm) >= 4 and req_norm in peer_norm)
+
+
+def _in_range(val: float, low: Any, high: Any, *, require_positive_for_high: bool = False) -> bool:
+    if low is not None and val < float(low):
+        return False
+    if high is not None:
+        if require_positive_for_high and val <= 0:
+            return False
+        if val > float(high):
+            return False
+    return True
 
 
 def _peer_matches_filters(peer: dict[str, Any], filters: dict[str, Any]) -> bool:
     if not filters:
         return True
-
-    earnings = float(peer.get("total_earnings") or 0.0)
-    if filters.get("earnings_min") is not None and earnings < float(filters["earnings_min"]):
+    if not _in_range(float(peer.get("total_earnings") or 0.0), filters.get("earnings_min"), filters.get("earnings_max")):
         return False
-    if filters.get("earnings_max") is not None and earnings > float(filters["earnings_max"]):
+    if not _in_range(float(peer.get("total_jobs") or 0), filters.get("total_jobs_min"), filters.get("total_jobs_max")):
         return False
-
+    if not _in_range(float(peer.get("hours_billed") or 0.0), filters.get("hours_billed_min"), None):
+        return False
+    if not _in_range(
+        float(peer.get("hourly_rate") or 0.0),
+        filters.get("rate_min"),
+        filters.get("rate_max"),
+        require_positive_for_high=True,
+    ):
+        return False
     req_badges = filters.get("badges") or []
     if req_badges:
         req_keys = {_badge_key(b) for b in req_badges if _badge_key(b)}
         peer_keys = {_badge_key(b) for b in (peer.get("badges") or []) if _badge_key(b)}
         if not (peer_keys & req_keys):
             return False
-
-    jobs = int(peer.get("total_jobs") or 0)
-    if filters.get("total_jobs_min") is not None and jobs < int(filters["total_jobs_min"]):
-        return False
-    if filters.get("total_jobs_max") is not None and jobs > int(filters["total_jobs_max"]):
-        return False
-
-    hours = float(peer.get("hours_billed") or 0.0)
-    if filters.get("hours_billed_min") is not None and hours < float(filters["hours_billed_min"]):
-        return False
-
-    rate = float(peer.get("hourly_rate") or 0.0)
-    if filters.get("rate_min") is not None and rate < float(filters["rate_min"]):
-        return False
-    if filters.get("rate_max") is not None and (rate <= 0 or rate > float(filters["rate_max"])):
-        return False
-
     if filters.get("job_success_min") is not None:
         jss = peer.get("jss")
         if jss is None or float(jss) < float(filters["job_success_min"]):
             return False
-
     if filters.get("country") and not _country_matches(str(peer.get("country") or ""), str(filters["country"])):
         return False
-
     req_tt = str(filters.get("talent_type") or "").strip().lower()
     if req_tt:
         peer_tt_raw = str(peer.get("talent_type") or "freelancer").strip().lower()
         peer_tt = "agency" if "agency" in peer_tt_raw else "freelancer"
         if peer_tt != req_tt:
             return False
-
     return True
 
 
@@ -412,47 +404,50 @@ def _classify_hook_style(hook: str) -> str:
     return "General introduction"
 
 
+def _parse_single_review(rev: Any) -> tuple[str, float | None]:
+    if isinstance(rev, dict):
+        text = sanitize_untrusted_text(
+            rev.get("comment") or rev.get("feedback") or rev.get("text") or rev.get("review") or "",
+            max_len=600,
+        )
+        rating_raw = rev.get("rating") if rev.get("rating") is not None else rev.get("score")
+        try:
+            rating = float(rating_raw) if rating_raw not in (None, "") else None
+        except (TypeError, ValueError):
+            rating = None
+        return text, rating
+    return sanitize_untrusted_text(str(rev or ""), max_len=600), None
+
+
+def _tally_review_themes(text: str, rating: float | None, love_counts: Counter[str], complain_counts: Counter[str]) -> None:
+    low = text.lower()
+    is_negative = (rating is not None and rating < 4.5) or any(
+        w in low for w in ("unfortunately", "however", "wish ", "could have been better", "issue", "problem", "disappoint", "late", "slow")
+    )
+    if not is_negative:
+        for label, needles in _LOVE_THEMES:
+            if any(n in low for n in needles):
+                love_counts[label] += 1
+    check_complaint = is_negative or (rating is not None and rating <= 4.7)
+    has_caveat = any(c in low for c in ("only ", "minor ", "but ", "however", "wish "))
+    if check_complaint or has_caveat:
+        for label, needles in _COMPLAINT_THEMES:
+            if any(n in low for n in needles):
+                complain_counts[label] += 1
+
+
 def _mine_reviews(peers: list[dict[str, Any]]) -> tuple[list[str], list[str], int]:
     love_counts: Counter[str] = Counter()
     complain_counts: Counter[str] = Counter()
     total_reviews = 0
 
     for peer in peers:
-        reviews = peer.get("reviews") or []
-        for rev in reviews:
-            if isinstance(rev, dict):
-                text = sanitize_untrusted_text(
-                    rev.get("comment") or rev.get("feedback") or rev.get("text") or rev.get("review") or "",
-                    max_len=600,
-                )
-                rating_raw = rev.get("rating") if rev.get("rating") is not None else rev.get("score")
-                try:
-                    rating = float(rating_raw) if rating_raw not in (None, "") else None
-                except (TypeError, ValueError):
-                    rating = None
-            else:
-                text = sanitize_untrusted_text(str(rev or ""), max_len=600)
-                rating = None
+        for rev in peer.get("reviews") or []:
+            text, rating = _parse_single_review(rev)
             if not text:
                 continue
             total_reviews += 1
-            low = text.lower()
-            is_negative = (rating is not None and rating < 4.5) or any(
-                w in low for w in ("unfortunately", "however", "wish ", "could have been better", "issue", "problem", "disappoint", "late", "slow")
-            )
-            if not is_negative:
-                for label, needles in _LOVE_THEMES:
-                    if any(n in low for n in needles):
-                        love_counts[label] += 1
-            if is_negative or (rating is not None and rating <= 4.7):
-                for label, needles in _COMPLAINT_THEMES:
-                    if any(n in low for n in needles):
-                        complain_counts[label] += 1
-            else:
-                # Even 5-star reviews sometimes contain "only minor note was..."
-                for label, needles in _COMPLAINT_THEMES:
-                    if any(n in low for n in needles) and any(c in low for c in ("only ", "minor ", "but ", "however", "wish ")):
-                        complain_counts[label] += 1
+            _tally_review_themes(text, rating, love_counts, complain_counts)
 
     def _fmt_theme(label: str, cnt: int) -> str:
         noun = "review" if cnt == 1 else "reviews"
@@ -460,7 +455,6 @@ def _mine_reviews(peers: list[dict[str, Any]]) -> tuple[list[str], list[str], in
 
     clients_love = [_fmt_theme(label, cnt) for label, cnt in love_counts.most_common(5)]
     clients_complain = [_fmt_theme(label, cnt) for label, cnt in complain_counts.most_common(5)]
-
     if not clients_love and total_reviews > 0:
         clients_love = ["Clients value reliable delivery and clear project updates."]
     if not clients_complain and total_reviews > 0:
@@ -476,40 +470,19 @@ def _extract_amount(obj: Any, fallback: Any) -> float:
     return fb_parsed if fb_parsed is not None else 0.0
 
 
-def _normalize_peer_input(raw: dict[str, Any], niche: str) -> dict[str, Any]:
-    """Accept raw Upwork find_freelancers / get_freelancer_work shapes or simplified dicts."""
-    if not isinstance(raw, dict):
-        return {}
-    raw_personal = raw.get("personalData")
-    personal: dict[str, Any] = raw_personal if isinstance(raw_personal, dict) else {}
-    raw_stats = raw.get("stats")
-    stats: dict[str, Any] = raw_stats if isinstance(raw_stats, dict) else {}
-    raw_location = raw.get("location")
-    location: dict[str, Any] = raw_location if isinstance(raw_location, dict) else {}
-    personal_loc_raw = personal.get("location")
-    personal_loc: dict[str, Any] = personal_loc_raw if isinstance(personal_loc_raw, dict) else {}
+_BADGE_FLAGS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("top_rated_plus", "topRatedPlus"), "Top Rated Plus"),
+    (("top_rated", "topRated"), "Top Rated"),
+    (("rising_talent", "risingTalent"), "Rising Talent"),
+    (("expert_vetted", "expertVetted"), "Expert-Vetted"),
+)
 
-    rate_val = _extract_amount(
-        _first_present((raw.get("hourly_rate"), raw.get("hourlyRate"), raw.get("rate"), personal.get("hourlyRate"))),
-        0.0,
-    )
-    earn_val = _extract_amount(
-        _first_present((raw.get("total_earnings"), raw.get("totalEarnings"), raw.get("earnings"), stats.get("totalEarnings"))),
-        0.0,
-    )
 
+def _extract_peer_jobs_and_hours(raw: dict[str, Any], stats: dict[str, Any]) -> tuple[int, float]:
     jobs_raw = _first_present((
-        raw.get("total_jobs"),
-        raw.get("totalJobs"),
-        raw.get("jobsCompleted"),
-        stats.get("totalJobs"),
-        raw.get("completedJobs"),
-        stats.get("total_jobs"),
-        stats.get("jobsCompleted"),
-        stats.get("completedJobs"),
-        raw.get("jobs_completed"),
-        raw.get("totalJobsWorked"),
-        stats.get("totalJobsWorked"),
+        raw.get("total_jobs"), raw.get("totalJobs"), raw.get("jobsCompleted"), stats.get("totalJobs"),
+        raw.get("completedJobs"), stats.get("total_jobs"), stats.get("jobsCompleted"), stats.get("completedJobs"),
+        raw.get("jobs_completed"), raw.get("totalJobsWorked"), stats.get("totalJobsWorked"),
     ))
     work_history = raw.get("workHistory")
     if jobs_raw is not None:
@@ -520,40 +493,14 @@ def _normalize_peer_input(raw: dict[str, Any], niche: str) -> dict[str, Any]:
         total_jobs = 0
 
     hours_raw = _first_present((
-        raw.get("hours_billed"),
-        raw.get("totalHours"),
-        raw.get("hoursBilled"),
-        stats.get("totalHours"),
-        stats.get("hours_billed"),
-        stats.get("hoursBilled"),
-        raw.get("total_hours"),
+        raw.get("hours_billed"), raw.get("totalHours"), raw.get("hoursBilled"),
+        stats.get("totalHours"), stats.get("hours_billed"), stats.get("hoursBilled"), raw.get("total_hours"),
     ))
     hours_billed = max(0.0, _parse_money_val(hours_raw) or 0.0) if hours_raw is not None else 0.0
+    return total_jobs, round(hours_billed, 2)
 
-    country_raw = _first_present((
-        raw.get("country"),
-        location.get("country"),
-        personal.get("country"),
-        personal_loc.get("country"),
-    ))
-    country = sanitize_untrusted_text(country_raw or "", max_len=100)
 
-    tt_raw = _first_present((
-        raw.get("talent_type"),
-        raw.get("talentType"),
-        personal.get("talent_type"),
-        personal.get("talentType"),
-    ))
-    if tt_raw is not None:
-        talent_type = "agency" if "agency" in str(tt_raw).strip().lower() else "freelancer"
-    elif raw.get("isAgency") is True or raw.get("is_agency") is True:
-        talent_type = "agency"
-    else:
-        talent_type = "freelancer"
-
-    reviews_raw = raw.get("reviews") or raw.get("workHistory") or raw.get("feedback") or raw.get("assignments") or []
-    portfolio_raw = raw.get("portfolio") or raw.get("portfolioItems") or []
-
+def _extract_peer_badges(raw: dict[str, Any], stats: dict[str, Any]) -> list[str]:
     badges_in = raw.get("badges") or raw.get("topRatedStatus") or stats.get("topRatedStatus") or []
     if isinstance(badges_in, str):
         badges_list: list[Any] = [badges_in] if badges_in.strip() else []
@@ -562,52 +509,79 @@ def _normalize_peer_input(raw: dict[str, Any], niche: str) -> dict[str, Any]:
     else:
         badges_list = []
 
-    flag_map = (
-        (("top_rated_plus", "topRatedPlus"), "Top Rated Plus"),
-        (("top_rated", "topRated"), "Top Rated"),
-        (("rising_talent", "risingTalent"), "Rising Talent"),
-        (("expert_vetted", "expertVetted"), "Expert-Vetted"),
-    )
-    for keys, label in flag_map:
+    for keys, label in _BADGE_FLAGS:
         if any(raw.get(k) is True or stats.get(k) is True for k in keys):
             badges_list.append(label)
 
     clean_badges: list[str] = []
-    seen_badge_keys: set[str] = set()
+    seen_keys: set[str] = set()
     for b in badges_list:
         cb = _canonicalize_badge(b)
         bk = _badge_key(cb)
-        if cb and bk not in seen_badge_keys:
-            seen_badge_keys.add(bk)
+        if cb and bk not in seen_keys:
+            seen_keys.add(bk)
             clean_badges.append(cb)
+    return clean_badges
 
-    fid = next((raw[k] for k in ("freelancer_id", "ciphertext", "id", "uid") if raw.get(k)), "")
-    jss_raw = _first_present((
-        raw.get("jss"),
-        raw.get("jobSuccessScore"),
-        raw.get("job_success_score"),
-        stats.get("jobSuccessScore"),
-        stats.get("jss"),
-    ))
+
+def _extract_peer_talent_type(raw: dict[str, Any], personal: dict[str, Any]) -> str:
+    tt_raw = _first_present((raw.get("talent_type"), raw.get("talentType"), personal.get("talent_type"), personal.get("talentType")))
+    if tt_raw is not None:
+        return "agency" if "agency" in str(tt_raw).strip().lower() else "freelancer"
+    return "agency" if (raw.get("isAgency") is True or raw.get("is_agency") is True) else "freelancer"
+
+
+def _first_truthy(values: tuple[Any, ...], default: Any = "") -> Any:
+    for v in values:
+        if v:
+            return v
+    return default
+
+
+def _as_dict(val: Any) -> dict[str, Any]:
+    return val if isinstance(val, dict) else {}
+
+
+def _normalize_peer_input(raw: dict[str, Any], niche: str) -> dict[str, Any]:
+    """Accept raw Upwork find_freelancers / get_freelancer_work shapes or simplified dicts."""
+    if not isinstance(raw, dict):
+        return {}
+    personal = _as_dict(raw.get("personalData"))
+    stats = _as_dict(raw.get("stats"))
+    location = _as_dict(raw.get("location"))
+    personal_loc = _as_dict(personal.get("location"))
+
+    rate_val = _extract_amount(
+        _first_present((raw.get("hourly_rate"), raw.get("hourlyRate"), raw.get("rate"), personal.get("hourlyRate"))), 0.0,
+    )
+    earn_val = _extract_amount(
+        _first_present((raw.get("total_earnings"), raw.get("totalEarnings"), raw.get("earnings"), stats.get("totalEarnings"))), 0.0,
+    )
+    total_jobs, hours_billed = _extract_peer_jobs_and_hours(raw, stats)
+    country_raw = _first_present((raw.get("country"), location.get("country"), personal.get("country"), personal_loc.get("country")))
+    reviews_raw = _first_truthy((raw.get("reviews"), raw.get("workHistory"), raw.get("feedback"), raw.get("assignments")), [])
+    portfolio_raw = _first_truthy((raw.get("portfolio"), raw.get("portfolioItems")), [])
+    fid = _first_truthy((raw.get("freelancer_id"), raw.get("ciphertext"), raw.get("id"), raw.get("uid")), "")
+    jss_raw = _first_present((raw.get("jss"), raw.get("jobSuccessScore"), raw.get("job_success_score"), stats.get("jobSuccessScore"), stats.get("jss")))
     jss = _parse_money_val(jss_raw) if jss_raw is not None else None
 
     return {
         "freelancer_id": fid,
-        "niche": niche or raw.get("niche") or "General",
-        "name": raw.get("name") or raw.get("shortName") or personal.get("name") or "Top Freelancer",
-        "title": raw.get("title") or personal.get("title") or "",
-        "overview": raw.get("overview") or raw.get("description") or personal.get("description") or "",
+        "niche": _first_truthy((niche, raw.get("niche")), "General"),
+        "name": _first_truthy((raw.get("name"), raw.get("shortName"), personal.get("name")), "Top Freelancer"),
+        "title": _first_truthy((raw.get("title"), personal.get("title")), ""),
+        "overview": _first_truthy((raw.get("overview"), raw.get("description"), personal.get("description")), ""),
         "hourly_rate": max(0.0, rate_val),
         "total_earnings": max(0.0, earn_val),
         "total_jobs": total_jobs,
-        "hours_billed": round(hours_billed, 2),
-        "country": country,
-        "talent_type": talent_type,
+        "hours_billed": hours_billed,
+        "country": sanitize_untrusted_text(country_raw or "", max_len=100),
+        "talent_type": _extract_peer_talent_type(raw, personal),
         "filter_summary": sanitize_untrusted_text(raw.get("filter_summary") or "", max_len=400),
         "jss": round(jss, 1) if jss is not None else None,
-        "badges": clean_badges,
-        "skills": raw.get("skills") or personal.get("skills") or [],
-        "boosted": bool(raw.get("boosted") or raw.get("isBoosted") or raw.get("availabilityBadge")),
+        "badges": _extract_peer_badges(raw, stats),
+        "skills": _first_truthy((raw.get("skills"), personal.get("skills")), []),
+        "boosted": bool(_first_truthy((raw.get("boosted"), raw.get("isBoosted"), raw.get("availabilityBadge")), False)),
         "portfolio": portfolio_raw if isinstance(portfolio_raw, list) else [],
         "reviews": reviews_raw if isinstance(reviews_raw, list) else [],
     }
@@ -693,6 +667,113 @@ def _resolve_stored_filter_summary(stored_peers: list[dict[str, Any]]) -> str:
     ) else ""
 
 
+def _ingest_competitor_batch(
+    peers: list[dict[str, Any]],
+    *,
+    clean_niche: str,
+    active_filters: dict[str, Any],
+    computed_summary: str,
+    replace_niche_cache: bool,
+    db_path: str | Path | None,
+) -> tuple[int, int, list[str]]:
+    normalized_batch: list[dict[str, Any]] = []
+    inferred_niches: list[str] = []
+    for raw_peer in peers[:25]:
+        norm = _normalize_peer_input(raw_peer, clean_niche)
+        if not (norm.get("name") or norm.get("title")):
+            continue
+        normalized_batch.append(norm)
+        peer_niche = sanitize_untrusted_text(clean_niche or norm.get("niche") or "General", max_len=100)
+        if peer_niche and peer_niche.lower() not in {x.lower() for x in inferred_niches}:
+            inferred_niches.append(peer_niche)
+
+    if replace_niche_cache and normalized_batch:
+        for target_niche in ([clean_niche] if clean_niche else (inferred_niches or ["General"])):
+            clear_competitors_for_niche(target_niche, db_path=db_path)
+
+    saved_count = 0
+    excluded_count = 0
+    for norm in normalized_batch:
+        if active_filters and not _peer_matches_filters(norm, active_filters):
+            excluded_count += 1
+            continue
+        norm["filter_summary"] = computed_summary
+        upsert_competitor(norm, niche=clean_niche or norm.get("niche") or "General", db_path=db_path)
+        saved_count += 1
+    return saved_count, excluded_count, inferred_niches
+
+
+def _format_peer_card(p: dict[str, Any], *, include_details: bool) -> dict[str, Any]:
+    card: dict[str, Any] = {
+        "freelancer_id": p["freelancer_id"],
+        "name": p["name"],
+        "title": p["title"],
+        "hourly_rate": p["hourly_rate"],
+        "total_earnings": p["total_earnings"],
+        "total_jobs": p["total_jobs"],
+        "hours_billed": p["hours_billed"],
+        "country": p["country"],
+        "talent_type": p["talent_type"],
+        "jss": p["jss"],
+        "badges": p["badges"],
+        "filter_summary": p.get("filter_summary") or "",
+    }
+    if include_details:
+        card["skills"] = p["skills"][:12]
+        card["opening_hook"] = " ".join(str(p.get("overview") or "").split())[:200]
+    else:
+        card["skills_count"] = len(p["skills"])
+    return card
+
+
+def _build_opening_hooks(stored_peers: list[dict[str, Any]]) -> dict[str, Any]:
+    hook_style_counts: Counter[str] = Counter()
+    hook_samples: list[dict[str, Any]] = []
+    for p in stored_peers[:12]:
+        hook = " ".join(str(p.get("overview") or "").split())[:200]
+        style = _classify_hook_style(hook)
+        hook_style_counts[style] += 1
+        if hook:
+            hook_samples.append({"name": p["name"], "hourly_rate": p["hourly_rate"], "style": style, "opening_hook": hook})
+    return {
+        "style_counts": [{"style": st, "count": cnt} for st, cnt in hook_style_counts.most_common()],
+        "samples": hook_samples[:6],
+    }
+
+
+def _load_filtered_peers(
+    *,
+    query_niche: str,
+    only_fresh: bool,
+    has_peers_input: bool,
+    replace_niche_cache: bool,
+    active_filters: dict[str, Any],
+    db_path: str | Path | None,
+) -> tuple[list[dict[str, Any]], int]:
+    stored_peers = list_competitors(
+        niche=query_niche, only_fresh=only_fresh, max_age_sec=COMPETITOR_CACHE_TTL_SEC, db_path=db_path,
+    )
+    if not stored_peers and query_niche and not has_peers_input and not replace_niche_cache and not active_filters:
+        stored_peers = list_competitors(niche="", only_fresh=only_fresh, db_path=db_path)
+    if not (active_filters and stored_peers):
+        return stored_peers, 0
+    matched_peers = [p for p in stored_peers if _peer_matches_filters(p, active_filters)]
+    return matched_peers, len(stored_peers) - len(matched_peers)
+
+
+def _resolve_user_benchmark(
+    *,
+    your_rate: float | None,
+    your_skills: list[str] | None,
+    db_path: str | Path | None,
+) -> tuple[float, list[str]]:
+    profile_snap = get_latest_profile_snapshot(db_path=db_path) or {}
+    my_rate = float(your_rate) if your_rate is not None and your_rate > 0 else float(profile_snap.get("hourly_rate") or 0.0)
+    my_skills_raw = list(your_skills) if your_skills is not None else list(profile_snap.get("skills") or [])
+    my_skills_clean = [sanitize_untrusted_text(s, max_len=60) for s in my_skills_raw if str(s).strip()]
+    return my_rate, my_skills_clean
+
+
 def analyze_competitors(
     *,
     action: str = "analyze",
@@ -718,68 +799,29 @@ def analyze_competitors(
     """Store (optional), filter, and analyze peer freelancer profiles for rates, 20-skill gaps, hooks, and review themes."""
     act = (action or "analyze").strip().lower()
     clean_niche = sanitize_untrusted_text(niche, max_len=100)
-
     active_filters = _normalize_active_filters(
-        earnings_min=earnings_min,
-        earnings_max=earnings_max,
-        badges=badges,
-        total_jobs_min=total_jobs_min,
-        total_jobs_max=total_jobs_max,
-        hours_billed_min=hours_billed_min,
-        rate_min=rate_min,
-        rate_max=rate_max,
-        job_success_min=job_success_min,
-        country=country,
-        talent_type=talent_type,
+        earnings_min=earnings_min, earnings_max=earnings_max, badges=badges,
+        total_jobs_min=total_jobs_min, total_jobs_max=total_jobs_max,
+        hours_billed_min=hours_billed_min, rate_min=rate_min, rate_max=rate_max,
+        job_success_min=job_success_min, country=country, talent_type=talent_type,
     )
     computed_pills = build_filter_pills(active_filters)
     computed_summary = format_filter_summary(active_filters)
 
-    saved_count = 0
-    ingested_excluded = 0
-    inferred_niches: list[str] = []
-
-    if peers and act in {"save", "save_and_analyze", "analyze", "upsert"}:
-        normalized_batch: list[dict[str, Any]] = []
-        for raw_peer in peers[:25]:
-            norm = _normalize_peer_input(raw_peer, clean_niche)
-            if norm.get("name") or norm.get("title"):
-                normalized_batch.append(norm)
-                peer_niche = sanitize_untrusted_text(clean_niche or norm.get("niche") or "General", max_len=100)
-                if peer_niche and peer_niche.lower() not in {x.lower() for x in inferred_niches}:
-                    inferred_niches.append(peer_niche)
-
-        if replace_niche_cache and normalized_batch:
-            niches_to_clear = [clean_niche] if clean_niche else (inferred_niches or ["General"])
-            for target_niche in niches_to_clear:
-                clear_competitors_for_niche(target_niche, db_path=db_path)
-
-        for norm in normalized_batch:
-            if active_filters and not _peer_matches_filters(norm, active_filters):
-                ingested_excluded += 1
-                continue
-            norm["filter_summary"] = computed_summary
-            upsert_competitor(norm, niche=clean_niche or norm.get("niche") or "General", db_path=db_path)
-            saved_count += 1
-
-    query_niche = clean_niche
-    if not query_niche and replace_niche_cache and len(inferred_niches) == 1:
-        query_niche = inferred_niches[0]
-
-    stored_peers = list_competitors(
-        niche=query_niche,
-        only_fresh=only_fresh,
-        max_age_sec=COMPETITOR_CACHE_TTL_SEC,
-        db_path=db_path,
+    saved_count, ingested_excluded, inferred_niches = (
+        _ingest_competitor_batch(
+            peers, clean_niche=clean_niche, active_filters=active_filters,
+            computed_summary=computed_summary, replace_niche_cache=replace_niche_cache, db_path=db_path,
+        )
+        if peers and act in {"save", "save_and_analyze", "analyze", "upsert"}
+        else (0, 0, [])
     )
-    if not stored_peers and query_niche and not peers and not replace_niche_cache and not active_filters:
-        stored_peers = list_competitors(niche="", only_fresh=only_fresh, db_path=db_path)
 
-    cached_excluded = 0
-    if active_filters and stored_peers:
-        matched_peers = [p for p in stored_peers if _peer_matches_filters(p, active_filters)]
-        cached_excluded = len(stored_peers) - len(matched_peers)
-        stored_peers = matched_peers
+    query_niche = clean_niche or (inferred_niches[0] if replace_niche_cache and len(inferred_niches) == 1 else "")
+    stored_peers, cached_excluded = _load_filtered_peers(
+        query_niche=query_niche, only_fresh=only_fresh, has_peers_input=bool(peers),
+        replace_niche_cache=replace_niche_cache, active_filters=active_filters, db_path=db_path,
+    )
 
     excluded_count = ingested_excluded + cached_excluded
     resolved_filter_summary = computed_summary if active_filters else _resolve_stored_filter_summary(stored_peers)
@@ -795,63 +837,25 @@ def analyze_competitors(
             "active_filters": active_filters,
             "filter_summary": resolved_filter_summary,
             "filter_pills": resolved_filter_pills,
-            "peers": [
-                {
-                    "freelancer_id": p["freelancer_id"],
-                    "name": p["name"],
-                    "title": p["title"],
-                    "hourly_rate": p["hourly_rate"],
-                    "total_earnings": p["total_earnings"],
-                    "total_jobs": p["total_jobs"],
-                    "hours_billed": p["hours_billed"],
-                    "country": p["country"],
-                    "talent_type": p["talent_type"],
-                    "jss": p["jss"],
-                    "badges": p["badges"],
-                    "filter_summary": p.get("filter_summary") or "",
-                    "skills_count": len(p["skills"]),
-                }
-                for p in stored_peers
-            ],
+            "peers": [_format_peer_card(p, include_details=False) for p in stored_peers],
         }
 
     if not stored_peers:
-        if excluded_count > 0:
-            msg = (
-                f"None of the {excluded_count} checked freelancer profiles matched all of your active filters "
-                f"({resolved_filter_summary or 'selected criteria'}). Try loosening one filter or pulling more profiles."
-            )
-        else:
-            msg = "No saved peer profiles yet. Fetch 5 to 12 strong freelancers in your niche and pass them here to compare rates, skills, and client reviews."
+        msg = (
+            f"None of the {excluded_count} checked freelancer profiles matched all of your active filters "
+            f"({resolved_filter_summary or 'selected criteria'}). Try loosening one filter or pulling more profiles."
+            if excluded_count > 0
+            else "No saved peer profiles yet. Fetch 5 to 12 strong freelancers in your niche and pass them here to compare rates, skills, and client reviews."
+        )
         return {
-            "ok": True,
-            "has_peers": False,
-            "peer_count": 0,
-            "saved_count": saved_count,
-            "excluded_count": excluded_count,
-            "niche": query_niche,
-            "active_filters": active_filters,
-            "filter_summary": resolved_filter_summary,
-            "filter_pills": resolved_filter_pills,
-            "message": msg,
+            "ok": True, "has_peers": False, "peer_count": 0, "saved_count": saved_count,
+            "excluded_count": excluded_count, "niche": query_niche, "active_filters": active_filters,
+            "filter_summary": resolved_filter_summary, "filter_pills": resolved_filter_pills, "message": msg,
         }
 
-    profile_snap = get_latest_profile_snapshot(db_path=db_path) or {}
-    my_rate = float(your_rate) if your_rate is not None and your_rate > 0 else float(profile_snap.get("hourly_rate") or 0.0)
-    my_skills_raw = list(your_skills) if your_skills is not None else list(profile_snap.get("skills") or [])
-    my_skills_clean = [sanitize_untrusted_text(s, max_len=60) for s in my_skills_raw if str(s).strip()]
-
-    hook_style_counts: Counter[str] = Counter()
-    hook_samples: list[dict[str, Any]] = []
-    for p in stored_peers[:12]:
-        hook = " ".join(str(p.get("overview") or "").split())[:200]
-        style = _classify_hook_style(hook)
-        hook_style_counts[style] += 1
-        if hook:
-            hook_samples.append({"name": p["name"], "hourly_rate": p["hourly_rate"], "style": style, "opening_hook": hook})
-
+    my_rate, my_skills_clean = _resolve_user_benchmark(your_rate=your_rate, your_skills=your_skills, db_path=db_path)
     clients_love, clients_complain, review_count = _mine_reviews(stored_peers)
-    resolved_niche = query_niche or (stored_peers[0].get("niche") if stored_peers else "Your Field")
+    resolved_niche = query_niche or stored_peers[0].get("niche") or "Your Field"
     return {
         "ok": True,
         "has_peers": True,
@@ -865,28 +869,7 @@ def analyze_competitors(
         "filter_pills": resolved_filter_pills,
         "rates": _compute_rate_summary(stored_peers, my_rate),
         "skills_gap": _compute_skills_gap(stored_peers, my_skills_clean),
-        "opening_hooks": {
-            "style_counts": [{"style": st, "count": cnt} for st, cnt in hook_style_counts.most_common()],
-            "samples": hook_samples[:6],
-        },
+        "opening_hooks": _build_opening_hooks(stored_peers),
         "review_insights": {"clients_love": clients_love, "clients_complain": clients_complain},
-        "peers": [
-            {
-                "freelancer_id": p["freelancer_id"],
-                "name": p["name"],
-                "title": p["title"],
-                "hourly_rate": p["hourly_rate"],
-                "total_earnings": p["total_earnings"],
-                "total_jobs": p["total_jobs"],
-                "hours_billed": p["hours_billed"],
-                "country": p["country"],
-                "talent_type": p["talent_type"],
-                "jss": p["jss"],
-                "badges": p["badges"],
-                "filter_summary": p.get("filter_summary") or "",
-                "skills": p["skills"][:12],
-                "opening_hook": " ".join(str(p.get("overview") or "").split())[:200],
-            }
-            for p in stored_peers[:12]
-        ],
+        "peers": [_format_peer_card(p, include_details=True) for p in stored_peers[:12]],
     }

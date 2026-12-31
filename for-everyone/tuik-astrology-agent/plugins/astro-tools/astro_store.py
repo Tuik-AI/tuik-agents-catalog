@@ -30,6 +30,18 @@ _STYLE_ALIASES = {
 
 
 def get_env_var(key: str, default: str = "") -> str:
+    multiplex = False
+    try:
+        from agent.secret_scope import current_secret_scope, is_multiplex_active
+
+        multiplex = bool(is_multiplex_active())
+        scope = current_secret_scope()
+        scoped = str((scope or {}).get(key) or "").strip()
+        if scoped:
+            return scoped
+    except Exception:
+        multiplex = False
+
     env_file = PROFILE_DIR / ".env"
     if env_file.is_file():
         try:
@@ -44,7 +56,7 @@ def get_env_var(key: str, default: str = "") -> str:
                         return val
         except OSError:
             pass
-    return os.environ.get(key, default).strip()
+    return default if multiplex else (os.environ.get(key, "").strip() or default)
 
 
 def _connect() -> sqlite3.Connection:
@@ -52,6 +64,7 @@ def _connect() -> sqlite3.Connection:
     con = sqlite3.connect(str(DB_PATH), timeout=5.0)
     con.row_factory = sqlite3.Row
     con.execute("PRAGMA journal_mode=WAL")
+    con.execute("PRAGMA busy_timeout=5000")
     con.execute(
         """
         CREATE TABLE IF NOT EXISTS profiles (
@@ -115,61 +128,66 @@ def slugify_name(name: str) -> str:
     return s or "person"
 
 
+def _pick_profile_field(data: dict[str, Any], existing: sqlite3.Row | None, key: str, default: Any = "") -> Any:
+    if key in data and data[key] is not None and data[key] != "":
+        return data[key]
+    if existing is not None and existing[key] is not None:
+        return existing[key]
+    return default
+
+
+def _build_profile_row(data: dict[str, Any], existing: sqlite3.Row | None, slug: str, name: str, now_iso: str) -> dict[str, Any]:
+    is_owner = 1 if data.get("is_owner") else 0
+
+    def pick(key: str, default: Any = "") -> Any:
+        return _pick_profile_field(data, existing, key, default)
+
+    birth_time = str(pick("birth_time", "") or "").strip()
+    if "birth_time_known" in data and data["birth_time_known"] is not None:
+        birth_time_known = 1 if data["birth_time_known"] else 0
+    else:
+        birth_time_known = 1 if birth_time else (int(existing["birth_time_known"]) if existing else 0)
+    raw_style = str(pick("reading_style", "practical") or "practical").strip().lower()
+    return {
+        "slug": slug,
+        "name": name,
+        "is_owner": is_owner if "is_owner" in data else (int(existing["is_owner"]) if existing else 0),
+        "relation": str(pick("relation", "self" if is_owner else "other")).strip().lower(),
+        "sun_sign_hint": str(pick("sun_sign_hint", "")).strip(),
+        "birth_date": str(pick("birth_date", "")).strip(),
+        "birth_time": birth_time,
+        "birth_time_known": birth_time_known,
+        "birth_city": str(pick("birth_city", "")).strip(),
+        "birth_country": str(pick("birth_country", "")).strip(),
+        "birth_lat": pick("birth_lat", None),
+        "birth_lon": pick("birth_lon", None),
+        "birth_tz": str(pick("birth_tz", "")).strip(),
+        "current_city": str(pick("current_city", "")).strip(),
+        "current_country": str(pick("current_country", "")).strip(),
+        "current_lat": pick("current_lat", None),
+        "current_lon": pick("current_lon", None),
+        "current_tz": str(pick("current_tz", "UTC") or "UTC").strip(),
+        "house_system": str(pick("house_system", "P") or "P").strip().upper()[:1],
+        "reading_style": _STYLE_ALIASES.get(raw_style, "practical"),
+        "notes": str(pick("notes", "")).strip(),
+        "created_at": existing["created_at"] if existing else now_iso,
+        "updated_at": now_iso,
+    }
+
+
 def upsert_profile(data: dict[str, Any]) -> dict[str, Any]:
     name = str(data.get("name") or "").strip()
     if not name:
         raise ValueError("A name is required to save a profile.")
     slug = str(data.get("slug") or slugify_name(name)).strip().lower()
     now_iso = datetime.now(UTC).isoformat()
-    is_owner = 1 if data.get("is_owner") else 0
 
     con = _connect()
     try:
         existing = con.execute("SELECT * FROM profiles WHERE slug = ?", (slug,)).fetchone()
-        if is_owner:
+        if data.get("is_owner"):
             con.execute("UPDATE profiles SET is_owner = 0 WHERE slug != ?", (slug,))
-
-        def _pick(key: str, default: Any = "") -> Any:
-            if key in data and data[key] is not None and data[key] != "":
-                return data[key]
-            if existing is not None and existing[key] is not None:
-                return existing[key]
-            return default
-
-        birth_time = str(_pick("birth_time", "") or "").strip()
-        if "birth_time_known" in data and data["birth_time_known"] is not None:
-            birth_time_known = 1 if data["birth_time_known"] else 0
-        else:
-            birth_time_known = 1 if birth_time else (int(existing["birth_time_known"]) if existing else 0)
-
-        raw_style = str(_pick("reading_style", "practical") or "practical").strip().lower()
-        reading_style = _STYLE_ALIASES.get(raw_style, "practical")
-
-        row_vals = {
-            "slug": slug,
-            "name": name,
-            "is_owner": is_owner if "is_owner" in data else (int(existing["is_owner"]) if existing else 0),
-            "relation": str(_pick("relation", "self" if is_owner else "other")).strip().lower(),
-            "sun_sign_hint": str(_pick("sun_sign_hint", "")).strip(),
-            "birth_date": str(_pick("birth_date", "")).strip(),
-            "birth_time": birth_time,
-            "birth_time_known": birth_time_known,
-            "birth_city": str(_pick("birth_city", "")).strip(),
-            "birth_country": str(_pick("birth_country", "")).strip(),
-            "birth_lat": _pick("birth_lat", None),
-            "birth_lon": _pick("birth_lon", None),
-            "birth_tz": str(_pick("birth_tz", "")).strip(),
-            "current_city": str(_pick("current_city", "")).strip(),
-            "current_country": str(_pick("current_country", "")).strip(),
-            "current_lat": _pick("current_lat", None),
-            "current_lon": _pick("current_lon", None),
-            "current_tz": str(_pick("current_tz", "UTC") or "UTC").strip(),
-            "house_system": str(_pick("house_system", "P") or "P").strip().upper()[:1],
-            "reading_style": reading_style,
-            "notes": str(_pick("notes", "")).strip(),
-            "created_at": existing["created_at"] if existing else now_iso,
-            "updated_at": now_iso,
-        }
+        row_vals = _build_profile_row(data, existing, slug, name, now_iso)
 
         con.execute(
             """
@@ -311,6 +329,25 @@ def set_source_cache(cache_key: str, payload: Any) -> None:
         con.close()
 
 
+def _format_owner_context(owner: dict[str, Any] | None) -> str:
+    if not owner:
+        return (
+            "No primary profile saved yet. If the user is starting fresh or asking for personal readings, "
+            "warmly invite them to set up their profile (name, birth date or sun sign, optional birth time, "
+            "birth city, current city, and optional scheduled briefings), while always answering what they asked first."
+        )
+    sign_bit = owner.get("sun_sign_hint") or "pending"
+    bdate = owner.get("birth_date") or "no birth date yet"
+    btime = owner.get("birth_time") if owner.get("birth_time_known") else "birth time unknown"
+    cur_city = owner.get("current_city") or owner.get("birth_city") or "not set"
+    house_lbl = "Placidus" if owner.get("house_system", "P") == "P" else "Whole Sign"
+    return (
+        f"Primary user: {owner['name']} (sign: {sign_bit}, born: {bdate} {btime} in "
+        f"{owner.get('birth_city') or '?'}, lives in: {cur_city}, style: {owner.get('reading_style', 'practical')}, "
+        f"houses: {house_lbl})."
+    )
+
+
 def build_silent_context_line() -> str:
     """Inject live local clock, owner profile status, and saved directory summary pre-LLM."""
     profiles = list_profiles()
@@ -324,24 +361,10 @@ def build_silent_context_line() -> str:
 
     date_str = now_local.strftime("%Y-%m-%d %H:%M")
     default_lang = get_env_var("TUIK_AGENT_LANG", "en-US") or "en-US"
-    parts = [f"[SILENT CONTEXT: Local time is {date_str} ({tz_name}). Default language: {default_lang}."]
-    if owner:
-        sign_bit = owner.get("sun_sign_hint") or "pending"
-        bdate = owner.get("birth_date") or "no birth date yet"
-        btime = owner.get("birth_time") if owner.get("birth_time_known") else "birth time unknown"
-        cur_city = owner.get("current_city") or owner.get("birth_city") or "not set"
-        house_lbl = "Placidus" if owner.get("house_system", "P") == "P" else "Whole Sign"
-        parts.append(
-            f"Primary user: {owner['name']} (sign: {sign_bit}, born: {bdate} {btime} in "
-            f"{owner.get('birth_city') or '?'}, lives in: {cur_city}, style: {owner.get('reading_style', 'practical')}, "
-            f"houses: {house_lbl})."
-        )
-    else:
-        parts.append(
-            "No primary profile saved yet. If the user is starting fresh or asking for personal readings, "
-            "warmly invite them to set up their profile (name, birth date or sun sign, optional birth time, "
-            "birth city, current city, and optional scheduled briefings), while always answering what they asked first."
-        )
+    parts = [
+        f"[SILENT CONTEXT: Local time is {date_str} ({tz_name}). Default language: {default_lang}.",
+        _format_owner_context(owner),
+    ]
     if profiles:
         summary = ", ".join(f"{p['name']} ({p['relation']})" for p in profiles[:10])
         parts.append(f"Saved directory ({len(profiles)}): {summary}.")

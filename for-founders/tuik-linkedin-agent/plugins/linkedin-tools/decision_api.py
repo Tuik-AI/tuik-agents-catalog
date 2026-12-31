@@ -20,6 +20,7 @@ logger = logging.getLogger("tuik.decision_api")
 OPENROUTER_API_BASE = "https://openrouter.ai/api/v1"
 DEFAULT_DECISION_API_MODEL = "~google/gemini-decision-latest"
 DEFAULT_DECISION_TIMEOUT_S = 4.0
+_MAX_DECISION_RESPONSE_BYTES = 1 * 1024 * 1024
 
 
 def decisions_enabled() -> bool:
@@ -41,6 +42,11 @@ def _ensure_https_url(url: str) -> str:
     if parsed.scheme != "https" or not parsed.netloc:
         raise ValueError(f"Unsupported non-HTTPS Decisions URL: {url!r}")
     return url
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, _req, _fp, code, _msg, _headers, _newurl):
+        raise ValueError(f"Refused unexpected redirect ({code}) from Decisions API.")
 
 
 def call_decision_api(
@@ -82,8 +88,12 @@ def call_decision_api(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        opener = urllib.request.build_opener(_NoRedirectHandler())
+        with opener.open(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
+            raw = resp.read(_MAX_DECISION_RESPONSE_BYTES + 1)
+            if len(raw) > _MAX_DECISION_RESPONSE_BYTES:
+                return None
+            payload = json.loads(raw.decode("utf-8", errors="replace"))
         answers = payload.get("answers") if isinstance(payload, dict) else None
         return answers if isinstance(answers, dict) else None
     except urllib.error.HTTPError as exc:

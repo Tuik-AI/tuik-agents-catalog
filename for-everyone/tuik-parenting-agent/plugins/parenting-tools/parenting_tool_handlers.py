@@ -15,33 +15,50 @@ def _ok_json(payload: dict[str, Any]) -> str:
     return json.dumps(payload, ensure_ascii=False)
 
 
+def _family_get(_args: dict[str, Any]) -> dict[str, Any]:
+    return {"ok": True, "family": store.load_family_state()}
+
+
+def _family_remove_child(args: dict[str, Any]) -> dict[str, Any]:
+    return store.remove_child(
+        str(args.get("child_name") or args.get("name") or ""),
+        confirmed=args.get("confirmed") is True,
+    )
+
+
+def _family_add_note(args: dict[str, Any]) -> dict[str, Any]:
+    return store.add_family_note(
+        str(args.get("notes") or args.get("text") or args.get("query") or ""),
+        topic=str(args.get("topic") or "general"),
+    )
+
+
+def _family_forget_note(args: dict[str, Any]) -> dict[str, Any]:
+    return store.forget_family_note(str(args.get("query") or args.get("notes") or ""))
+
+
+def _family_reset(args: dict[str, Any]) -> dict[str, Any]:
+    return store.reset_family(confirmed=args.get("confirmed") is True)
+
+
+_FAMILY_ACTIONS = {
+    "get": _family_get,
+    "update_parent": store.update_parent_info,
+    "upsert_child": store.upsert_child,
+    "remove_child": _family_remove_child,
+    "add_note": _family_add_note,
+    "forget_note": _family_forget_note,
+    "reset_family": _family_reset,
+}
+
+
 def handle_family_profile(args: dict[str, Any], **_kwargs: Any) -> str:
-    action = str((args or {}).get("action") or "get").strip().lower()
-    if action == "get":
-        return _ok_json({"ok": True, "family": store.load_family_state()})
-    if action == "update_parent":
-        return _ok_json(store.update_parent_info(args))
-    if action == "upsert_child":
-        return _ok_json(store.upsert_child(args))
-    if action == "remove_child":
-        return _ok_json(
-            store.remove_child(
-                str(args.get("child_name") or args.get("name") or ""),
-                confirmed=args.get("confirmed") is True,
-            )
-        )
-    if action == "add_note":
-        return _ok_json(
-            store.add_family_note(
-                str(args.get("notes") or args.get("text") or args.get("query") or ""),
-                topic=str(args.get("topic") or "general"),
-            )
-        )
-    if action == "forget_note":
-        return _ok_json(store.forget_family_note(str(args.get("query") or args.get("notes") or "")))
-    if action == "reset_family":
-        return _ok_json(store.reset_family(confirmed=args.get("confirmed") is True))
-    return _ok_json({"ok": False, "message": f"Unsupported action '{action}'."})
+    payload = args or {}
+    action = str(payload.get("action") or "get").strip().lower()
+    fn = _FAMILY_ACTIONS.get(action)
+    if fn is None:
+        return _ok_json({"ok": False, "message": f"Unsupported action '{action}'."})
+    return _ok_json(fn(payload))
 
 
 def _daily_add(args: dict[str, Any]) -> dict[str, Any]:

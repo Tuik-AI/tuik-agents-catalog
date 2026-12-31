@@ -297,9 +297,6 @@ def _match_locale_alias(raw: str | None) -> str:
             return _LOCALE_ALIASES[two]
     return _LOCALE_ALIASES.get(parts[0], "")
 
-_SUPPORTED = set(SUPPORTED_LOCALES) | {"en", "es", "pt", "fr", "de", "it", "nl"}
-_CORE_LOCALE_MAP = {loc: loc for loc in SUPPORTED_LOCALES}
-
 _LOCALES_DIR = Path(__file__).resolve().parent / "locales"
 
 

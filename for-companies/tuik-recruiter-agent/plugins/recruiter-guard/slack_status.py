@@ -9,6 +9,7 @@ import importlib.util
 import logging
 import sys
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -183,7 +184,7 @@ async def _post_or_update_fallback_msg(
 ) -> None:
     cli = _resolve_client(adapter, client, chat_id, team_id)
     clean_text = (text or "").lstrip()
-    rendered = clean_text if (clean_text and ord(clean_text[0]) >= 0x2300) else f"⏳ {text}"
+    rendered = clean_text if (clean_text and unicodedata.category(clean_text[0]) == "So") else f"⏳ {text}"
     existing = _ACTIVE_FALLBACK_MSG.get(key)
     if cli is None:
         tg_bot = _resolve_telegram_bot(adapter)

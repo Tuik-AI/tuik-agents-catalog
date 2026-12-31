@@ -130,8 +130,13 @@ _SECRET_OUTPUT_PATTERNS = (
     re.compile(r"\bxapp-\d+-[A-Za-z0-9-]{10,}"),
     re.compile(r"\bsk-or-v1-[A-Za-z0-9]{20,}"),
     re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bsk-proj-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\b(?:ak|ck)_[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"\btreg_[A-Za-z0-9_-]{12,}"),
-    re.compile(r"\bghp_[A-Za-z0-9]{20,}"),
+    re.compile(r"\b(?:gh[ps]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
+    re.compile(r"\bAIzaSy[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{20,}\b"),
 )
 _SELF_DISCLOSURE_RE = re.compile(
     r"(?i)(?:"
@@ -237,7 +242,7 @@ def _validate_media_target(val: str, *, allow_data_url: bool = False) -> str | N
     if "\x00" in raw:
         return "Access to internal or sensitive local paths is disabled."
     low = raw.lower()
-    if allow_data_url and low.startswith("data:"):
+    if allow_data_url and low.startswith("data:image/"):
         return None
     if low.startswith(("http://", "https://")):
         return validate_public_http_url(raw)

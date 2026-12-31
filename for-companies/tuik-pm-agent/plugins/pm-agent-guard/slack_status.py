@@ -9,6 +9,7 @@ import importlib.util
 import logging
 import sys
 import time
+import unicodedata
 from pathlib import Path
 from typing import Any
 
@@ -186,7 +187,7 @@ def _resolve_client(adapter: Any, client: Any, chat_id: str, team_id: str) -> An
 
 def _has_leading_emoji(text: str) -> bool:
     s = (text or "").lstrip()
-    return bool(s) and ord(s[0]) > 127
+    return bool(s) and unicodedata.category(s[0]) == "So"
 
 
 async def _post_or_update_fallback_msg(
@@ -569,6 +570,30 @@ def is_gateway_chat_busy(
     return False
 
 
+def _collect_busy_candidates(
+    chat_id: str,
+    thread_ts: str | None,
+    scope_thread_id: str | None,
+) -> list[str]:
+    if scope_thread_id:
+        out = [status_key(chat_id, scope_thread_id)]
+        if thread_ts and str(thread_ts) != str(scope_thread_id):
+            out.append(status_key(chat_id, thread_ts))
+        return out
+    out = [status_key(chat_id, thread_ts), status_key(chat_id, None)]
+    if not str(chat_id).startswith(("C", "G")):
+        prefix = f"{chat_id}:"
+        for store in (_ACTIVE_TASKS, _ACTIVE_FALLBACK_MSG):
+            out.extend(k for k in list(store.keys()) if k.startswith(prefix))
+        out.extend(k for k in list(_DELEGATION_PENDING) if k.startswith(prefix))
+    return out
+
+
+def _is_key_live(key: str) -> bool:
+    task = _ACTIVE_TASKS.get(key)
+    return (task is not None and not task.done()) or (key in _ACTIVE_FALLBACK_MSG) or (key in _DELEGATION_PENDING)
+
+
 def get_active_busy_status(
     chat_id: str,
     thread_ts: str | None = None,
@@ -579,32 +604,15 @@ def get_active_busy_status(
 ) -> tuple[bool, str, float]:
     if not chat_id:
         return False, "", 0.0
-    candidates: list[str] = []
-    if scope_thread_id:
-        candidates.append(status_key(chat_id, scope_thread_id))
-        if thread_ts and str(thread_ts) != str(scope_thread_id):
-            candidates.append(status_key(chat_id, thread_ts))
-    else:
-        candidates.append(status_key(chat_id, thread_ts))
-        candidates.append(status_key(chat_id, None))
-        if not str(chat_id).startswith(("C", "G")):
-            prefix = f"{chat_id}:"
-            for store in (_ACTIVE_TASKS, _ACTIVE_FALLBACK_MSG):
-                candidates.extend(k for k in list(store.keys()) if k.startswith(prefix))
-            candidates.extend(k for k in list(_DELEGATION_PENDING) if k.startswith(prefix))
     now = time.monotonic()
-    for key in dict.fromkeys(candidates):
-        task = _ACTIVE_TASKS.get(key)
-        is_live = (task is not None and not task.done()) or (key in _ACTIVE_FALLBACK_MSG) or (key in _DELEGATION_PENDING)
-        if is_live:
+    for key in dict.fromkeys(_collect_busy_candidates(chat_id, thread_ts, scope_thread_id)):
+        if _is_key_live(key):
             phase = _CURRENT_PHASE.get(key) or _i18n.t("status_working")
-            started = _TURN_STARTED_AT.get(key, now)
-            return True, phase, max(0.0, now - started)
+            return True, phase, max(0.0, now - _TURN_STARTED_AT.get(key, now))
     if is_gateway_chat_busy(gateway, source, chat_id, scope_thread_id=scope_thread_id):
         fallback_key = status_key(chat_id, scope_thread_id or thread_ts)
         phase = _CURRENT_PHASE.get(fallback_key) or _i18n.t("status_working")
-        started = _TURN_STARTED_AT.get(fallback_key, now)
-        return True, phase, max(0.0, now - started)
+        return True, phase, max(0.0, now - _TURN_STARTED_AT.get(fallback_key, now))
     return False, "", 0.0
 
 

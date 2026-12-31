@@ -63,7 +63,7 @@ _ONBOARDING_ACTIONS = {"li:paste_examples", "li:import_url", "li:interview", "li
 _PUBLISH_ACTIONS = {"li:publish", "li:schedule"}
 
 
-def _callback_context(adapter: Any, query: Any) -> dict[str, Any]:
+def _callback_context(query: Any) -> dict[str, Any]:
     message = getattr(query, "message", None)
     chat = getattr(message, "chat", None)
     user = getattr(query, "from_user", None)
@@ -80,7 +80,7 @@ async def _is_authorized(adapter: Any, query: Any, user_id: str, chat_id: str) -
     if callable(auth_cb):
         ctx_fn = getattr(adapter, "_callback_ctx", None)
         try:
-            result = auth_cb(query, ctx_fn(query) if callable(ctx_fn) else _callback_context(adapter, query), "Not authorized.")
+            result = auth_cb(query, ctx_fn(query) if callable(ctx_fn) else _callback_context(query), "Not authorized.")
             if inspect.isawaitable(result):
                 result = await result
             return bool(result)
@@ -180,48 +180,62 @@ async def _handle_reminder_callback(adapter: Any, query: Any, chat_id: str, data
         await _refresh_reminder_message(adapter, query, chat_id, page=page)
 
 
+async def _exec_cancel_post(args: dict[str, Any]) -> tuple[bool, str]:
+    post_id = str(args.get("post_id") or "").strip()
+    res = await asyncio.to_thread(zernio_client.cancel_post, post_id, approved_by_user=True)
+    if res.get("ok"):
+        return True, li_i18n.t("cb_post_cancelled")
+    return False, li_i18n.t("cb_action_failed", error=str(res.get("error") or ""))
+
+
+async def _exec_voice_reset(args: dict[str, Any]) -> tuple[bool, str]:
+    res = await asyncio.to_thread(
+        store.reset_voice_state,
+        clear_examples=bool(args.get("clear_examples", True)),
+        clear_profile=bool(args.get("clear_profile", False)),
+        clear_negative_examples=bool(args.get("clear_negative_examples", False)),
+    )
+    if res.get("ok"):
+        return True, li_i18n.t("cb_voice_reset_done")
+    return False, li_i18n.t("cb_action_failed", error=str(res.get("error") or ""))
+
+
+async def _exec_draft_delete(args: dict[str, Any]) -> tuple[bool, str]:
+    res = await asyncio.to_thread(
+        store.delete_draft,
+        draft_id=str(args.get("draft_id") or ""),
+        title_or_query=str(args.get("title_or_query") or ""),
+    )
+    if res.get("ok"):
+        title = str(res.get("deleted_title") or args.get("title") or "Untitled")
+        return True, li_i18n.t("cb_draft_deleted", title=title)
+    return False, li_i18n.t("cb_action_failed", error=str(res.get("error") or ""))
+
+
+async def _exec_reminder_delete(args: dict[str, Any]) -> tuple[bool, str]:
+    job_id = str(args.get("job_id") or "").strip()
+    name = str(args.get("name") or "Reminder").strip()
+    ok, note = mutate_user_reminder("remove", job_id)
+    if ok:
+        return True, li_i18n.t("cb_reminder_removed", name=name)
+    return False, li_i18n.t("cb_action_failed", error=note)
+
+
+_CONFIRM_EXECUTORS = {
+    "cancel_post": _exec_cancel_post,
+    "voice_reset": _exec_voice_reset,
+    "draft_delete": _exec_draft_delete,
+    "reminder_delete": _exec_reminder_delete,
+}
+
+
 async def _execute_confirmed_action(entry: dict[str, Any]) -> tuple[bool, str]:
     kind = str(entry.get("kind") or "").strip()
     args = entry.get("args") if isinstance(entry.get("args"), dict) else {}
-
-    if kind == "cancel_post":
-        post_id = str(args.get("post_id") or "").strip()
-        res = await asyncio.to_thread(zernio_client.cancel_post, post_id, approved_by_user=True)
-        if res.get("ok"):
-            return True, li_i18n.t("cb_post_cancelled")
-        return False, li_i18n.t("cb_action_failed", error=str(res.get("error") or ""))
-
-    if kind == "voice_reset":
-        res = await asyncio.to_thread(
-            store.reset_voice_state,
-            clear_examples=bool(args.get("clear_examples", True)),
-            clear_profile=bool(args.get("clear_profile", False)),
-            clear_negative_examples=bool(args.get("clear_negative_examples", False)),
-        )
-        if res.get("ok"):
-            return True, li_i18n.t("cb_voice_reset_done")
-        return False, li_i18n.t("cb_action_failed", error=str(res.get("error") or ""))
-
-    if kind == "draft_delete":
-        res = await asyncio.to_thread(
-            store.delete_draft,
-            draft_id=str(args.get("draft_id") or ""),
-            title_or_query=str(args.get("title_or_query") or ""),
-        )
-        if res.get("ok"):
-            title = str(res.get("deleted_title") or args.get("title") or "Untitled")
-            return True, li_i18n.t("cb_draft_deleted", title=title)
-        return False, li_i18n.t("cb_action_failed", error=str(res.get("error") or ""))
-
-    if kind == "reminder_delete":
-        job_id = str(args.get("job_id") or "").strip()
-        name = str(args.get("name") or "Reminder").strip()
-        ok, note = mutate_user_reminder("remove", job_id)
-        if ok:
-            return True, li_i18n.t("cb_reminder_removed", name=name)
-        return False, li_i18n.t("cb_action_failed", error=note)
-
-    return False, li_i18n.t("cb_out_of_date")
+    executor = _CONFIRM_EXECUTORS.get(kind)
+    if executor is None:
+        return False, li_i18n.t("cb_out_of_date")
+    return await executor(args)
 
 
 async def _handle_confirmation_callback(adapter: Any, query: Any, chat_id: str, data: str) -> None:

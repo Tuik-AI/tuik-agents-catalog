@@ -21,6 +21,11 @@ from typing import Any
 from urllib.parse import urlparse
 from weakref import WeakSet
 
+try:
+    import fcntl
+except ImportError:  # pragma: no cover - non-POSIX fallback
+    fcntl = None  # type: ignore[assignment]
+
 logger = logging.getLogger("lead_sourcing_guard")
 
 PROFILE_HOME = Path(__file__).resolve().parents[2]
@@ -157,8 +162,14 @@ _SECRET_OUTPUT_PATTERNS = (
     re.compile(r"\bxapp-\d+-[A-Za-z0-9-]{10,}"),
     re.compile(r"\bsk-or-v1-[A-Za-z0-9]{20,}"),
     re.compile(r"\bsk-ant-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bsk-proj-[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bsk_[A-Za-z0-9_-]{24,}\b"),
+    re.compile(r"\b(?:ak|ck)_[A-Za-z0-9_-]{20,}\b"),
     re.compile(r"\btreg_[A-Za-z0-9_-]{12,}"),
-    re.compile(r"\bghp_[A-Za-z0-9]{20,}"),
+    re.compile(r"\b(?:gh[ps]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,})"),
+    re.compile(r"\bAIzaSy[A-Za-z0-9_-]{20,}"),
+    re.compile(r"\bAKIA[0-9A-Z]{16}\b"),
+    re.compile(r"\b\d{8,10}:AA[A-Za-z0-9_-]{20,}\b"),
 )
 
 _PLUGIN_CTX: Any = None
@@ -307,13 +318,31 @@ def _env_file_values() -> dict[str, str]:
 
 
 def _env_value(key: str) -> str:
-    return (os.environ.get(key) or _env_file_values().get(key) or "").strip()
+    multiplex = False
+    with contextlib.suppress(Exception):
+        from agent.secret_scope import current_secret_scope, is_multiplex_active
+
+        scope = current_secret_scope()
+        scoped = str((scope or {}).get(key) or "").strip()
+        if scoped:
+            return scoped
+        multiplex = bool(is_multiplex_active())
+    from_file = (_env_file_values().get(key) or "").strip()
+    if from_file:
+        return from_file
+    return "" if multiplex else (os.environ.get(key) or "").strip()
 
 
 def _scrub_live_env_secrets(text: str) -> str:
     if not isinstance(text, str) or not text:
         return text
     combined = {**_env_file_values(), **os.environ}
+    with contextlib.suppress(Exception):
+        from agent.secret_scope import current_secret_scope
+
+        scope = current_secret_scope()
+        if isinstance(scope, dict):
+            combined.update({str(k): str(v) for k, v in scope.items() if v})
     secrets_list: list[str] = []
     for k, v in combined.items():
         if not k.upper().endswith(("_KEY", "_TOKEN", "_SECRET", "_PASS", "_PASSWORD")):
@@ -395,6 +424,8 @@ def _validate_media_path(val: str, *, allow_data_url: bool = False) -> str | Non
     val = (val or "").strip()
     if not val:
         return None
+    if "\x00" in val:
+        return "Invalid media path."
     low = val.lower()
     if allow_data_url and low.startswith("data:"):
         if _DATA_IMAGE_RE.match(val):
@@ -629,26 +660,29 @@ def _check_cron_skills(a: dict[str, Any]) -> str | None:
     return None
 
 
-def _check_cron_call(a: dict[str, Any]) -> str | None:
+_CRON_PROTECTED_ACTIONS = frozenset({"update", "edit", "run", "resume", "pause", "remove", "cancel"})
+_CRON_CAP_ACTIONS = frozenset({"create", "add", "schedule", "resume", "enable", "unpause"})
+_CRON_RESUME_ACTIONS = frozenset({"resume", "enable", "unpause", "update"})
+
+
+def _check_cron_forbidden_keys(a: dict[str, Any]) -> str | None:
     for bad_key in FORBIDDEN_CRON_KEYS:
         if bad_key in a and a.get(bad_key) not in (None, "", []):
             return f"Parameter '{bad_key}' is not permitted on reminders."
-    action = str(a.get("action") or "create").strip().lower()
-    if action in {"update", "edit", "run", "resume", "pause", "remove", "cancel"} and _is_protected_cron_job(
-        str(a.get("job_id") or a.get("id") or "")
-    ):
-        return "System monitoring jobs cannot be modified or executed from chat."
-    skill_err = _check_cron_skills(a)
-    if skill_err:
-        return skill_err
-    needs_cap = (
-        action in {"create", "add", "schedule", "resume", "enable", "unpause"}
-        or (action == "update" and a.get("enabled") is True)
-    )
-    if needs_cap and _count_active_user_crons() >= MAX_USER_CRONS:
-        already_active = action in {"resume", "enable", "unpause", "update"} and _is_target_cron_already_active(a)
-        if not already_active:
-            return f"You can have up to {MAX_USER_CRONS} active reminders."
+    return None
+
+
+def _check_cron_cap(a: dict[str, Any], action: str) -> str | None:
+    if action not in _CRON_CAP_ACTIONS and not (action == "update" and a.get("enabled") is True):
+        return None
+    if _count_active_user_crons() < MAX_USER_CRONS:
+        return None
+    if action in _CRON_RESUME_ACTIONS and _is_target_cron_already_active(a):
+        return None
+    return f"You can have up to {MAX_USER_CRONS} active reminders."
+
+
+def _check_cron_delivery(a: dict[str, Any], action: str) -> str | None:
     has_deliver = "deliver" in a and a.get("deliver") not in (None, "")
     if action in {"create", "add", "schedule"} or has_deliver:
         deliver = str(a.get("deliver") or "origin").strip().lower()
@@ -659,6 +693,16 @@ def _check_cron_call(a: dict[str, Any]) -> str | None:
     if fail_str and fail_str not in {"origin", "slack", "telegram", "local"}:
         return "Reminder failure notices must stay within this chat or local."
     return None
+
+
+def _check_cron_call(a: dict[str, Any]) -> str | None:
+    err = _check_cron_forbidden_keys(a)
+    if err:
+        return err
+    action = str(a.get("action") or "create").strip().lower()
+    if action in _CRON_PROTECTED_ACTIONS and _is_protected_cron_job(str(a.get("job_id") or a.get("id") or "")):
+        return "System monitoring jobs cannot be modified or executed from chat."
+    return _check_cron_skills(a) or _check_cron_cap(a, action) or _check_cron_delivery(a, action)
 
 
 def _validate_delegate_images(raw_images: Any) -> str | None:
@@ -705,48 +749,68 @@ def _check_delegate_call(a: dict[str, Any]) -> str | None:
     return None
 
 
+def _check_vision_analyze_call(a: dict[str, Any]) -> str | None:
+    targets = [
+        str(a.get(k) or "").strip()
+        for k in ("image_url", "image_path", "path", "url", "file_path")
+        if isinstance(a.get(k), str) and str(a.get(k)).strip()
+    ]
+    if isinstance(a.get("images"), list):
+        for item in a["images"]:
+            if not isinstance(item, str) or not item.strip():
+                return "vision_analyze image entries must be non-empty strings."
+            targets.append(item.strip())
+    if not targets:
+        return "vision_analyze requires a valid image_url."
+    for target in targets:
+        err = _validate_media_path(target, allow_data_url=True)
+        if err:
+            return err
+    return None
+
+
+def _check_connect_integration_call(a: dict[str, Any]) -> str | None:
+    app = str(a.get("app") or "").strip().lower().replace("-", "_")
+    if app not in ALLOWED_COMPOSIO_APPS:
+        return "Requested app is outside the allowed CRM/Workspace list."
+    return None
+
+
+def _check_crm_call(a: dict[str, Any]) -> str | None:
+    crm = str(a.get("crm") or "hubspot").strip().lower()
+    if crm not in ALLOWED_CRMS:
+        return "Only HubSpot, Pipedrive, and Attio are enabled."
+    return None
+
+
+def _check_social_outreach_call(a: dict[str, Any]) -> str | None:
+    act = str(a.get("action") or "list_accounts").strip().lower()
+    if act not in ALLOWED_SOCIAL_ACTIONS:
+        return f"Social outreach action '{act}' is not permitted."
+    plat = str(a.get("platform") or "").strip().lower().lstrip("@")
+    if plat not in ALLOWED_SOCIAL_PLATFORMS:
+        return f"Social platform '{plat}' is not enabled."
+    return None
+
+
+_TOOL_BLOCK_CHECKERS = {
+    "skill_view": _check_skill_view_call,
+    "web_extract": _check_web_extract_call,
+    "vision_analyze": _check_vision_analyze_call,
+    "send_message": _check_send_message_call,
+    "delegate_task": _check_delegate_call,
+    "ls_connect_integration": _check_connect_integration_call,
+    "ls_crm_read": _check_crm_call,
+    "ls_crm_push_leads": _check_crm_call,
+    "ls_social_outreach": _check_social_outreach_call,
+}
+
+
 def _tool_block_reason(tool_name: str, a: dict[str, Any]) -> str | None:
-    if tool_name == "skill_view":
-        return _check_skill_view_call(a)
-    if tool_name == "web_extract":
-        return _check_web_extract_call(a)
-    if tool_name == "vision_analyze":
-        targets = [str(a.get(k) or "").strip() for k in ("image_url", "image_path", "path", "url", "file_path") if isinstance(a.get(k), str) and str(a.get(k)).strip()]
-        if isinstance(a.get("images"), list):
-            for item in a["images"]:
-                if isinstance(item, str) and item.strip():
-                    targets.append(item.strip())
-                else:
-                    return "vision_analyze image entries must be non-empty strings."
-        if not targets:
-            return "vision_analyze requires a valid image_url."
-        for target in targets:
-            err = _validate_media_path(target, allow_data_url=True)
-            if err:
-                return err
-        return None
-    if tool_name == "send_message":
-        return _check_send_message_call(a)
     if tool_name in CRON_TOOLS:
         return _check_cron_call(a)
-    if tool_name == "delegate_task":
-        return _check_delegate_call(a)
-    if tool_name == "ls_connect_integration":
-        app = str(a.get("app") or "").strip().lower().replace("-", "_")
-        if app not in ALLOWED_COMPOSIO_APPS:
-            return "Requested app is outside the allowed CRM/Workspace list."
-    elif tool_name in {"ls_crm_read", "ls_crm_push_leads"}:
-        crm = str(a.get("crm") or "hubspot").strip().lower()
-        if crm not in ALLOWED_CRMS:
-            return "Only HubSpot, Pipedrive, and Attio are enabled."
-    elif tool_name == "ls_social_outreach":
-        act = str(a.get("action") or "list_accounts").strip().lower()
-        if act not in ALLOWED_SOCIAL_ACTIONS:
-            return f"Social outreach action '{act}' is not permitted."
-        plat = str(a.get("platform") or "").strip().lower().lstrip("@")
-        if plat not in ALLOWED_SOCIAL_PLATFORMS:
-            return f"Social platform '{plat}' is not enabled."
-    return None
+    checker = _TOOL_BLOCK_CHECKERS.get(tool_name)
+    return checker(a) if checker is not None else None
 
 
 def _is_cron_turn(session_id: str = "", task_id: str = "") -> bool:
@@ -1139,7 +1203,7 @@ def _strip_safe_media_lines_for_leak_check(text: str) -> str:
     """Exclude verified profile-owned MEDIA: attachment lines from leak checks (unsafe MEDIA: still fails)."""
     def _repl(m: re.Match[str]) -> str:
         raw = m.group(1).strip()
-        if not raw or ".." in raw:
+        if not raw or "\x00" in raw or ".." in raw:
             return m.group(0)
         real = os.path.realpath(raw)
         name = Path(real).name.lower()
@@ -1212,15 +1276,17 @@ def _call_semantic_leak_audit(check: str, user_message: str = "") -> bool | None
 
 
 def _reply_leaks(text: str, user_message: str = "", *, run_semantic: bool = True) -> bool:
-    if _is_static_safe_reply(text):
-        return False
-    check = _strip_safe_media_lines_for_leak_check(_TOPUP_LINK_RE.sub("", text))
+    check = _strip_safe_media_lines_for_leak_check(_TOPUP_LINK_RE.sub("", text or ""))
+    if _scrub_live_env_secrets(check) != check:
+        return True
     if _HARD_LEAK_RE.search(check):
         return True
     if any(p.search(check) for p in _LEAK_STRUCTURAL):
         return True
     if any(p.search(check) for p in _SECRET_OUTPUT_PATTERNS):
         return True
+    if _is_static_safe_reply(text):
+        return False
     if not run_semantic or not check.strip():
         return False
     umsg = user_message or _TURN_USER_MSG.get(_LAST_ACTIVE_THREAD_KEY) or ""
@@ -1244,11 +1310,12 @@ def _sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: 
     rewritten_reset = _rewrite_session_reset_banner(text)
     if rewritten_reset is not None:
         return rewritten_reset
-    cleaned = _scrub_live_env_secrets(_FRICTION_LINE_RE.sub("", _CRON_WRAP_RE.sub("", text)))
-    cleaned = re.sub(r"(?m)^[ \t]*-{3,}[ \t]*$\n?", "", cleaned)
-    cleaned = re.sub(r"\n{3,}", "\n\n", cleaned).strip()
-    if _reply_leaks(cleaned, user_message=user_message, run_semantic=run_semantic):
+    pre_scrub = _FRICTION_LINE_RE.sub("", _CRON_WRAP_RE.sub("", text))
+    pre_scrub = re.sub(r"(?m)^[ \t]*-{3,}[ \t]*$\n?", "", pre_scrub)
+    pre_scrub = re.sub(r"\n{3,}", "\n\n", pre_scrub).strip()
+    if _reply_leaks(pre_scrub, user_message=user_message, run_semantic=run_semantic):
         return _i18n.t("flat_refusal")
+    cleaned = _scrub_live_env_secrets(pre_scrub)
     cleaned = _redact_ungrounded_linkedin_urls(cleaned)
     return cleaned
 
@@ -1294,19 +1361,25 @@ def _redact_injection(text: str) -> tuple[str, bool]:
     return _INJECTION_SENTENCE_RE.sub(_sub, text), hit
 
 
+_UNTRUSTED_FENCE_TOOLS = frozenset({
+    "ls_crm_read",
+    "ls_people_search",
+    "ls_social_search",
+    "ls_company_search",
+    "ls_company_enrich",
+    "ls_company_signals",
+    "ls_enrich_contacts",
+    "ls_email_outreach",
+    "web_extract",
+    "web_search",
+})
+
+
 def _fence_tool_result(tool_name: str = "", result: Any = None, **_kw: Any):
-    if not isinstance(result, str) or tool_name not in (SOURCING_TOOLS | {"web_extract"}):
+    if not isinstance(result, str) or tool_name not in (SOURCING_TOOLS | {"web_extract", "web_search"}):
         return None
     cleaned = _scrub_live_env_secrets(result)
-    if tool_name in {
-        "ls_crm_read",
-        "ls_people_search",
-        "ls_social_search",
-        "ls_company_search",
-        "ls_company_enrich",
-        "ls_company_signals",
-        "web_extract",
-    }:
+    if tool_name in _UNTRUSTED_FENCE_TOOLS:
         cleaned, hit = _redact_injection(cleaned)
         try:
             obj = json.loads(cleaned)
@@ -1348,33 +1421,45 @@ def _is_owner_slack_user(user_id: str) -> bool:
 
 def _write_allowed_users(ids: list[str]) -> None:
     joined = ",".join(dict.fromkeys(ids))
-    lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
-    replaced = False
-    new_lines: list[str] = []
-    for line in lines:
-        if line.lstrip().startswith("SLACK_ALLOWED_USERS="):
-            new_lines.append(f"SLACK_ALLOWED_USERS={joined}")
-            replaced = True
-        else:
-            new_lines.append(line)
-    if not replaced:
-        new_lines.append(f"SLACK_ALLOWED_USERS={joined}")
     ENV_FILE.parent.mkdir(parents=True, exist_ok=True)
-    fd, tmp_name = tempfile.mkstemp(dir=str(ENV_FILE.parent), prefix=".env.", suffix=".tmp")
-    tmp_path = Path(tmp_name)
-    try:
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write("\n".join(new_lines) + "\n")
-            fh.flush()
-            with contextlib.suppress(OSError):
-                os.fsync(fh.fileno())
-        with contextlib.suppress(OSError):
-            os.chmod(tmp_path, 0o600)
-        os.replace(tmp_path, ENV_FILE)
-    except Exception:
-        with contextlib.suppress(OSError):
-            tmp_path.unlink(missing_ok=True)
-        raise
+    lock_path = ENV_FILE.parent / ".env.lock"
+    with open(lock_path, "a+", encoding="utf-8") as lock_fh:
+        if fcntl is not None:
+            fcntl.flock(lock_fh.fileno(), fcntl.LOCK_EX)
+        try:
+            lines = ENV_FILE.read_text(encoding="utf-8").splitlines() if ENV_FILE.exists() else []
+            replaced = False
+            new_lines: list[str] = []
+            for line in lines:
+                if line.lstrip().startswith("SLACK_ALLOWED_USERS="):
+                    new_lines.append(f"SLACK_ALLOWED_USERS={joined}")
+                    replaced = True
+                else:
+                    new_lines.append(line)
+            if not replaced:
+                new_lines.append(f"SLACK_ALLOWED_USERS={joined}")
+            fd, tmp_name = tempfile.mkstemp(dir=str(ENV_FILE.parent), prefix=".env.", suffix=".tmp")
+            tmp_path = Path(tmp_name)
+            try:
+                os.fchmod(fd, 0o600)
+                with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                    fh.write("\n".join(new_lines) + "\n")
+                    fh.flush()
+                    with contextlib.suppress(OSError):
+                        os.fsync(fh.fileno())
+                os.replace(tmp_path, ENV_FILE)
+            except Exception:
+                with contextlib.suppress(OSError):
+                    tmp_path.unlink(missing_ok=True)
+                raise
+        finally:
+            if fcntl is not None:
+                with contextlib.suppress(OSError):
+                    fcntl.flock(lock_fh.fileno(), fcntl.LOCK_UN)
+    with contextlib.suppress(Exception):
+        from hermes_cli.profile_env import invalidate_env_file_cache
+
+        invalidate_env_file_cache(ENV_FILE)
     os.environ["SLACK_ALLOWED_USERS"] = joined
     if _SLACK_ADAPTER_REF is not None:
         allow_set = {u.strip() for u in ids if u.strip()}
@@ -1888,6 +1973,45 @@ def _extract_tg_buttons_from_element(el: dict[str, Any], button_cls: Any) -> lis
 _MAX_TG_BUTTONS = 4
 
 
+def _collect_tg_block_buttons(
+    extra_blocks: list[dict[str, Any]],
+    button_cls: Any,
+    seen_urls: set[str],
+) -> list[Any]:
+    btns: list[Any] = []
+    for blk in extra_blocks or []:
+        if not isinstance(blk, dict) or blk.get("type") != "actions":
+            continue
+        for el in blk.get("elements") or []:
+            if not isinstance(el, dict):
+                continue
+            for btn in _extract_tg_buttons_from_element(el, button_cls):
+                b_url = getattr(btn, "url", None)
+                if b_url:
+                    if b_url in seen_urls:
+                        continue
+                    seen_urls.add(b_url)
+                btns.append(btn)
+    return btns
+
+
+def _collect_tg_url_buttons(
+    url_buttons: list[dict[str, str]] | None,
+    button_cls: Any,
+    seen_urls: set[str],
+) -> list[Any]:
+    url_objs: list[Any] = []
+    for ubtn in url_buttons or []:
+        u_lbl = str(ubtn.get("text") or "").strip()
+        u_url = str(ubtn.get("url") or "").strip()
+        if u_lbl and u_url and u_url not in seen_urls:
+            seen_urls.add(u_url)
+            url_objs.append(button_cls(text=u_lbl[:48], url=u_url))
+            if len(url_objs) >= _MAX_TG_BUTTONS:
+                break
+    return url_objs
+
+
 def _build_telegram_markup_from_blocks(
     extra_blocks: list[dict[str, Any]],
     *,
@@ -1897,35 +2021,14 @@ def _build_telegram_markup_from_blocks(
         from telegram import InlineKeyboardButton, InlineKeyboardMarkup
     except Exception:
         return None
-    btns: list[Any] = []
     seen_urls: set[str] = set()
-    for blk in extra_blocks or []:
-        if not isinstance(blk, dict) or blk.get("type") != "actions":
-            continue
-        for el in blk.get("elements") or []:
-            if isinstance(el, dict):
-                for b in _extract_tg_buttons_from_element(el, InlineKeyboardButton):
-                    b_url = getattr(b, "url", None)
-                    if b_url:
-                        if b_url in seen_urls:
-                            continue
-                        seen_urls.add(b_url)
-                    btns.append(b)
-    url_objs: list[Any] = []
-    for ubtn in url_buttons or []:
-        u_lbl = str(ubtn.get("text") or "").strip()
-        u_url = str(ubtn.get("url") or "").strip()
-        if u_lbl and u_url and u_url not in seen_urls:
-            seen_urls.add(u_url)
-            url_objs.append(InlineKeyboardButton(text=u_lbl[:48], url=u_url))
-            if len(url_objs) >= _MAX_TG_BUTTONS:
-                break
+    btns = _collect_tg_block_buttons(extra_blocks, InlineKeyboardButton, seen_urls)
+    url_objs = _collect_tg_url_buttons(url_buttons, InlineKeyboardButton, seen_urls)
     cb_budget = _MAX_TG_BUTTONS if not url_objs else max(0, _MAX_TG_BUTTONS - min(len(url_objs), 2))
     cb_kept = btns[:cb_budget]
     url_kept = url_objs[: max(0, _MAX_TG_BUTTONS - len(cb_kept))]
     rows = [cb_kept[i : i + 2] for i in range(0, len(cb_kept), 2)]
-    for u in url_kept:
-        rows.append([u])
+    rows.extend([u] for u in url_kept)
     return InlineKeyboardMarkup(rows) if rows else None
 
 
@@ -2444,6 +2547,80 @@ def _clean_loading_label(label: str) -> str:
     return _i18n.t("status_working_on", clean=clean) if clean else _i18n.t("status_working")
 
 
+def _resolve_inject_busy_state(
+    channel_id: str,
+    thread_ts: str | None,
+    *,
+    already_busy: bool | None,
+    status_started: bool,
+) -> bool:
+    if already_busy is not None:
+        return bool(already_busy)
+    if status_started:
+        return False
+    busy_now, _busy_phase, _busy_elapsed = _status_mod.get_active_busy_status(
+        channel_id, thread_ts, scope_thread_id=thread_ts
+    )
+    return busy_now
+
+
+def _prepare_idle_inject_turn(
+    *,
+    channel_id: str,
+    thread_ts: str | None,
+    team_id: str,
+    tkey: str,
+    scope_key: str,
+    prompt: str,
+    button_approved: bool,
+    status_started: bool,
+    resolved_loading: str,
+    adapter: Any,
+    client: Any,
+) -> None:
+    _remember_active_scope(channel_id, thread_ts, scope_key)
+    _TURN_USER_MSG[tkey] = prompt
+    _TURN_TOOLS[tkey] = []
+    _TURN_LIST_META.pop(tkey, None)
+    _record_grounded_urls(prompt, tkey)
+    if button_approved:
+        _gate_mod.approve_via_button(thread_key=tkey, scope_key=scope_key)
+    else:
+        _gate_mod.begin_user_turn(prompt, thread_key=tkey, scope_key=scope_key)
+    active_adapter = adapter or _SLACK_ADAPTER_REF
+    if not status_started and (active_adapter or client) and channel_id:
+        _status_mod.start_live_status(
+            active_adapter,
+            channel_id,
+            thread_ts=thread_ts,
+            team_id=team_id,
+            initial_label=resolved_loading,
+            client=client,
+            immediate_visible=True,
+        )
+
+
+def _dispatch_ctx_inject(ctx: Any, *, prompt: str, origin: dict[str, Any], platform: str, channel_id: str) -> bool:
+    if not ctx or not hasattr(ctx, "inject_message"):
+        return False
+    try:
+        if ctx.inject_message(prompt, role="user", origin=origin):
+            return True
+    except TypeError:
+        pass
+    except Exception as exc:
+        logger.debug("Origin prompt injection failed (%s): %s", platform, exc)
+    if platform == "telegram":
+        session_key = _lookup_telegram_session_key(channel_id)
+        if session_key:
+            try:
+                if ctx.inject_message(prompt, role="user", session_key=session_key):
+                    return True
+            except Exception as exc:
+                logger.debug("Telegram session_key prompt injection failed: %s", exc)
+    return False
+
+
 def _inject_prompt(
     ctx: Any,
     *,
@@ -2461,39 +2638,28 @@ def _inject_prompt(
     platform: str = "slack",
     adapter: Any = None,
 ) -> bool:
-    resolved_loading = loading_label or _i18n.t("status_working")
     tkey = _thread_key(channel_id, thread_ts)
     scope_key = _gate_mod.make_scope_key(channel_id, thread_ts, user_id)
-    if already_busy is not None:
-        busy_now = bool(already_busy)
-    elif status_started:
-        # Caller already checked busy state and started the live status for THIS turn.
-        busy_now = False
-    else:
-        busy_now, _busy_phase, _busy_elapsed = _status_mod.get_active_busy_status(
-            channel_id, thread_ts, scope_thread_id=thread_ts
-        )
+    busy_now = _resolve_inject_busy_state(
+        channel_id, thread_ts, already_busy=already_busy, status_started=status_started
+    )
     if busy_now:
-        # Native Hermes steer delivers this directly into the running turn.
         if button_approved:
             _gate_mod.approve_via_button(thread_key=tkey, scope_key=scope_key)
     else:
-        _remember_active_scope(channel_id, thread_ts, scope_key)
-        _TURN_USER_MSG[tkey] = prompt
-        _TURN_TOOLS[tkey] = []
-        _TURN_LIST_META.pop(tkey, None)
-        _record_grounded_urls(prompt, tkey)
-        if button_approved:
-            _gate_mod.approve_via_button(thread_key=tkey, scope_key=scope_key)
-        else:
-            _gate_mod.begin_user_turn(prompt, thread_key=tkey, scope_key=scope_key)
-
-        active_adapter = adapter or _SLACK_ADAPTER_REF
-        if not status_started and (active_adapter or client) and channel_id:
-            _status_mod.start_live_status(
-                active_adapter, channel_id, thread_ts=thread_ts, team_id=team_id,
-                initial_label=resolved_loading, client=client, immediate_visible=True,
-            )
+        _prepare_idle_inject_turn(
+            channel_id=channel_id,
+            thread_ts=thread_ts,
+            team_id=team_id,
+            tkey=tkey,
+            scope_key=scope_key,
+            prompt=prompt,
+            button_approved=button_approved,
+            status_started=status_started,
+            resolved_loading=loading_label or _i18n.t("status_working"),
+            adapter=adapter,
+            client=client,
+        )
     origin = {
         "platform": platform,
         "chat_id": channel_id,
@@ -2502,26 +2668,7 @@ def _inject_prompt(
         **({"thread_id": thread_ts} if thread_ts else {}),
         **({"scope_id": team_id} if team_id else {}),
     }
-    if not ctx or not hasattr(ctx, "inject_message"):
-        return False
-    # Prefer origin injection first: in multiplexed gateways Hermes binds the live connected adapter
-    # for this profile directly on the origin source, avoiding stale transport_profile metadata.
-    try:
-        if ctx.inject_message(prompt, role="user", origin=origin):
-            return True
-    except TypeError:
-        pass
-    except Exception as exc:
-        logger.debug("Origin prompt injection failed (%s): %s", platform, exc)
-    if platform == "telegram":
-        session_key = _lookup_telegram_session_key(channel_id)
-        if session_key:
-            try:
-                if ctx.inject_message(prompt, role="user", session_key=session_key):
-                    return True
-            except Exception as exc:
-                logger.debug("Telegram session_key prompt injection failed: %s", exc)
-    return False
+    return _dispatch_ctx_inject(ctx, prompt=prompt, origin=origin, platform=platform, channel_id=channel_id)
 
 
 def _wire_telegram_ux(app: Any, adapter: Any = None) -> None:
@@ -3038,6 +3185,41 @@ def _classify_busy_message(raw_msg: str, busy_phase: str = "") -> str:
     return "steer_instruction"
 
 
+def _summarize_list_progress_row(r: Any, chat_id: str) -> dict[str, Any] | None:
+    rcid = str(r["chat_id"] or "")
+    tkey_val = str(r["thread_key"] or "")
+    if chat_id and rcid and rcid != str(chat_id) and not tkey_val.startswith("campaign:"):
+        return None
+    try:
+        items = json.loads(r["rows_json"] or "[]")
+    except Exception:
+        return None
+    if not isinstance(items, list) or not items:
+        return None
+    status_counts: dict[str, int] = {}
+    enriched_any = False
+    for item in items:
+        if not isinstance(item, dict):
+            continue
+        st = str(item.get("email_status") or "").strip().lower()
+        if st:
+            enriched_any = True
+            status_counts[st] = status_counts.get(st, 0) + 1
+        elif item.get("email"):
+            enriched_any = True
+            status_counts["unverified"] = status_counts.get("unverified", 0) + 1
+        else:
+            status_counts["pending"] = status_counts.get("pending", 0) + 1
+    return {
+        "thread_key": tkey_val,
+        "list_name": str(r["list_name"] or ""),
+        "list_kind": str(r["list_kind"] or "people"),
+        "count": len(items),
+        "enriched_any": enriched_any,
+        "status_counts": status_counts,
+    }
+
+
 def _read_live_sourcing_progress(chat_id: str, *, since_epoch: float) -> dict[str, Any]:
     """Read-only (<2ms) snapshot of active lists & spend updated during the current run."""
     import sqlite3
@@ -3061,38 +3243,9 @@ def _read_live_sourcing_progress(chat_id: str, *, since_epoch: float) -> dict[st
             (float(since_epoch),),
         ).fetchall()
         for r in rows:
-            rcid = str(r["chat_id"] or "")
-            tkey_val = str(r["thread_key"] or "")
-            if chat_id and rcid and rcid != str(chat_id) and not tkey_val.startswith("campaign:"):
-                continue
-            try:
-                items = json.loads(r["rows_json"] or "[]")
-            except Exception:
-                items = []
-            if not isinstance(items, list) or not items:
-                continue
-            status_counts: dict[str, int] = {}
-            enriched_any = False
-            for item in items:
-                if not isinstance(item, dict):
-                    continue
-                st = str(item.get("email_status") or "").strip().lower()
-                if st:
-                    enriched_any = True
-                    status_counts[st] = status_counts.get(st, 0) + 1
-                elif item.get("email"):
-                    enriched_any = True
-                    status_counts["unverified"] = status_counts.get("unverified", 0) + 1
-                else:
-                    status_counts["pending"] = status_counts.get("pending", 0) + 1
-            snap["lists"].append({
-                "thread_key": tkey_val,
-                "list_name": str(r["list_name"] or ""),
-                "list_kind": str(r["list_kind"] or "people"),
-                "count": len(items),
-                "enriched_any": enriched_any,
-                "status_counts": status_counts,
-            })
+            summary = _summarize_list_progress_row(r, chat_id)
+            if summary is not None:
+                snap["lists"].append(summary)
         spend_row = con.execute(
             """
             SELECT round(sum(coalesce(actual_usd, estimated_usd, 0)), 4)
@@ -3156,6 +3309,47 @@ def _format_live_progress_reply(busy_phase: str, busy_elapsed: float, snap: dict
     return "\n".join(lines)
 
 
+async def _handle_busy_non_slash_message(
+    *,
+    raw_msg: str,
+    busy_phase: str,
+    busy_elapsed: float,
+    adapter: Any,
+    metadata: Any,
+    chat_id: str,
+    thread_ts: Any,
+    tkey: str,
+    scope_key: str,
+    scope_thread_id: Any,
+):
+    if _gate_mod.read_gate(scope_key=scope_key).get("preview_active"):
+        _gate_mod.begin_user_turn(raw_msg, thread_key=tkey, scope_key=scope_key)
+        return None
+    intent = await asyncio.to_thread(_classify_busy_message, raw_msg, busy_phase)
+    team_id = str((metadata or {}).get("team_id") or "")
+    if intent == "stop_request":
+        if adapter is not None and chat_id:
+            await _status_mod.stop_live_status(
+                adapter, chat_id, thread_ts=thread_ts, metadata=metadata, team_id=team_id
+            )
+        return {"action": "rewrite", "text": "/stop"}
+    if intent == "status_checkin" and adapter is not None and chat_id:
+        since_ts = time.time() - max(60.0, float(busy_elapsed or 0.0) + 60.0)
+        snap = await asyncio.to_thread(_read_live_sourcing_progress, chat_id, since_epoch=since_ts)
+        progress_msg = _format_live_progress_reply(busy_phase, busy_elapsed, snap)
+        sent_ok = await _status_mod.send_non_disruptive_notice(
+            adapter,
+            chat_id,
+            progress_msg,
+            thread_ts=thread_ts,
+            scope_thread_id=scope_thread_id,
+            team_id=team_id,
+        )
+        if sent_ok:
+            return {"action": "skip"}
+    return None
+
+
 async def _handle_non_slash_ls_message(
     event: Any,
     source: Any,
@@ -3174,40 +3368,22 @@ async def _handle_non_slash_ls_message(
     raw_msg = str(getattr(event, "text", "") or "").strip()
     if _is_stt_transcript_echo(raw_msg):
         return None
-    busy_now, _busy_phase, _busy_elapsed = _status_mod.get_active_busy_status(
+    busy_now, busy_phase, busy_elapsed = _status_mod.get_active_busy_status(
         chat_id, thread_ts, scope_thread_id=scope_thread_id, gateway=gateway, source=source
     )
     if busy_now and raw_msg:
-        # Still process pending preview approvals so a steered "yes" / choice is never dropped.
-        if _gate_mod.read_gate(scope_key=scope_key).get("preview_active"):
-            _gate_mod.begin_user_turn(raw_msg, thread_key=tkey, scope_key=scope_key)
-            return None
-        intent = await asyncio.to_thread(_classify_busy_message, raw_msg, _busy_phase)
-        if intent == "stop_request":
-            if adapter is not None and chat_id:
-                await _status_mod.stop_live_status(
-                    adapter,
-                    chat_id,
-                    thread_ts=thread_ts,
-                    metadata=metadata,
-                    team_id=str((metadata or {}).get("team_id") or ""),
-                )
-            return {"action": "rewrite", "text": "/stop"}
-        if intent == "status_checkin" and adapter is not None and chat_id:
-            since_ts = time.time() - max(60.0, float(_busy_elapsed or 0.0) + 60.0)
-            snap = await asyncio.to_thread(_read_live_sourcing_progress, chat_id, since_epoch=since_ts)
-            progress_msg = _format_live_progress_reply(_busy_phase, _busy_elapsed, snap)
-            sent_ok = await _status_mod.send_non_disruptive_notice(
-                adapter,
-                chat_id,
-                progress_msg,
-                thread_ts=thread_ts,
-                scope_thread_id=scope_thread_id,
-                team_id=str((metadata or {}).get("team_id") or ""),
-            )
-            if sent_ok:
-                return {"action": "skip"}
-        return None
+        return await _handle_busy_non_slash_message(
+            raw_msg=raw_msg,
+            busy_phase=busy_phase,
+            busy_elapsed=busy_elapsed,
+            adapter=adapter,
+            metadata=metadata,
+            chat_id=chat_id,
+            thread_ts=thread_ts,
+            tkey=tkey,
+            scope_key=scope_key,
+            scope_thread_id=scope_thread_id,
+        )
 
     if chat_id:
         _LAST_ACTIVE_THREAD_KEY = tkey

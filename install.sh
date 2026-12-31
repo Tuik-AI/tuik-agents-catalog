@@ -128,18 +128,22 @@ find_python() {
   # 2. Check common macOS, Homebrew, python.org, uv, and Hermes locations
   for cand in \
     "/opt/homebrew/bin/python3" \
+    "/opt/homebrew/bin/python3.14" \
     "/opt/homebrew/bin/python3.13" \
     "/opt/homebrew/bin/python3.12" \
     "/opt/homebrew/bin/python3.11" \
     "/opt/homebrew/bin/python3.10" \
+    "/opt/homebrew/opt/python@3.14/libexec/bin/python3" \
     "/opt/homebrew/opt/python@3.13/libexec/bin/python3" \
     "/opt/homebrew/opt/python@3.12/libexec/bin/python3" \
     "/opt/homebrew/opt/python@3.11/libexec/bin/python3" \
     "/usr/local/bin/python3" \
+    "/usr/local/bin/python3.14" \
     "/usr/local/bin/python3.13" \
     "/usr/local/bin/python3.12" \
     "/usr/local/bin/python3.11" \
     "/usr/local/bin/python3.10" \
+    "/usr/local/opt/python@3.14/libexec/bin/python3" \
     "/usr/local/opt/python@3.13/libexec/bin/python3" \
     "/usr/local/opt/python@3.12/libexec/bin/python3" \
     "/usr/local/opt/python@3.11/libexec/bin/python3" \
@@ -360,13 +364,16 @@ fetch_remote_catalog() {
   if command -v tar >/dev/null 2>&1; then
     local archive="${work_dir}/catalog.tar.gz"
     if download_to_file "$TUIK_TARBALL_URL" "$archive"; then
-      tar -xzf "$archive" -C "$work_dir" </dev/null
-      rm -f "$archive"
-      local extracted
-      extracted="$(find "$work_dir" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
-      if [[ -n "$extracted" && -f "${extracted}/catalog.json" ]]; then
-        printf '%s\n' "$extracted"
-        return 0
+      if tar -xzf "$archive" -C "$work_dir" </dev/null 2>/dev/null; then
+        rm -f "$archive"
+        local extracted
+        extracted="$(find "$work_dir" -mindepth 1 -maxdepth 1 -type d | head -n 1)"
+        if [[ -n "$extracted" && -f "${extracted}/catalog.json" ]]; then
+          printf '%s\n' "$extracted"
+          return 0
+        fi
+      else
+        rm -f "$archive"
       fi
     fi
   fi

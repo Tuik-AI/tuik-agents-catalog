@@ -81,6 +81,7 @@ The person who sets up the agent controls access, spend, and keys right inside S
 - `/access list`: See everyone who currently has access
 - `/credits`: View your daily, weekly, or monthly AI spend
 - `/keys`: View or update your OpenRouter API key
+- `/connect`: Connect or reconnect Notion in 1 click right inside Slack
 
 ---
 

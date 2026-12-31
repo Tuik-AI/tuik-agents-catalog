@@ -101,9 +101,21 @@ def read_env_file() -> dict[str, str]:
 
 
 def get_env_var(name: str, default: str = "") -> str:
-    val = (os.environ.get(name) or "").strip()
-    if val:
-        return val
+    multiplex = False
+    try:
+        from agent.secret_scope import current_secret_scope, is_multiplex_active
+
+        scope = current_secret_scope()
+        scoped = str((scope or {}).get(name) or "").strip()
+        if scoped:
+            return scoped
+        multiplex = bool(is_multiplex_active())
+    except Exception:
+        multiplex = False
+    if not multiplex:
+        val = (os.environ.get(name) or "").strip()
+        if val:
+            return val
     return (read_env_file().get(name) or default).strip()
 
 
@@ -313,6 +325,9 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
 _SAFE_OPENER = urllib.request.build_opener(_SafeRedirectHandler())
 
 
+_MAX_HTTP_RESPONSE_BYTES = 8 * 1024 * 1024
+
+
 def http_raw_request(
     url: str,
     *,
@@ -320,6 +335,7 @@ def http_raw_request(
     headers: dict[str, str] | None = None,
     body_bytes: bytes | None = None,
     timeout: int = 30,
+    max_bytes: int = _MAX_HTTP_RESPONSE_BYTES,
 ) -> dict[str, Any]:
     """Perform an SSRF-safe HTTP request and return raw text, headers, and status."""
     url_err = validate_public_http_url(url)
@@ -329,11 +345,15 @@ def http_raw_request(
     req_headers = {"Accept": "application/json", "User-Agent": "UpworkCopilot/1.0"}
     if headers:
         req_headers.update(headers)
-    req = urllib.request.Request(url, data=body_bytes, headers=req_headers, method=method.upper())  # noqa: S310
+    req = urllib.request.Request(url, data=body_bytes, headers=req_headers, method=method.upper())  # noqa: S310  # nosec B310
+    cap = max(1024, int(max_bytes or _MAX_HTTP_RESPONSE_BYTES))
     try:
-        with _SAFE_OPENER.open(req, timeout=timeout) as resp:  # noqa: S310
+        with _SAFE_OPENER.open(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
             status = getattr(resp, "status", 200)
-            raw = resp.read().decode("utf-8", errors="replace")
+            raw_bytes = resp.read(cap + 1)
+            if len(raw_bytes) > cap:
+                return {"ok": False, "status": 0, "error": "Response exceeded maximum allowed size."}
+            raw = raw_bytes.decode("utf-8", errors="replace")
             return {
                 "ok": True,
                 "status": status,

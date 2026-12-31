@@ -66,6 +66,8 @@ def format_elapsed(seconds: float) -> str:
 def _format_heartbeat_text(base_phase: str, elapsed_s: float, *, lang: str | None = None) -> str:
     default_stem = li_i18n.t("heartbeat_default_stem", lang=lang)
     stem = (base_phase or default_stem).rstrip(".… ").strip() or default_stem
+    if "⏳" not in stem:
+        stem = f"⏳ {stem}"
     if elapsed_s < 60.0:
         return li_i18n.t("heartbeat_short", lang=lang, stem=stem)
     return li_i18n.t("heartbeat_long", lang=lang, stem=stem, elapsed=format_elapsed(elapsed_s))
@@ -138,13 +140,17 @@ async def send_non_disruptive_notice(
         return False
     send_kwargs: dict[str, Any] = {
         "chat_id": int(chat_id) if str(chat_id).lstrip("-").isdigit() else chat_id,
-        "text": text,
     }
     thread_id = (metadata or {}).get("thread_id") if isinstance(metadata, dict) else None
     if thread_id:
         send_kwargs["message_thread_id"] = int(thread_id)
+    format_fn = getattr(adapter, "format_message", None)
+    if callable(format_fn):
+        with contextlib.suppress(Exception):
+            await bot.send_message(text=format_fn(text), parse_mode="MarkdownV2", **send_kwargs)
+            return True
     try:
-        await bot.send_message(**send_kwargs)
+        await bot.send_message(text=text, **send_kwargs)
         return True
     except Exception:
         return False

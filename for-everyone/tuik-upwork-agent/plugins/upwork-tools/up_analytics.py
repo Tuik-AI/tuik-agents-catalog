@@ -2,17 +2,22 @@
 from __future__ import annotations
 
 from collections import defaultdict
+import contextlib
 import csv
 from datetime import datetime, UTC
 import hashlib
 import io
+import logging
 import os
 from pathlib import Path
 import re
 import shutil
 import subprocess
+import tempfile
 from typing import Any
 import zlib
+
+logger = logging.getLogger(__name__)
 
 from up_competitors import MAX_UPWORK_SKILLS, analyze_competitors
 from up_http_utils import normalize_domain, sanitize_untrusted_text, strip_untrusted_tags
@@ -172,18 +177,7 @@ def _normalize_proposal_status(raw: str) -> str:
 
 # ---- 1. Job Quality Scorer (0-100 + Red Flags + Boost vs Skip) ----
 
-def _extract_job_signals(job: dict[str, Any]) -> dict[str, Any]:
-    raw_client = job.get("client")
-    client: dict[str, Any] = raw_client if isinstance(raw_client, dict) else {}
-    payment_verified = job.get("payment_verified")
-    if payment_verified is None:
-        payment_verified = client.get("paymentVerified") if "paymentVerified" in client else client.get("payment_verified")
-    total_spend = _to_float(job.get("total_spend") if job.get("total_spend") is not None else client.get("totalSpent") or client.get("total_spend"), 0.0)
-    hire_rate_raw = job.get("hire_rate") if job.get("hire_rate") is not None else client.get("hireRate") or client.get("hire_rate")
-    hire_rate = _to_float(hire_rate_raw, -1.0) if hire_rate_raw not in (None, "") else None
-    if hire_rate is not None and 0.0 < hire_rate <= 1.0:
-        hire_rate = round(hire_rate * 100.0, 1)
-    rating_raw = job.get("client_rating") if job.get("client_rating") is not None else client.get("rating") or client.get("totalFeedback")
+def _parse_job_budget(job: dict[str, Any]) -> tuple[float, str, float]:
     budget_raw = job.get("budget")
     if isinstance(budget_raw, dict):
         budget_amount = _to_float(budget_raw.get("amount"), 0.0)
@@ -194,18 +188,38 @@ def _extract_job_signals(job: dict[str, Any]) -> dict[str, Any]:
     hourly_min, hourly_max = _to_float(job.get("hourly_min"), 0.0), _to_float(job.get("hourly_max"), 0.0)
     if not budget_label and (hourly_min > 0 or hourly_max > 0):
         budget_label = f"${hourly_min:.0f} to ${hourly_max:.0f}/hr" if hourly_max > 0 else f"${hourly_min:.0f}/hr"
+    return budget_amount, budget_label, hourly_max
+
+
+def _pick_job_field(job: dict[str, Any], client: dict[str, Any], job_key: str, *client_keys: str) -> Any:
+    if job.get(job_key) is not None:
+        return job.get(job_key)
+    for ck in client_keys:
+        if ck in client and client.get(ck) is not None:
+            return client.get(ck)
+    return None
+
+
+def _extract_job_signals(job: dict[str, Any]) -> dict[str, Any]:
+    client: dict[str, Any] = job.get("client") if isinstance(job.get("client"), dict) else {}
+    hire_rate_raw = _pick_job_field(job, client, "hire_rate", "hireRate", "hire_rate")
+    hire_rate = _to_float(hire_rate_raw, -1.0) if hire_rate_raw not in (None, "") else None
+    if hire_rate is not None and 0.0 < hire_rate <= 1.0:
+        hire_rate = round(hire_rate * 100.0, 1)
+    rating_raw = _pick_job_field(job, client, "client_rating", "rating", "totalFeedback")
+    budget_amount, budget_label, hourly_max = _parse_job_budget(job)
     return {
         "title": sanitize_untrusted_text(job.get("title") or "Untitled Job", max_len=200),
         "desc": sanitize_untrusted_text(job.get("description") or job.get("snippet") or "", max_len=3000),
         "job_id": str(job.get("job_id") or job.get("id") or "").strip(),
         "client_name": sanitize_untrusted_text(job.get("client_name") or client.get("name") or "", max_len=120),
         "company_name": sanitize_untrusted_text(job.get("company_name") or client.get("companyName") or "", max_len=120),
-        "payment_verified": payment_verified,
-        "total_spend": total_spend,
+        "payment_verified": _pick_job_field(job, client, "payment_verified", "paymentVerified", "payment_verified"),
+        "total_spend": _to_float(_pick_job_field(job, client, "total_spend", "totalSpent", "total_spend"), 0.0),
         "hire_rate": hire_rate,
-        "jobs_posted": _to_int(job.get("jobs_posted") if job.get("jobs_posted") is not None else client.get("jobsPosted") or client.get("totalPostedJobs"), 0),
+        "jobs_posted": _to_int(_pick_job_field(job, client, "jobs_posted", "jobsPosted", "totalPostedJobs"), 0),
         "client_rating": _to_float(rating_raw, -1.0) if rating_raw not in (None, "") else None,
-        "avg_hourly_paid": _to_float(job.get("avg_hourly_paid") if job.get("avg_hourly_paid") is not None else client.get("avgHourlyRatePaid"), 0.0),
+        "avg_hourly_paid": _to_float(_pick_job_field(job, client, "avg_hourly_paid", "avgHourlyRatePaid"), 0.0),
         "proposals_count": _to_int(job.get("proposals_count") if job.get("proposals_count") is not None else job.get("totalApplicants"), -1),
         "interviewing": _to_int(job.get("interviewing_count") if job.get("interviewing_count") is not None else job.get("interviewing"), 0),
         "connects_required": _to_int(job.get("connects_required") or job.get("connects"), 0),
@@ -727,36 +741,48 @@ def _csv_safe_cell(val: Any) -> str:
     return text
 
 
+def _first_nonempty(row: dict[str, Any], keys: tuple[str, ...]) -> Any:
+    for k in keys:
+        v = row.get(k)
+        if v not in (None, ""):
+            return v
+    return ""
+
+
+def _compute_csv_amounts(tx_type: str, amount: float, desc: str) -> tuple[float, float, float, int]:
+    if tx_type == "fee":
+        return 0.0, abs(amount), -abs(amount), 0
+    if tx_type == "connects":
+        m_conn = re.search(r"(\d+)\s+connects?", desc, re.IGNORECASE)
+        cdelta = -int(m_conn.group(1)) if m_conn else -max(1, int(round(abs(amount) / CONNECT_PRICE_USD)))
+        return 0.0, abs(amount), -abs(amount), cdelta
+    if tx_type in {"hourly", "fixed", "bonus"}:
+        val = max(0.0, amount)
+        return val, 0.0, val, 0
+    if tx_type in {"withdrawal", "refund"}:
+        return 0.0, 0.0, -abs(amount), 0
+    return 0.0, 0.0, 0.0, 0
+
+
 def _parse_csv_row(raw_row: dict[str, Any], idx: int) -> dict[str, Any] | None:
     row = {str(k or "").strip().lower(): str(v or "").strip() for k, v in raw_row.items()}
-    tx_date = _parse_date_ymd(next((row[k] for k in ("date", "date worked", "dateworkedon", "tx_date") if row.get(k)), ""))
+    tx_date = _parse_date_ymd(str(_first_nonempty(row, ("date", "date worked", "dateworkedon", "tx_date"))))
     if not tx_date:
         return None
     raw_type = row.get("type") or row.get("transaction type") or ("Hourly" if "hours" in row else "")
-    desc = next((row[k] for k in ("description", "summary", "memo", "contract") if row.get(k)), "")
-    client_raw = next((row[k] for k in ("team", "account name", "client", "client name", "company") if row.get(k)), "")
-    client_name = sanitize_untrusted_text(client_raw, max_len=140)
+    desc = str(_first_nonempty(row, ("description", "summary", "memo", "contract")))
+    client_name = sanitize_untrusted_text(
+        _first_nonempty(row, ("team", "account name", "client", "client name", "company")), max_len=140,
+    )
     if not client_name and desc:
         m_cl = re.search(r"(?:for|from|with)\s+([A-Z][A-Za-z0-9 &.\-]{2,50})", desc)
         if m_cl:
             client_name = sanitize_untrusted_text(m_cl.group(1), max_len=100)
-    amount = _to_float(next((row[k] for k in ("amount", "total charges", "charges", "net") if row.get(k)), ""), 0.0)
-    hours = _to_float(next((row[k] for k in ("hours", "total hours", "totalhoursworked") if row.get(k)), ""), 0.0)
+    amount = _to_float(_first_nonempty(row, ("amount", "total charges", "charges", "net")), 0.0)
+    hours = _to_float(_first_nonempty(row, ("hours", "total hours", "totalhoursworked")), 0.0)
     tx_type, contract_type = _classify_csv_tx_type(raw_type, desc)
-    gross, fee, net, connects_delta = 0.0, 0.0, 0.0, 0
-    if tx_type == "fee":
-        fee, net = abs(amount), -abs(amount)
-    elif tx_type == "connects":
-        fee, net = abs(amount), -abs(amount)
-        m_conn = re.search(r"(\d+)\s+connects?", desc, re.IGNORECASE)
-        connects_delta = -int(m_conn.group(1)) if m_conn else -max(1, int(round(abs(amount) / CONNECT_PRICE_USD)))
-    elif tx_type in {"hourly", "fixed", "bonus"}:
-        gross = net = max(0.0, amount)
-    elif tx_type == "withdrawal":
-        net = -abs(amount)
-    elif tx_type == "refund":
-        net = -abs(amount)
-    ref_raw = row.get("ref id") or row.get("reference id") or row.get("invoice #") or row.get("invoice number") or row.get("invoice ref") or row.get("id") or ""
+    gross, fee, net, connects_delta = _compute_csv_amounts(tx_type, amount, desc)
+    ref_raw = _first_nonempty(row, ("ref id", "reference id", "invoice #", "invoice number", "invoice ref", "id"))
     invoice_ref = sanitize_untrusted_text(ref_raw, max_len=80)
     status = _normalize_tx_status(row.get("status") or "", tx_type=tx_type, default="paid")
     clean_desc = sanitize_untrusted_text(desc, max_len=240)
@@ -787,34 +813,57 @@ def _parse_upwork_csv_text(csv_text: str) -> list[dict[str, Any]]:
     return txs
 
 
+def _timesheet_to_tx(ts: dict[str, Any], idx: int) -> dict[str, Any] | None:
+    d_ymd = _parse_date_ymd(str(ts.get("dateWorkedOn") or ts.get("date") or ""))
+    if not d_ymd:
+        return None
+    hrs = _to_float(ts.get("totalHoursWorked") or ts.get("hours"), 0.0)
+    charges = _to_float(ts.get("totalCharges") or ts.get("amount"), 0.0)
+    contract_obj: dict[str, Any] = ts.get("contract") if isinstance(ts.get("contract"), dict) else {}
+    client_name = sanitize_untrusted_text(ts.get("client_name") or contract_obj.get("title") or "Hourly Client", max_len=140)
+    memo = sanitize_untrusted_text(ts.get("memo") or "", max_len=160)
+    digest = hashlib.sha256(f"ts|{d_ymd}|{client_name}|{hrs}|{charges}|{memo}|{idx}".encode()).hexdigest()[:12]
+    return {
+        "tx_id": f"ts_{d_ymd}_{digest}", "tx_date": d_ymd, "tx_type": "hourly",
+        "client_name": client_name, "contract_type": "hourly",
+        "gross_amount": round(charges, 2), "fee_amount": 0.0, "net_amount": round(charges, 2),
+        "connects_delta": 0, "hours": round(hrs, 2),
+        "invoice_ref": "", "status": "paid", "description": memo or "Hourly work",
+        "raw": {"memo": memo},
+    }
+
+
+def _contract_to_tx(c: dict[str, Any]) -> dict[str, Any] | None:
+    amt = _to_float(c.get("total_earned") or c.get("totalCharges") or c.get("amount"), 0.0)
+    d_ymd = _parse_date_ymd(str(c.get("endDate") or c.get("createDate") or c.get("date") or ""))
+    if amt <= 0 or not d_ymd:
+        return None
+    client_org: dict[str, Any] = c.get("clientOrganization") if isinstance(c.get("clientOrganization"), dict) else {}
+    cname = sanitize_untrusted_text(c.get("client_name") or client_org.get("name") or c.get("title") or "Client", max_len=140)
+    model = str(c.get("deliveryModel") or c.get("contract_type") or "").lower()
+    ctype = "consultation" if ("catalog" in model or "consult" in model) else ("hourly" if "hour" in model else "fixed")
+    cid = str(c.get("id") or c.get("contract_id") or "")
+    ctitle = sanitize_untrusted_text(c.get("title") or "", max_len=140)
+    return {
+        "tx_id": f"ct_{cid or d_ymd}_{hashlib.sha256(cname.encode('utf-8')).hexdigest()[:8]}",
+        "tx_date": d_ymd, "tx_type": "hourly" if ctype == "hourly" else "fixed",
+        "client_name": cname, "contract_type": ctype,
+        "gross_amount": round(amt, 2), "fee_amount": 0.0, "net_amount": round(amt, 2),
+        "connects_delta": 0, "hours": round(_to_float(c.get("hours"), 0.0), 2),
+        "invoice_ref": cid, "status": "paid", "description": ctitle,
+        "raw": {"title": ctitle},
+    }
+
+
 def _ingest_timesheets_and_contracts(
     timesheets: list[dict[str, Any]] | None,
     contracts: list[dict[str, Any]] | None,
     metrics: dict[str, Any] | None,
 ) -> tuple[list[dict[str, Any]], dict[str, Any] | None]:
-    tx_batch: list[dict[str, Any]] = []
-    for idx, ts in enumerate(timesheets or []):
-        if not isinstance(ts, dict):
-            continue
-        d_ymd = _parse_date_ymd(str(ts.get("dateWorkedOn") or ts.get("date") or ""))
-        if not d_ymd:
-            continue
-        hrs = _to_float(ts.get("totalHoursWorked") or ts.get("hours"), 0.0)
-        charges = _to_float(ts.get("totalCharges") or ts.get("amount"), 0.0)
-        raw_co = ts.get("contract")
-        contract_obj: dict[str, Any] = raw_co if isinstance(raw_co, dict) else {}
-        client_name = sanitize_untrusted_text(ts.get("client_name") or contract_obj.get("title") or "Hourly Client", max_len=140)
-        memo = sanitize_untrusted_text(ts.get("memo") or "", max_len=160)
-        digest = hashlib.sha256(f"ts|{d_ymd}|{client_name}|{hrs}|{charges}|{memo}|{idx}".encode()).hexdigest()[:12]
-        tx_batch.append({
-            "tx_id": f"ts_{d_ymd}_{digest}", "tx_date": d_ymd, "tx_type": "hourly",
-            "client_name": client_name, "contract_type": "hourly",
-            "gross_amount": round(charges, 2), "fee_amount": 0.0, "net_amount": round(charges, 2),
-            "connects_delta": 0, "hours": round(hrs, 2),
-            "invoice_ref": "", "status": "paid", "description": memo or "Hourly work",
-            "raw": {"memo": memo},
-        })
-
+    tx_batch: list[dict[str, Any]] = [
+        tx for idx, ts in enumerate(timesheets or [])
+        if isinstance(ts, dict) and (tx := _timesheet_to_tx(ts, idx)) is not None
+    ]
     if isinstance(contracts, list):
         active_cnt = closed_cnt = 0
         for c in contracts:
@@ -823,40 +872,101 @@ def _ingest_timesheets_and_contracts(
             st = str(c.get("status") or "").upper()
             active_cnt += int(st == "ACTIVE")
             closed_cnt += int(st == "CLOSED")
-            amt = _to_float(c.get("total_earned") or c.get("totalCharges") or c.get("amount"), 0.0)
-            d_ymd = _parse_date_ymd(str(c.get("endDate") or c.get("createDate") or c.get("date") or ""))
-            if amt > 0 and d_ymd:
-                raw_org = c.get("clientOrganization")
-                client_org: dict[str, Any] = raw_org if isinstance(raw_org, dict) else {}
-                cname = sanitize_untrusted_text(c.get("client_name") or client_org.get("name") or c.get("title") or "Client", max_len=140)
-                model = str(c.get("deliveryModel") or c.get("contract_type") or "").lower()
-                ctype = "consultation" if "catalog" in model or "consult" in model else ("hourly" if "hour" in model else "fixed")
-                cid = str(c.get("id") or c.get("contract_id") or "")
-                ctitle = sanitize_untrusted_text(c.get("title") or "", max_len=140)
-                tx_batch.append({
-                    "tx_id": f"ct_{cid or d_ymd}_{hashlib.sha256(cname.encode('utf-8')).hexdigest()[:8]}",
-                    "tx_date": d_ymd, "tx_type": "hourly" if ctype == "hourly" else "fixed",
-                    "client_name": cname, "contract_type": ctype,
-                    "gross_amount": round(amt, 2), "fee_amount": 0.0, "net_amount": round(amt, 2),
-                    "connects_delta": 0, "hours": round(_to_float(c.get("hours"), 0.0), 2),
-                    "invoice_ref": cid, "status": "paid", "description": ctitle,
-                    "raw": {"title": ctitle},
-                })
+            tx = _contract_to_tx(c)
+            if tx is not None:
+                tx_batch.append(tx)
         metrics = dict(metrics or {})
         metrics.setdefault("active_contracts", active_cnt)
         metrics.setdefault("closed_contracts", closed_cnt)
     return tx_batch, metrics
 
 
+_TX_DATE_KEYS = ("tx_date", "date", "transactionDate", "invoiceDate", "paidDate", "createdDateTime", "dueDate", "dateWorkedOn", "timestamp")
+_TX_CLIENT_KEYS = ("client_name", "clientName", "client", "company", "companyName", "team", "accountName", "counterparty")
+_TX_DESC_KEYS = ("description", "memo", "summary", "milestoneTitle", "title", "notes")
+_TX_REF_KEYS = ("invoice_ref", "invoiceRef", "invoiceNumber", "invoice_number", "ref_id", "refId", "referenceId", "reference_id", "accountingId", "recordId", "receiptNumber")
+_TX_GROSS_KEYS = ("gross_amount", "grossAmount", "gross", "totalBilled", "billed", "totalCharges", "amount", "depositAmount", "fundedAmount")
+_TX_FEE_KEYS = ("fee_amount", "feeAmount", "fee", "serviceFee", "service_fee", "upworkFee", "upwork_fee")
+_TX_NET_KEYS = ("net_amount", "netAmount", "net", "netPayout", "payout", "takeHome")
+
+
+def _first_money(item: dict[str, Any], keys: tuple[str, ...]) -> float | None:
+    for k in keys:
+        if k in item and item.get(k) not in (None, ""):
+            val = _money_field(item.get(k))
+            if val is not None:
+                return val
+    return None
+
+
+def _resolve_tx_type_and_contract(raw_type: str, description: str, kind: str, hours: float) -> tuple[str, str]:
+    if raw_type.strip():
+        return _classify_csv_tx_type(raw_type, description)
+    if kind == "milestone":
+        return "fixed", "fixed"
+    if kind == "invoice":
+        t = "hourly" if hours > 0 else "fixed"
+        return t, t
+    tx_type, contract_type = _classify_csv_tx_type("", description)
+    if tx_type == "other":
+        t = "hourly" if hours > 0 else "fixed"
+        return t, t
+    return tx_type, contract_type
+
+
+def _compute_incoming_tx_money(
+    tx_type: str,
+    gross_opt: float | None,
+    fee_opt: float | None,
+    net_opt: float | None,
+    connects_delta: int,
+) -> tuple[float, float, float, int]:
+    if tx_type in {"fee", "connects"}:
+        fee = abs(fee_opt if fee_opt is not None else (gross_opt if gross_opt is not None else (net_opt or 0.0)))
+        if tx_type == "connects":
+            if connects_delta == 0 and fee > 0:
+                connects_delta = -max(1, int(round(fee / CONNECT_PRICE_USD)))
+            elif connects_delta > 0:
+                connects_delta = -connects_delta
+        return 0.0, fee, -fee, connects_delta
+    if tx_type == "withdrawal":
+        return 0.0, abs(fee_opt or 0.0), -abs(net_opt if net_opt is not None else (gross_opt or 0.0)), connects_delta
+    if tx_type == "refund":
+        return 0.0, 0.0, -abs(net_opt if net_opt is not None else (gross_opt or 0.0)), connects_delta
+
+    fee = abs(fee_opt) if fee_opt is not None else 0.0
+    if gross_opt is not None and net_opt is not None:
+        gross, net = max(0.0, gross_opt), net_opt
+        if fee_opt is None and gross >= net:
+            fee = max(0.0, gross - net)
+        return gross, fee, net, connects_delta
+    if gross_opt is not None:
+        gross = max(0.0, gross_opt)
+        return gross, fee, max(0.0, gross - fee), connects_delta
+    if net_opt is not None:
+        net = max(0.0, net_opt)
+        return net + fee, fee, net, connects_delta
+    return 0.0, fee, 0.0, connects_delta
+
+
+def _resolve_tx_id(
+    item: dict[str, Any], *, invoice_ref: str, kind: str, tx_date: str, tx_type: str,
+    client_name: str, gross: float, fee: float, net: float, description: str, idx: int,
+) -> str:
+    explicit_id = str(_first_nonempty(item, ("tx_id", "transactionId", "id"))).strip()
+    if explicit_id:
+        return explicit_id
+    if invoice_ref:
+        ref_slug = re.sub(r"[^a-z0-9]+", "_", invoice_ref.lower()).strip("_")[:48]
+        return f"inv_{ref_slug}" if tx_type not in {"fee", "connects", "withdrawal"} else f"inv_{ref_slug}_{tx_type}"
+    sig = f"{kind}|{tx_date}|{tx_type}|{client_name}|{gross:.2f}|{fee:.2f}|{net:.2f}|{description}|{idx}"
+    return f"tx_{tx_date}_{hashlib.sha256(sig.encode('utf-8')).hexdigest()[:12]}"
+
+
 def _normalize_incoming_tx_item(item: dict[str, Any], idx: int, *, kind: str = "transaction") -> dict[str, Any] | None:
     if not isinstance(item, dict):
         return None
-    raw_date = str(
-        item.get("tx_date") or item.get("date") or item.get("transactionDate")
-        or item.get("invoiceDate") or item.get("paidDate") or item.get("createdDateTime")
-        or item.get("dueDate") or item.get("dateWorkedOn") or item.get("timestamp") or ""
-    )
-    tx_date = _parse_date_ymd(raw_date)
+    tx_date = _parse_date_ymd(str(_first_nonempty(item, _TX_DATE_KEYS)))
     if not tx_date:
         if kind in {"milestone", "invoice"}:
             tx_date = today_utc()
@@ -865,123 +975,33 @@ def _normalize_incoming_tx_item(item: dict[str, Any], idx: int, *, kind: str = "
 
     raw_contract = item.get("contract") if isinstance(item.get("contract"), dict) else {}
     raw_org = raw_contract.get("clientOrganization") if isinstance(raw_contract.get("clientOrganization"), dict) else {}
-    client_raw = (
-        item.get("client_name") or item.get("clientName") or item.get("client")
-        or item.get("company") or item.get("companyName") or item.get("team")
-        or item.get("accountName") or item.get("counterparty")
-        or raw_org.get("name") or raw_contract.get("title") or ""
-    )
+    client_raw = _first_nonempty(item, _TX_CLIENT_KEYS) or raw_org.get("name") or raw_contract.get("title") or ""
     client_name = sanitize_untrusted_text(client_raw, max_len=140)
+    description = sanitize_untrusted_text(_first_nonempty(item, _TX_DESC_KEYS), max_len=280)
+    invoice_ref = sanitize_untrusted_text(_first_nonempty(item, _TX_REF_KEYS), max_len=80)
+    hours = _to_float(_first_nonempty(item, ("hours", "totalHours", "totalHoursWorked", "billedHours")), 0.0)
+    raw_type = str(_first_nonempty(item, ("tx_type", "type", "transactionType", "subtype", "category")))
+    tx_type, contract_type = _resolve_tx_type_and_contract(raw_type, description, kind, hours)
 
-    desc_raw = (
-        item.get("description") or item.get("memo") or item.get("summary")
-        or item.get("milestoneTitle") or item.get("title") or item.get("notes") or ""
+    gross, fee, net, connects_delta = _compute_incoming_tx_money(
+        tx_type,
+        _first_money(item, _TX_GROSS_KEYS),
+        _first_money(item, _TX_FEE_KEYS),
+        _first_money(item, _TX_NET_KEYS),
+        _to_int(item.get("connects_delta") or item.get("connects"), 0),
     )
-    description = sanitize_untrusted_text(desc_raw, max_len=280)
-
-    inv_ref_raw = (
-        item.get("invoice_ref") or item.get("invoiceRef") or item.get("invoiceNumber")
-        or item.get("invoice_number") or item.get("ref_id") or item.get("refId")
-        or item.get("referenceId") or item.get("reference_id") or item.get("accountingId")
-        or item.get("recordId") or item.get("receiptNumber") or ""
+    raw_status = str(_first_nonempty(item, ("status", "state", "paymentStatus", "milestoneState")))
+    status = _normalize_tx_status(raw_status, tx_type=tx_type, default="escrow" if kind == "milestone" else "paid")
+    tx_id = _resolve_tx_id(
+        item, invoice_ref=invoice_ref, kind=kind, tx_date=tx_date, tx_type=tx_type,
+        client_name=client_name, gross=gross, fee=fee, net=net, description=description, idx=idx,
     )
-    invoice_ref = sanitize_untrusted_text(inv_ref_raw, max_len=80)
-
-    hours = _to_float(item.get("hours") or item.get("totalHours") or item.get("totalHoursWorked") or item.get("billedHours"), 0.0)
-    raw_type = str(item.get("tx_type") or item.get("type") or item.get("transactionType") or item.get("subtype") or item.get("category") or "")
-    if raw_type.strip():
-        tx_type, contract_type = _classify_csv_tx_type(raw_type, description)
-    elif kind == "milestone":
-        tx_type, contract_type = "fixed", "fixed"
-    elif kind == "invoice":
-        tx_type = "hourly" if hours > 0 else "fixed"
-        contract_type = tx_type
-    else:
-        tx_type, contract_type = _classify_csv_tx_type("", description)
-        if tx_type == "other":
-            tx_type = "hourly" if hours > 0 else "fixed"
-            contract_type = tx_type
-
-    gross_opt = None
-    for k in ("gross_amount", "grossAmount", "gross", "totalBilled", "billed", "totalCharges", "amount", "depositAmount", "fundedAmount"):
-        if k in item and item.get(k) not in (None, ""):
-            gross_opt = _money_field(item.get(k))
-            if gross_opt is not None:
-                break
-
-    fee_opt = None
-    for k in ("fee_amount", "feeAmount", "fee", "serviceFee", "service_fee", "upworkFee", "upwork_fee"):
-        if k in item and item.get(k) not in (None, ""):
-            fee_opt = _money_field(item.get(k))
-            if fee_opt is not None:
-                break
-
-    net_opt = None
-    for k in ("net_amount", "netAmount", "net", "netPayout", "payout", "takeHome"):
-        if k in item and item.get(k) not in (None, ""):
-            net_opt = _money_field(item.get(k))
-            if net_opt is not None:
-                break
-
-    connects_delta = _to_int(item.get("connects_delta") or item.get("connects"), 0)
-    gross = fee = net = 0.0
-    if tx_type == "fee":
-        fee = abs(fee_opt if fee_opt is not None else (gross_opt if gross_opt is not None else (net_opt or 0.0)))
-        net = -fee
-    elif tx_type == "connects":
-        fee = abs(fee_opt if fee_opt is not None else (gross_opt if gross_opt is not None else (net_opt or 0.0)))
-        net = -fee
-        if connects_delta == 0 and fee > 0:
-            connects_delta = -max(1, int(round(fee / CONNECT_PRICE_USD)))
-        elif connects_delta > 0:
-            connects_delta = -connects_delta
-    elif tx_type == "withdrawal":
-        fee = abs(fee_opt or 0.0)
-        net = -abs(net_opt if net_opt is not None else (gross_opt or 0.0))
-    elif tx_type == "refund":
-        net = -abs(net_opt if net_opt is not None else (gross_opt or 0.0))
-    else:
-        fee = abs(fee_opt) if fee_opt is not None else 0.0
-        if gross_opt is not None and net_opt is not None:
-            gross = max(0.0, gross_opt)
-            net = net_opt
-            if fee_opt is None and gross >= net:
-                fee = max(0.0, gross - net)
-        elif gross_opt is not None:
-            gross = max(0.0, gross_opt)
-            net = max(0.0, gross - fee)
-        elif net_opt is not None:
-            net = max(0.0, net_opt)
-            gross = net + fee
-
-    default_status = "escrow" if kind == "milestone" else "paid"
-    raw_status = str(item.get("status") or item.get("state") or item.get("paymentStatus") or item.get("milestoneState") or "")
-    status = _normalize_tx_status(raw_status, tx_type=tx_type, default=default_status)
-
-    explicit_id = str(item.get("tx_id") or item.get("transactionId") or item.get("id") or "").strip()
-    if explicit_id:
-        tx_id = explicit_id
-    elif invoice_ref:
-        ref_slug = re.sub(r"[^a-z0-9]+", "_", invoice_ref.lower()).strip("_")[:48]
-        tx_id = f"inv_{ref_slug}" if tx_type not in {"fee", "connects", "withdrawal"} else f"inv_{ref_slug}_{tx_type}"
-    else:
-        sig = f"{kind}|{tx_date}|{tx_type}|{client_name}|{gross:.2f}|{fee:.2f}|{net:.2f}|{description}|{idx}"
-        tx_id = f"tx_{tx_date}_{hashlib.sha256(sig.encode('utf-8')).hexdigest()[:12]}"
-
     return {
-        "tx_id": tx_id,
-        "tx_date": tx_date,
-        "tx_type": tx_type,
-        "client_name": client_name,
-        "contract_type": contract_type,
-        "gross_amount": round(gross, 2),
-        "fee_amount": round(fee, 2),
-        "net_amount": round(net, 2),
-        "connects_delta": connects_delta,
-        "hours": round(max(0.0, hours), 2),
-        "invoice_ref": invoice_ref,
-        "status": status,
-        "description": description,
+        "tx_id": tx_id, "tx_date": tx_date, "tx_type": tx_type,
+        "client_name": client_name, "contract_type": contract_type,
+        "gross_amount": round(gross, 2), "fee_amount": round(fee, 2), "net_amount": round(net, 2),
+        "connects_delta": connects_delta, "hours": round(max(0.0, hours), 2),
+        "invoice_ref": invoice_ref, "status": status, "description": description,
         "raw": {"kind": kind, "raw_type": raw_type, "description": description},
     }
 
@@ -1040,19 +1060,32 @@ def _ingest_financial_items(
     return tx_batch, avail_out, pend_out
 
 
-def _read_safe_csv_file(csv_path: str) -> tuple[str, dict[str, Any] | None]:
-    import tempfile
-
-    p = Path(csv_path.strip()).expanduser().resolve()
-    ws_root = WORKSPACE_DIR.resolve()
-    if not p.is_file():
-        return "", {"ok": False, "error": "Could not find that CSV file. Please upload or paste it again."}
-    if p.name.startswith(".") or p.suffix.lower() not in {".csv", ".txt"}:
+def _read_safe_csv_file(csv_path: str, *, db_path: str | Path | None = None) -> tuple[str, dict[str, Any] | None]:
+    resolved, err = _validate_invoice_file_path(csv_path, db_path=db_path)
+    if err is not None or resolved is None:
+        return "", {"ok": False, "error": err or "Could not find that CSV file. Please upload or paste it again."}
+    if resolved.suffix.lower() not in {".csv", ".txt"}:
         return "", {"ok": False, "error": "Only .csv export files can be imported here."}
-    allowed_roots = (ws_root, (ws_root.parent / "cache").resolve(), Path(tempfile.gettempdir()).resolve())
-    if not any(p.is_relative_to(root) for root in allowed_roots):
-        return "", {"ok": False, "error": "Please place or upload the CSV file inside your workspace before importing."}
-    return p.read_text(encoding="utf-8", errors="replace"), None
+    return resolved.read_text(encoding="utf-8", errors="replace"), None
+
+
+def _save_single_proposal_entry(p: dict[str, Any], db_path: str | Path | None) -> None:
+    status = _normalize_proposal_status(str(p.get("status") or "sent"))
+    upsert_proposal(
+        {
+            "proposal_id": _first_nonempty(p, ("proposal_id", "id", "uid")),
+            "job_id": _first_nonempty(p, ("job_id", "jobId")),
+            "job_title": _first_nonempty(p, ("job_title", "title")),
+            "status": status,
+            "viewed_by_client": bool(p.get("viewed_by_client") or p.get("viewed") or status in {"viewed", "replied", "offer", "hired"}),
+            "boosted": bool(p.get("boosted") or p.get("isBoosted") or p.get("is_boosted")),
+            "connects_bid": _to_int(_first_nonempty(p, ("connects_bid", "connects", "bid")), 0),
+            "opening_style": str(p.get("opening_style") or ""),
+            "created_at": str(_first_nonempty(p, ("created_at", "createdDateTime")) or utc_iso()),
+            "raw": p,
+        },
+        db_path=db_path,
+    )
 
 
 def _ingest_profile_and_proposals(
@@ -1062,8 +1095,7 @@ def _ingest_profile_and_proposals(
 ) -> tuple[int, int]:
     profile_saved = 0
     if isinstance(profile, dict) and profile:
-        raw_personal = profile.get("personalData")
-        personal: dict[str, Any] = raw_personal if isinstance(raw_personal, dict) else {}
+        personal: dict[str, Any] = profile.get("personalData") if isinstance(profile.get("personalData"), dict) else {}
         save_profile_snapshot(
             profile=profile,
             title=str(profile.get("title") or personal.get("title") or ""),
@@ -1078,25 +1110,9 @@ def _ingest_profile_and_proposals(
 
     proposals_saved = 0
     for p in (proposals if isinstance(proposals, list) else []):
-        if not isinstance(p, dict):
-            continue
-        status = _normalize_proposal_status(str(p.get("status") or "sent"))
-        upsert_proposal(
-            {
-                "proposal_id": p.get("proposal_id") or p.get("id") or p.get("uid") or "",
-                "job_id": p.get("job_id") or p.get("jobId") or "",
-                "job_title": p.get("job_title") or p.get("title") or "",
-                "status": status,
-                "viewed_by_client": bool(p.get("viewed_by_client") or p.get("viewed") or status in {"viewed", "replied", "offer", "hired"}),
-                "boosted": bool(p.get("boosted") or p.get("isBoosted") or p.get("is_boosted")),
-                "connects_bid": _to_int(p.get("connects_bid") or p.get("connects") or p.get("bid"), 0),
-                "opening_style": str(p.get("opening_style") or ""),
-                "created_at": str(p.get("created_at") or p.get("createdDateTime") or utc_iso()),
-                "raw": p,
-            },
-            db_path=db_path,
-        )
-        proposals_saved += 1
+        if isinstance(p, dict):
+            _save_single_proposal_entry(p, db_path)
+            proposals_saved += 1
     return profile_saved, proposals_saved
 
 
@@ -1133,7 +1149,7 @@ def ingest_stats(
 
     raw_csv = csv_text
     if csv_path.strip() and not raw_csv.strip():
-        raw_csv, err = _read_safe_csv_file(csv_path)
+        raw_csv, err = _read_safe_csv_file(csv_path, db_path=db_path)
         if err is not None:
             return err
         clean_source = "csv"
@@ -1407,8 +1423,8 @@ def _extract_pdf_text(resolved_path: Path) -> tuple[str, str]:
             )
             if proc.returncode == 0 and proc.stdout and proc.stdout.strip():
                 return proc.stdout, "pdftotext"
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug("pdftotext failed, falling back to pure-Python extractor: %s", exc)
     raw_bytes = resolved_path.read_bytes()
     return _extract_pdf_text_pure_python(raw_bytes), "python_fallback"
 
@@ -1498,51 +1514,31 @@ def _extract_invoice_client(lines: list[str], default_client: str = "") -> str:
     return _clean_invoice_field(default_client, max_len=120)
 
 
-def _extract_invoice_amounts_and_items(lines: list[str], full_text: str) -> dict[str, Any]:
-    amt_pat = r"[-(\s]*(?:USD\s*)?\$\s*([\d,]+(?:\.\d{2})?)\)?|\bUSD\s*([\d,]+(?:\.\d{2})?)"
+_INVOICE_AMT_PAT = r"[-(\s]*(?:USD\s*)?\$\s*([\d,]+(?:\.\d{2})?)\)?|\bUSD\s*([\d,]+(?:\.\d{2})?)"
+_INVOICE_SUMMARY_SKIP_RE = re.compile(
+    r"(?i)\b(?:sub\s*-?\s*total|gross|service\s+fee|platform\s+fee|upwork\s+fee|net\s+payout|net\s+amount|"
+    r"net\s+take|take\s*-?\s*home|total\s+billed|total\s+payout|invoice\s+total|grand\s+total|amount\s+due|balance\s+due|tax|vat)\b"
+)
 
-    def _find_labeled_amount(label_regex: str) -> float | None:
-        for ln in lines:
-            if re.search(label_regex, ln, re.IGNORECASE):
-                matches = re.findall(amt_pat, ln, re.IGNORECASE)
-                if matches:
-                    last = matches[-1][0] or matches[-1][1]
-                    val = _money_field(last)
-                    if val is not None:
-                        return abs(val)
-        return None
 
-    gross = _find_labeled_amount(
-        r"\b(?:Gross(?:\s+(?:Billed|Amount|Total|Earnings))?|Sub\s*-?\s*Total|Total\s+(?:Billed|Charges|Invoice(?:\s+Amount)?|Amount\s+Due)|Amount\s+Billed|Invoice\s+Total)\b"
-    )
-    fee = _find_labeled_amount(
-        r"\b(?:Upwork\s+Service\s+Fee|Freelancer\s+Service\s+Fee|Service\s+Fee|Platform\s+Fee|Upwork\s+Fee)\b"
-    )
-    net = _find_labeled_amount(
-        r"\b(?:Net\s+(?:Payout|Amount|Total|Earnings|Proceeds|Take\s*-?\s*Home)|Take\s*-?\s*Home(?:\s+Pay)?|Total\s+Payout|Amount\s+Paid\s+to\s+Freelancer|You\s+Receive)\b"
-    )
-    if gross is None and net is None:
-        fallback_total = _find_labeled_amount(r"(?:^|\s)(?:Total|Amount\s+Due|Balance\s+Due|Grand\s+Total)\b")
-        if fallback_total is not None:
-            gross = fallback_total
+def _find_labeled_invoice_amount(lines: list[str], label_regex: str) -> float | None:
+    for ln in lines:
+        if re.search(label_regex, ln, re.IGNORECASE):
+            matches = re.findall(_INVOICE_AMT_PAT, ln, re.IGNORECASE)
+            if matches:
+                last = matches[-1][0] or matches[-1][1]
+                val = _money_field(last)
+                if val is not None:
+                    return abs(val)
+    return None
 
-    hours = 0.0
-    m_hrs = re.search(
-        r"(?i)\b(?:Total\s+Hours|Hours\s+Worked|Hours\s+Billed|Billed\s+Hours|Hours)\s*[:\-]?\s*(\d+(?:\.\d+)?)\b",
-        full_text,
-    )
-    if m_hrs:
-        hours = _to_float(m_hrs.group(1), 0.0)
 
-    summary_skip_re = re.compile(
-        r"(?i)\b(?:sub\s*-?\s*total|gross|service\s+fee|platform\s+fee|upwork\s+fee|net\s+payout|net\s+amount|"
-        r"net\s+take|take\s*-?\s*home|total\s+billed|total\s+payout|invoice\s+total|grand\s+total|amount\s+due|balance\s+due|tax|vat)\b"
-    )
+def _extract_invoice_line_items(lines: list[str]) -> tuple[list[dict[str, Any]], float]:
     line_items: list[dict[str, Any]] = []
     item_hours_sum = 0.0
     for ln in lines:
         stripped = ln.strip()
-        if not stripped or summary_skip_re.search(stripped):
+        if not stripped or _INVOICE_SUMMARY_SKIP_RE.search(stripped):
             continue
         if re.match(r"(?i)^(?:description|item|service|hours|rate|amount)\b", stripped):
             continue
@@ -1555,42 +1551,31 @@ def _extract_invoice_amounts_and_items(lines: list[str], full_text: str) -> dict
         desc_part = re.split(r"\s{2,}|\$", stripped, maxsplit=1)[0].strip(" -|:")
         if len(desc_part) < 3 or re.match(r"(?i)^(?:bill\s+to|invoice|date|status|client|period)", desc_part):
             continue
-        item_hrs = 0.0
-        m_lh = re.search(r"(\d+(?:\.\d+)?)\s*(?:hrs?|hours?)\b", stripped, re.IGNORECASE)
-        if m_lh:
-            item_hrs = _to_float(m_lh.group(1), 0.0)
-        else:
-            m_col_h = re.search(r"\s{2,}(\d+(?:\.\d{1,2})?)\s{2,}\$", stripped)
-            if m_col_h:
-                item_hrs = _to_float(m_col_h.group(1), 0.0)
+        m_lh = re.search(r"(\d+(?:\.\d+)?)\s*(?:hrs?|hours?)\b", stripped, re.IGNORECASE) or re.search(r"\s{2,}(\d+(?:\.\d{1,2})?)\s{2,}\$", stripped)
+        item_hrs = _to_float(m_lh.group(1), 0.0) if m_lh else 0.0
         item_hours_sum += item_hrs
         line_items.append({
             "description": _clean_invoice_field(desc_part, max_len=140),
             "hours": round(item_hrs, 2),
             "amount": round(item_amt, 2),
         })
+    return line_items[:25], item_hours_sum
 
-    if hours <= 0 and item_hours_sum > 0:
-        hours = item_hours_sum
-    if gross is None and net is None and line_items:
-        gross = round(sum(it["amount"] for it in line_items), 2)
 
+def _reconcile_invoice_totals(
+    gross: float | None, fee: float | None, net: float | None, hours: float, full_text: str, line_items: list[dict[str, Any]]
+) -> dict[str, Any]:
     is_fee_only = bool(
         re.search(r"(?i)\b(?:service\s+fee\s+invoice|freelancer\s+service\s+fee\s+statement|credit\s+note\s+for\s+service\s+fee)\b", full_text)
         and (gross is None or (fee is not None and abs(gross - fee) < 0.01 and net is None))
     )
     if is_fee_only:
         fee_val = round(abs(fee if fee is not None else (gross or 0.0)), 2)
-        return {
-            "tx_type": "fee", "contract_type": "other",
-            "gross": 0.0, "fee": fee_val, "net": round(-fee_val, 2),
-            "hours": 0.0, "line_items": line_items[:25],
-        }
+        return {"tx_type": "fee", "contract_type": "other", "gross": 0.0, "fee": fee_val, "net": round(-fee_val, 2), "hours": 0.0, "line_items": line_items}
 
     fee_val = round(abs(fee), 2) if fee is not None else 0.0
     if gross is not None and net is not None:
-        gross_val = round(max(0.0, gross), 2)
-        net_val = round(net, 2)
+        gross_val, net_val = round(max(0.0, gross), 2), round(net, 2)
         if fee is None and gross_val >= net_val:
             fee_val = round(gross_val - net_val, 2)
     elif gross is not None:
@@ -1604,8 +1589,7 @@ def _extract_invoice_amounts_and_items(lines: list[str], full_text: str) -> dict
 
     low_full = full_text.lower()
     if "refund" in low_full and gross_val == 0 and net_val > 0:
-        tx_type, contract_type = "refund", "other"
-        net_val = -abs(net_val)
+        tx_type, contract_type, net_val = "refund", "other", -abs(net_val)
     elif hours > 0 or "hourly" in low_full or "timesheet" in low_full:
         tx_type, contract_type = "hourly", "hourly"
     elif "bonus" in low_full:
@@ -1616,14 +1600,39 @@ def _extract_invoice_amounts_and_items(lines: list[str], full_text: str) -> dict
         tx_type, contract_type = "fixed", "fixed"
 
     return {
-        "tx_type": tx_type,
-        "contract_type": contract_type,
-        "gross": gross_val,
-        "fee": fee_val,
-        "net": net_val,
-        "hours": round(max(0.0, hours), 2),
-        "line_items": line_items[:25],
+        "tx_type": tx_type, "contract_type": contract_type,
+        "gross": gross_val, "fee": fee_val, "net": net_val,
+        "hours": round(max(0.0, hours), 2), "line_items": line_items,
     }
+
+
+def _extract_invoice_amounts_and_items(lines: list[str], full_text: str) -> dict[str, Any]:
+    gross = _find_labeled_invoice_amount(
+        lines,
+        r"\b(?:Gross(?:\s+(?:Billed|Amount|Total|Earnings))?|Sub\s*-?\s*Total|Total\s+(?:Billed|Charges|Invoice(?:\s+Amount)?|Amount\s+Due)|Amount\s+Billed|Invoice\s+Total)\b",
+    )
+    fee = _find_labeled_invoice_amount(
+        lines,
+        r"\b(?:Upwork\s+Service\s+Fee|Freelancer\s+Service\s+Fee|Service\s+Fee|Platform\s+Fee|Upwork\s+Fee)\b",
+    )
+    net = _find_labeled_invoice_amount(
+        lines,
+        r"\b(?:Net\s+(?:Payout|Amount|Total|Earnings|Proceeds|Take\s*-?\s*Home)|Take\s*-?\s*Home(?:\s+Pay)?|Total\s+Payout|Amount\s+Paid\s+to\s+Freelancer|You\s+Receive)\b",
+    )
+    if gross is None and net is None:
+        gross = _find_labeled_invoice_amount(lines, r"(?:^|\s)(?:Total|Amount\s+Due|Balance\s+Due|Grand\s+Total)\b")
+
+    m_hrs = re.search(
+        r"(?i)\b(?:Total\s+Hours|Hours\s+Worked|Hours\s+Billed|Billed\s+Hours|Hours)\s*[:\-]?\s*(\d+(?:\.\d+)?)\b",
+        full_text,
+    )
+    hours = _to_float(m_hrs.group(1), 0.0) if m_hrs else 0.0
+    line_items, item_hours_sum = _extract_invoice_line_items(lines)
+    if hours <= 0 and item_hours_sum > 0:
+        hours = item_hours_sum
+    if gross is None and net is None and line_items:
+        gross = round(sum(it["amount"] for it in line_items), 2)
+    return _reconcile_invoice_totals(gross, fee, net, hours, full_text, line_items)
 
 
 def _parse_invoice_text(text: str, *, default_client: str = "", file_name: str = "") -> dict[str, Any]:
@@ -1942,7 +1951,18 @@ def up_export_transactions_csv(
     exports_dir = _resolve_workspace_dir(db_path=db_path) / "exports"
     exports_dir.mkdir(parents=True, exist_ok=True)
     out_path = exports_dir / file_name
-    out_path.write_text(csv_content, encoding="utf-8", newline="")
+    fd, tmp_name = tempfile.mkstemp(dir=str(exports_dir), prefix=".export.", suffix=".tmp")
+    tmp_path = Path(tmp_name)
+    try:
+        with contextlib.suppress(OSError):
+            os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8", newline="") as fh:
+            fh.write(csv_content)
+        os.replace(tmp_path, out_path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            tmp_path.unlink(missing_ok=True)
+        raise
 
     scope_desc = clean_period or (
         f"{clean_start} to {clean_end}" if clean_start and clean_end
@@ -2056,17 +2076,22 @@ def _merge_snapshot_metrics(snapshots: list[dict[str, Any]]) -> dict[str, Any]:
     return merged
 
 
+def _tally_proposal_group(items: list[dict[str, Any]]) -> tuple[int, int, int, int, int]:
+    sent = len(items)
+    opened = sum(1 for p in items if p["viewed_by_client"] or p["status"] in {"viewed", "replied", "offer", "hired"})
+    replied = sum(1 for p in items if p["status"] in {"replied", "offer", "hired"})
+    hired = sum(1 for p in items if p["status"] == "hired")
+    conn = sum(int(p.get("connects_bid") or 0) for p in items)
+    return sent, opened, replied, hired, conn
+
+
 def _build_boost_and_opening_styles(
     proposals: list[dict[str, Any]], snap_metrics: dict[str, Any]
 ) -> tuple[dict[str, Any], list[dict[str, Any]]]:
     boost_rows: list[dict[str, Any]] = []
     for label, flag, pref in (("Boosted", True, "boosted"), ("Regular", False, "regular")):
         grp = [p for p in proposals if bool(p["boosted"]) is flag]
-        g_sent = len(grp)
-        g_open = sum(1 for p in grp if p["viewed_by_client"] or p["status"] in {"viewed", "replied", "offer", "hired"})
-        g_rep = sum(1 for p in grp if p["status"] in {"replied", "offer", "hired"})
-        g_hire = sum(1 for p in grp if p["status"] == "hired")
-        g_conn = sum(int(p.get("connects_bid") or 0) for p in grp)
+        g_sent, g_open, g_rep, g_hire, g_conn = _tally_proposal_group(grp)
         if not proposals and snap_metrics.get(f"{pref}_sent"):
             g_sent = _to_int(snap_metrics.get(f"{pref}_sent"), 0)
             g_open = _to_int(snap_metrics.get(f"{pref}_viewed") or snap_metrics.get(f"{pref}_opened"), 0)
@@ -2095,10 +2120,7 @@ def _build_boost_and_opening_styles(
         style_groups[(p.get("opening_style") or "").strip().lower() or "other"].append(p)
     opening_styles: list[dict[str, Any]] = []
     for sk, items in sorted(style_groups.items(), key=lambda kv: len(kv[1]), reverse=True):
-        s_cnt = len(items)
-        o_cnt = sum(1 for p in items if p["viewed_by_client"] or p["status"] in {"viewed", "replied", "offer", "hired"})
-        r_cnt = sum(1 for p in items if p["status"] in {"replied", "offer", "hired"})
-        h_cnt = sum(1 for p in items if p["status"] == "hired")
+        s_cnt, o_cnt, r_cnt, h_cnt, _ = _tally_proposal_group(items)
         opening_styles.append({
             "style_key": sk, "style_label": _OPENING_STYLE_LABELS.get(sk, sk.replace("_", " ").title()),
             "sent": s_cnt, "opened": o_cnt, "replied": r_cnt, "hired": h_cnt,
@@ -2234,6 +2256,49 @@ def _build_clients_breakdown_dict(
     }
 
 
+def _accumulate_tx_into_buckets(
+    tx: dict[str, Any],
+    month_buckets: dict[str, dict[str, Any]],
+    client_buckets: dict[str, dict[str, Any]],
+    contract_totals: dict[str, dict[str, Any]],
+    totals_acc: dict[str, float],
+) -> None:
+    ym = str(tx.get("tx_date") or "")[:7]
+    if len(ym) != 7:
+        return
+    t_type = str(tx.get("tx_type") or "")
+    gross, fee, net = float(tx.get("gross_amount") or 0.0), float(tx.get("fee_amount") or 0.0), float(tx.get("net_amount") or 0.0)
+    hrs, cdelta = float(tx.get("hours") or 0.0), int(tx.get("connects_delta") or 0)
+    if t_type == "connects":
+        totals_acc["tx_connects_spent"] += abs(cdelta)
+        totals_acc["tx_connects_cost"] += abs(fee or net)
+        month_buckets[ym]["connects_spent"] += abs(cdelta)
+    elif t_type == "fee":
+        totals_acc["total_fees"] += abs(fee or net)
+        month_buckets[ym]["fees"] += abs(fee or net)
+    elif t_type != "withdrawal" and (gross > 0 or net > 0):
+        amt = gross if gross > 0 else net
+        earned_net = max(0.0, amt - fee)
+        totals_acc["total_gross"] += amt
+        totals_acc["total_fees"] += max(0.0, fee)
+        totals_acc["total_hours"] += max(0.0, hrs)
+        month_buckets[ym]["gross"] += amt
+        month_buckets[ym]["fees"] += max(0.0, fee)
+        month_buckets[ym]["earned"] += earned_net
+        month_buckets[ym]["hours"] += max(0.0, hrs)
+        cname = str(tx.get("client_name") or "").strip() or "Other Clients"
+        ctype_raw = str(tx.get("contract_type") or t_type).lower()
+        ctype_label = "Consultations" if "consult" in ctype_raw else ("Hourly" if "hour" in ctype_raw else "Fixed Price")
+        cb = client_buckets[cname]
+        cb["earned"] += earned_net
+        cb["hours"] += max(0.0, hrs)
+        cb["transactions"] += 1
+        cb["months"].add(ym)
+        cb["types"][ctype_label] += earned_net
+        contract_totals[ctype_label]["earned"] += earned_net
+        contract_totals[ctype_label]["count"] += 1
+
+
 def _build_clients_and_monthly(
     txs: list[dict[str, Any]],
     proposals: list[dict[str, Any]],
@@ -2250,44 +2315,10 @@ def _build_clients_and_monthly(
         "Fixed Price": {"earned": 0.0, "count": 0},
         "Consultations": {"earned": 0.0, "count": 0},
     }
-    total_gross = total_fees = total_hours = tx_connects_cost = 0.0
-    tx_connects_spent = 0
+    totals_acc = {"total_gross": 0.0, "total_fees": 0.0, "total_hours": 0.0, "tx_connects_spent": 0.0, "tx_connects_cost": 0.0}
 
     for tx in txs:
-        ym = str(tx.get("tx_date") or "")[:7]
-        if len(ym) != 7:
-            continue
-        t_type = str(tx.get("tx_type") or "")
-        gross, fee, net = float(tx.get("gross_amount") or 0.0), float(tx.get("fee_amount") or 0.0), float(tx.get("net_amount") or 0.0)
-        hrs, cdelta = float(tx.get("hours") or 0.0), int(tx.get("connects_delta") or 0)
-        if t_type == "connects":
-            tx_connects_spent += abs(cdelta)
-            tx_connects_cost += abs(fee or net)
-            month_buckets[ym]["connects_spent"] += abs(cdelta)
-        elif t_type == "fee":
-            total_fees += abs(fee or net)
-            month_buckets[ym]["fees"] += abs(fee or net)
-        elif t_type != "withdrawal" and (gross > 0 or net > 0):
-            amt = gross if gross > 0 else net
-            earned_net = max(0.0, amt - fee)
-            total_gross += amt
-            total_fees += max(0.0, fee)
-            total_hours += max(0.0, hrs)
-            month_buckets[ym]["gross"] += amt
-            month_buckets[ym]["fees"] += max(0.0, fee)
-            month_buckets[ym]["earned"] += earned_net
-            month_buckets[ym]["hours"] += max(0.0, hrs)
-            cname = str(tx.get("client_name") or "").strip() or "Other Clients"
-            ctype_raw = str(tx.get("contract_type") or t_type).lower()
-            ctype_label = "Consultations" if "consult" in ctype_raw else ("Hourly" if "hour" in ctype_raw else "Fixed Price")
-            cb = client_buckets[cname]
-            cb["earned"] += earned_net
-            cb["hours"] += max(0.0, hrs)
-            cb["transactions"] += 1
-            cb["months"].add(ym)
-            cb["types"][ctype_label] += earned_net
-            contract_totals[ctype_label]["earned"] += earned_net
-            contract_totals[ctype_label]["count"] += 1
+        _accumulate_tx_into_buckets(tx, month_buckets, client_buckets, contract_totals, totals_acc)
 
     for p in proposals:
         ym = str(p.get("created_at") or "")[:7]
@@ -2305,28 +2336,28 @@ def _build_clients_and_monthly(
                 month_buckets[ym]["hours"] = _to_float(row.get("hours"), 0.0)
                 month_buckets[ym]["jobs_won"] = _to_int(row.get("jobs_won"), 0)
 
-    monthly_series = []
-    for ym in sorted(month_buckets.keys()):
-        b = month_buckets[ym]
-        net_month = round(max(0.0, b["gross"] - b["fees"]) if b["gross"] > 0 else max(0.0, b["earned"]), 2)
-        hrs = round(b["hours"], 2)
-        monthly_series.append({
-            "month": ym, "label": _month_label(ym), "earned": net_month,
-            "gross": round(b["gross"], 2), "fees": round(b["fees"], 2), "hours": hrs,
-            "hourly_pay": round(net_month / hrs, 2) if hrs > 0 else 0.0,
+    monthly_series = [
+        {
+            "month": ym, "label": _month_label(ym),
+            "earned": (net_m := round(max(0.0, b["gross"] - b["fees"]) if b["gross"] > 0 else max(0.0, b["earned"]), 2)),
+            "gross": round(b["gross"], 2), "fees": round(b["fees"], 2), "hours": (hrs := round(b["hours"], 2)),
+            "hourly_pay": round(net_m / hrs, 2) if hrs > 0 else 0.0,
             "connects_spent": int(b["connects_spent"]),
             "proposals_sent": int(b["proposals_sent"]),
             "jobs_won": int(b["jobs_won"]),
-        })
+        }
+        for ym in sorted(month_buckets.keys())
+        for b in (month_buckets[ym],)
+    ]
 
     clients_breakdown = _build_clients_breakdown_dict(client_buckets, contract_totals)
     totals = {
-        "total_gross": round(total_gross, 2),
-        "total_fees": round(total_fees, 2),
-        "total_net": round(max(0.0, total_gross - total_fees), 2),
-        "total_hours": round(total_hours, 2),
-        "tx_connects_spent": float(tx_connects_spent),
-        "tx_connects_cost": round(tx_connects_cost, 2),
+        "total_gross": round(totals_acc["total_gross"], 2),
+        "total_fees": round(totals_acc["total_fees"], 2),
+        "total_net": round(max(0.0, totals_acc["total_gross"] - totals_acc["total_fees"]), 2),
+        "total_hours": round(totals_acc["total_hours"], 2),
+        "tx_connects_spent": float(totals_acc["tx_connects_spent"]),
+        "tx_connects_cost": round(totals_acc["tx_connects_cost"], 2),
     }
     return monthly_series, clients_breakdown, totals
 
@@ -2497,12 +2528,9 @@ def _build_page_checkup_section(
     }
 
 
-def _build_invoices_transactions_section(
-    txs: list[dict[str, Any]],
-    snapshots: list[dict[str, Any]],
-    monthly_series: list[dict[str, Any]],
-    snap_metrics: dict[str, Any],
-) -> dict[str, Any]:
+def _resolve_snapshot_balances(
+    snapshots: list[dict[str, Any]], snap_metrics: dict[str, Any]
+) -> tuple[float | None, float | None]:
     avail_balance: float | None = None
     pend_amount: float | None = None
     for snap in snapshots:
@@ -2512,26 +2540,18 @@ def _build_invoices_transactions_section(
             pend_amount = _money_field(snap.get("pending_amount"))
         if avail_balance is not None and pend_amount is not None:
             break
-
     if avail_balance is None and snap_metrics.get("available_balance") not in (None, ""):
         avail_balance = _money_field(snap_metrics.get("available_balance"))
     if pend_amount is None and snap_metrics.get("pending_amount") not in (None, ""):
         pend_amount = _money_field(snap_metrics.get("pending_amount"))
+    return avail_balance, pend_amount
 
-    totals = _compute_tx_totals(txs)
-    total_gross = totals["total_billed"]
-    total_fees = totals["upwork_fees_paid"]
-    total_net = totals["net_take_home"]
-    connects_cost_usd = totals["connects_cost_usd"]
-    invoice_count = totals["invoice_count"]
-    fee_rate_pct = round((total_fees / total_gross) * 100.0, 1) if total_gross > 0 else 0.0
 
-    # Derive pending/escrow from pending transactions when no snapshot balance was explicitly recorded
+def _aggregate_client_invoices(txs: list[dict[str, Any]]) -> tuple[float, list[dict[str, Any]]]:
     derived_pending = 0.0
     client_inv_buckets: dict[str, dict[str, Any]] = defaultdict(
         lambda: {"count": 0, "gross": 0.0, "fees": 0.0, "hours": 0.0}
     )
-
     for tx in txs:
         status = str(tx.get("status") or "paid").strip().lower()
         if status in {"void", "canceled", "cancelled"}:
@@ -2545,52 +2565,33 @@ def _build_invoices_transactions_section(
 
         if status in {"pending", "escrow", "in_review", "open", "overdue"} and t_type not in {"fee", "connects", "withdrawal", "refund"}:
             derived_pending += max(0.0, gross if gross > 0 else net)
-
         if t_type == "fee":
             if cname:
                 client_inv_buckets[cname]["fees"] += abs(fee or net)
         elif t_type not in {"connects", "withdrawal", "refund"}:
             amt = gross if gross > 0 else max(0.0, net)
             if amt > 0 or hrs > 0:
-                bucket_name = cname or "Other Clients"
-                cb = client_inv_buckets[bucket_name]
+                cb = client_inv_buckets[cname or "Other Clients"]
                 cb["count"] += 1
                 cb["gross"] += amt
                 cb["fees"] += max(0.0, abs(fee))
                 cb["hours"] += max(0.0, hrs)
 
-    if pend_amount is None:
-        pend_amount = round(derived_pending, 2)
-    if avail_balance is None:
-        avail_balance = 0.0
-
-    monthly_finance = [
-        {
-            "month": m["month"],
-            "label": m["label"],
-            "gross": round(float(m.get("gross") or 0.0), 2),
-            "fees": round(float(m.get("fees") or 0.0), 2),
-            "net": round(float(m.get("earned") or 0.0), 2),
-        }
-        for m in monthly_series
-        if float(m.get("gross") or 0.0) > 0 or float(m.get("fees") or 0.0) > 0 or float(m.get("earned") or 0.0) > 0
-    ]
-
     client_invoices = [
         {
-            "client": cname,
-            "count": int(data["count"]),
-            "gross": round(data["gross"], 2),
-            "fees": round(data["fees"], 2),
-            "net": round(max(0.0, data["gross"] - data["fees"]), 2),
-            "hours": round(data["hours"], 2),
+            "client": cname, "count": int(data["count"]),
+            "gross": round(data["gross"], 2), "fees": round(data["fees"], 2),
+            "net": round(max(0.0, data["gross"] - data["fees"]), 2), "hours": round(data["hours"], 2),
         }
         for cname, data in sorted(client_inv_buckets.items(), key=lambda kv: kv[1]["gross"], reverse=True)
         if data["gross"] > 0 or data["fees"] > 0
     ]
+    return round(derived_pending, 2), client_invoices
 
+
+def _format_invoice_ledger_rows(txs: list[dict[str, Any]]) -> list[dict[str, Any]]:
     sorted_txs = sorted(txs, key=lambda t: (str(t.get("tx_date") or ""), str(t.get("tx_id") or "")), reverse=True)
-    ledger_rows = [
+    return [
         {
             "date": str(t.get("tx_date") or ""),
             "client": str(t.get("client_name") or "").strip() or "Upwork",
@@ -2606,20 +2607,83 @@ def _build_invoices_transactions_section(
         for t in sorted_txs[:200]
     ]
 
+
+def _build_invoices_transactions_section(
+    txs: list[dict[str, Any]],
+    snapshots: list[dict[str, Any]],
+    monthly_series: list[dict[str, Any]],
+    snap_metrics: dict[str, Any],
+) -> dict[str, Any]:
+    avail_balance, pend_amount = _resolve_snapshot_balances(snapshots, snap_metrics)
+    totals = _compute_tx_totals(txs)
+    total_gross = totals["total_billed"]
+    total_fees = totals["upwork_fees_paid"]
+    derived_pending, client_invoices = _aggregate_client_invoices(txs)
+
+    monthly_finance = [
+        {
+            "month": m["month"], "label": m["label"],
+            "gross": round(float(m.get("gross") or 0.0), 2),
+            "fees": round(float(m.get("fees") or 0.0), 2),
+            "net": round(float(m.get("earned") or 0.0), 2),
+        }
+        for m in monthly_series
+        if float(m.get("gross") or 0.0) > 0 or float(m.get("fees") or 0.0) > 0 or float(m.get("earned") or 0.0) > 0
+    ]
     return {
-        "available_balance": round(max(0.0, avail_balance), 2),
-        "pending_amount": round(max(0.0, pend_amount), 2),
+        "available_balance": round(max(0.0, avail_balance if avail_balance is not None else 0.0), 2),
+        "pending_amount": round(max(0.0, pend_amount if pend_amount is not None else derived_pending), 2),
         "total_gross": round(total_gross, 2),
         "total_fees": round(total_fees, 2),
-        "total_net": round(total_net, 2),
-        "connects_cost_usd": round(connects_cost_usd, 2),
-        "fee_rate_pct": fee_rate_pct,
+        "total_net": round(totals["net_take_home"], 2),
+        "connects_cost_usd": round(totals["connects_cost_usd"], 2),
+        "fee_rate_pct": round((total_fees / total_gross) * 100.0, 1) if total_gross > 0 else 0.0,
         "transaction_count": len(txs),
-        "invoice_count": int(invoice_count),
+        "invoice_count": int(totals["invoice_count"]),
         "monthly_finance": monthly_finance,
         "client_invoices": client_invoices,
-        "transactions": ledger_rows,
+        "transactions": _format_invoice_ledger_rows(txs),
     }
+
+
+def _detect_report_data_sources(
+    profile: dict[str, Any] | None,
+    snapshots: list[dict[str, Any]],
+    txs: list[dict[str, Any]],
+    peers_raw: list[dict[str, Any]],
+) -> list[str]:
+    source_labels: list[str] = []
+    if profile or any(s["source"] == "mcp" for s in snapshots):
+        source_labels.append("Upwork account")
+    if any(s["source"] == "csv" for s in snapshots) or any(str(t["tx_id"]).startswith("csv_") for t in txs):
+        source_labels.append("Uploaded history sheet")
+    if any(str(t["tx_id"]).startswith("inv_") for t in txs) or any(s["source"] in {"pdf", "invoice"} for s in snapshots):
+        source_labels.append("Invoice files")
+    if any(s["source"] == "screenshot" for s in snapshots):
+        source_labels.append("Stats screenshot")
+    if peers_raw:
+        source_labels.append("Peer research")
+    return source_labels
+
+
+def _resolve_overview_identity(
+    profile: dict[str, Any] | None,
+    audit: dict[str, Any] | None,
+    snapshots: list[dict[str, Any]],
+    monthly_series: list[dict[str, Any]],
+    snap_metrics: dict[str, Any],
+) -> tuple[str, str, str, float | None]:
+    jss_val = profile.get("jss") if (profile and profile.get("jss") is not None) else snap_metrics.get("jss")
+    jss_out = round(_to_float(jss_val, 0.0), 1) if jss_val is not None else None
+    prof_inner = (profile.get("profile") if profile and isinstance(profile.get("profile"), dict) else {}) or {}
+    freelancer_name = sanitize_untrusted_text(
+        prof_inner.get("name") or prof_inner.get("full_name") or snap_metrics.get("freelancer_name") or "You", max_len=80,
+    )
+    profile_title = (profile.get("title") if profile else "") or (audit.get("current_title") if audit else "")
+    period_label = (snapshots[0]["period_label"] if snapshots else "") or (
+        f"{monthly_series[0]['label']} to {monthly_series[-1]['label']}" if len(monthly_series) >= 2 else "All recorded activity"
+    )
+    return freelancer_name, profile_title, period_label, jss_out
 
 
 def build_report_payload(db_path: str | Path | None = None) -> dict[str, Any]:
@@ -2634,25 +2698,13 @@ def build_report_payload(db_path: str | Path | None = None) -> dict[str, Any]:
 
     has_real_data = bool(profile or proposals or txs or snapshots or peers_raw or audit)
     snap_metrics = _merge_snapshot_metrics(snapshots)
-
-    source_labels: list[str] = []
-    if profile or any(s["source"] == "mcp" for s in snapshots):
-        source_labels.append("Upwork account")
-    if any(s["source"] == "csv" for s in snapshots) or any(str(t["tx_id"]).startswith("csv_") for t in txs):
-        source_labels.append("Uploaded history sheet")
-    if any(str(t["tx_id"]).startswith("inv_") for t in txs) or any(s["source"] in {"pdf", "invoice"} for s in snapshots):
-        source_labels.append("Invoice files")
-    if any(s["source"] == "screenshot" for s in snapshots):
-        source_labels.append("Stats screenshot")
-    if peers_raw:
-        source_labels.append("Peer research")
+    source_labels = _detect_report_data_sources(profile, snapshots, txs, peers_raw)
 
     monthly_series, clients_breakdown, tx_totals = _build_clients_and_monthly(txs, proposals, snap_metrics)
     total_earned = tx_totals["total_net"] if tx_totals["total_net"] > 0 else _to_float(
         snap_metrics.get("total_earnings") or (profile.get("total_earnings") if profile else 0.0), 0.0
     )
     total_gross = tx_totals["total_gross"] if tx_totals["total_gross"] > 0 else total_earned
-    total_fees = tx_totals["total_fees"]
     total_hours = tx_totals["total_hours"] if tx_totals["total_hours"] > 0 else _to_float(snap_metrics.get("total_hours"), 0.0)
     listed_rate = float(profile.get("hourly_rate") or 0.0) if profile else _to_float(snap_metrics.get("hourly_rate"), 0.0)
     real_hourly = round(total_earned / total_hours, 2) if total_hours > 0 else listed_rate
@@ -2660,24 +2712,15 @@ def build_report_payload(db_path: str | Path | None = None) -> dict[str, Any]:
     proposals_funnel, boost_comparison, opening_styles = _build_proposals_section(
         proposals, snap_metrics, total_earned, int(tx_totals["tx_connects_spent"]), tx_totals["tx_connects_cost"],
     )
-
-    jss_val = profile.get("jss") if (profile and profile.get("jss") is not None) else snap_metrics.get("jss")
-    if jss_val is not None:
-        jss_val = round(_to_float(jss_val, 0.0), 1)
-    prof_inner = (profile.get("profile") if profile and isinstance(profile.get("profile"), dict) else {}) or {}
-    freelancer_name = sanitize_untrusted_text(
-        prof_inner.get("name") or prof_inner.get("full_name") or snap_metrics.get("freelancer_name") or "You", max_len=80,
-    )
-    profile_title = (profile.get("title") if profile else "") or (audit.get("current_title") if audit else "")
-    period_label = (snapshots[0]["period_label"] if snapshots else "") or (
-        f"{monthly_series[0]['label']} to {monthly_series[-1]['label']}" if len(monthly_series) >= 2 else "All recorded activity"
+    freelancer_name, profile_title, period_label, jss_val = _resolve_overview_identity(
+        profile, audit, snapshots, monthly_series, snap_metrics,
     )
     c_spent = int(proposals_funnel["connects_spent"])
 
     overview = {
         "freelancer_name": freelancer_name, "profile_title": profile_title,
         "total_earned": round(total_earned, 2), "total_gross": round(total_gross, 2),
-        "total_fees": round(total_fees, 2), "total_hours": round(total_hours, 2),
+        "total_fees": round(tx_totals["total_fees"], 2), "total_hours": round(total_hours, 2),
         "real_hourly_pay": round(real_hourly, 2), "listed_hourly_rate": round(listed_rate, 2),
         "proposals_sent": int(proposals_funnel["sent"]), "proposals_opened": int(proposals_funnel["opened"]),
         "proposals_opened_pct": float(proposals_funnel["open_rate_pct"]),
@@ -2700,7 +2743,6 @@ def build_report_payload(db_path: str | Path | None = None) -> dict[str, Any]:
         has_real_data=has_real_data, overview=overview, proposals_funnel=proposals_funnel,
         clients_breakdown=clients_breakdown, competitors_data=competitors_data, page_checkup=page_checkup,
     )
-
     return {
         "generated_at": now_iso,
         "generated_label": _friendly_generated_label(now_iso),

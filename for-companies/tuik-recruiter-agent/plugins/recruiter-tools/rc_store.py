@@ -2,7 +2,7 @@
 
 Stores:
 - Open Roles / Job Descriptions (up to 25 active roles, Active Focus Role, calibration learnings, golden candidates, disqualifiers)
-- Private Candidate Talent Pool (parsed CVs, LinkedIn profiles, CSV imports, email applicants — deduplicated)
+- Private Candidate Talent Pool (parsed CVs, LinkedIn profiles, CSV imports, email applicants, deduplicated)
 - Bidirectional Role <-> Candidate match scorecards
 - Thread/chat active candidate shortlists with cron-to-chat digest bridge
 - Rolling-window seen_candidates & seen_email_messages deduplication
@@ -275,8 +275,8 @@ def normalize_headcount_bands(raw_sizes: list[str] | str | None) -> list[str]:
             for band in _SIZE_SYNONYMS[low]:
                 if band not in out:
                     out.append(band)
-        elif re.match(r"^\d+\s*[-–]\s*\d+$", s) or s.endswith("+"):
-            clean = s.replace("–", "-").replace(" ", "")
+        elif re.match(r"^\d+\s*[-\u2013]\s*\d+$", s) or s.endswith("+"):
+            clean = s.replace("\u2013", "-").replace(" ", "")
             if clean not in out:
                 out.append(clean)
         elif s not in out:

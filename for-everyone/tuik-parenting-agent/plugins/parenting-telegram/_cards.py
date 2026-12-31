@@ -258,29 +258,26 @@ def find_user_reminder(job_id: str) -> dict[str, Any] | None:
     return None
 
 
-def mutate_user_reminder(op: str, job_id: str, lang: str = "") -> tuple[bool, str]:
-    loc = i18n.resolve_lang(lang)
-    data = _read_jobs_document()
-    if data is None:
-        return False, i18n.t("rem_read_err", loc)
-    if op == "resume":
-        active_other = sum(
-            1
-            for job in data["jobs"]
-            if isinstance(job, dict)
-            and str(job.get("id") or "") != str(job_id)
-            and job.get("enabled", True) is not False
-            and not str(job.get("name", "")).startswith("system_")
-        )
-        if active_other >= MAX_USER_CRONS:
-            return False, i18n.t("rem_max_active", loc).format(max_crons=MAX_USER_CRONS)
+def _count_other_active_reminders(jobs: list[Any], exclude_id: str) -> int:
+    return sum(
+        1
+        for job in jobs
+        if isinstance(job, dict)
+        and str(job.get("id") or "") != exclude_id
+        and job.get("enabled", True) is not False
+        and not str(job.get("name", "")).startswith("system_")
+    )
+
+
+def _apply_reminder_mutation(jobs: list[Any], op: str, job_id: str) -> tuple[list[dict[str, Any]], bool, str]:
     new_jobs: list[dict[str, Any]] = []
     target_name = ""
     found = False
-    for job in data["jobs"]:
+    for job in jobs:
         if not isinstance(job, dict):
             continue
-        if str(job.get("id") or "") == str(job_id):
+        is_user_job = not str(job.get("name", "")).startswith("system_")
+        if is_user_job and str(job.get("id") or "") == job_id:
             found = True
             target_name = HEX12_LEAK_RE.sub("", str(job.get("name") or "Reminder")).strip()
             if op == "remove":
@@ -288,6 +285,19 @@ def mutate_user_reminder(op: str, job_id: str, lang: str = "") -> tuple[bool, st
             if op in {"pause", "resume"}:
                 job["enabled"] = op == "resume"
         new_jobs.append(job)
+    return new_jobs, found, target_name
+
+
+def mutate_user_reminder(op: str, job_id: str, lang: str = "") -> tuple[bool, str]:
+    loc = i18n.resolve_lang(lang)
+    data = _read_jobs_document()
+    if data is None:
+        return False, i18n.t("rem_read_err", loc)
+    target_id = str(job_id)
+    if op == "resume" and _count_other_active_reminders(data["jobs"], target_id) >= MAX_USER_CRONS:
+        return False, i18n.t("rem_max_active", loc).format(max_crons=MAX_USER_CRONS)
+
+    new_jobs, found, target_name = _apply_reminder_mutation(data["jobs"], op, target_id)
     if not found:
         return False, i18n.t("rem_not_found", loc)
     data["jobs"] = store.scrub_payload(new_jobs)
@@ -380,14 +390,15 @@ def static_rows_for(text: str, lang: str = "") -> list[list[dict[str, str]]] | N
         return None
     if any(low.startswith(m) for m in i18n.all_markers_for("welcome")):
         return welcome_rows(lang)
-    if any(m in low for m in i18n.all_markers_for("family_title")):
-        return []
-    if any(m in low for m in i18n.all_markers_for("log_title")):
-        return build_log_card(lang=lang)[1]
-    if any(m in low for m in i18n.all_markers_for("solids_title")):
-        return build_solids_card(lang=lang)[1]
-    if any(m in low for m in i18n.all_markers_for("milk_title")):
-        return build_milk_card(lang=lang)[1]
+    card_matchers = (
+        ("family_title", lambda: []),
+        ("log_title", lambda: build_log_card(lang=lang)[1]),
+        ("solids_title", lambda: build_solids_card(lang=lang)[1]),
+        ("milk_title", lambda: build_milk_card(lang=lang)[1]),
+    )
+    for key, builder in card_matchers:
+        if any(m in low for m in i18n.all_markers_for(key)):
+            return builder()
     if any(m in low for m in i18n.all_markers_for("rem_title")) and f"/{MAX_USER_CRONS}" in low:
         return format_reminders_message(lang=lang)[1]
     return None

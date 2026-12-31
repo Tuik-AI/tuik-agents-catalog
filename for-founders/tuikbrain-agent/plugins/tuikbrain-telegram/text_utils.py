@@ -56,14 +56,17 @@ _CREDIT_ERR_RE = re.compile(
 )
 _LEAK_DEFENSE_RE = re.compile(
     r"(?:Traceback \(most recent call last\):?|\[Errno \d+\]|psycopg\.\w*Error|httpx\.\w*Error|"
-    r"RemoteProtocolError|sk-or-v1-[A-Za-z0-9_-]{12,}|sk-ant-[A-Za-z0-9_-]{12,}|sk_[A-Za-z0-9_-]{20,}|"
-    r"treg_[A-Za-z0-9_-]{12,}|ak_[A-Za-z0-9_-]{12,}|xox[baprs]-[A-Za-z0-9-]{10,}|"
-    r"ntn_[A-Za-z0-9_-]{12,}|gh[po]_[A-Za-z0-9]{20,}|postgresql://[^\s]+|"
-    r"\b\d{8,12}:AA[A-Za-z0-9_-]{20,}\b|Bearer\s+[A-Za-z0-9._-]{20,}|"
-    r"/(?:etc|proc|usr/local/lib/hermes-agent)/[A-Za-z0-9._/-]+|"
-    r"/(?:root|home/[^/\s]+)/\.(?:hermes|tuikbrain|ssh)/|"
+    r"RemoteProtocolError|sk-or-v1-[A-Za-z0-9_-]{12,}|sk-(?:ant|proj|live|test)-[A-Za-z0-9_-]{12,}|sk_[A-Za-z0-9_-]{20,}|"
+    r"treg_[A-Za-z0-9_-]{12,}|(?:ak|ck)_[A-Za-z0-9_-]{12,}|ctxt_(?:secret_)?[A-Za-z0-9_-]{12,}|"
+    r"AIzaSy[A-Za-z0-9_-]{20,}|AKIA[0-9A-Z]{16}|"
+    r"xox[baprs]-[A-Za-z0-9-]{10,}|ntn_[A-Za-z0-9_-]{12,}|gh[pos]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
+    r"postgresql://[^\s]+|\b\d{8,12}:AA[A-Za-z0-9_-]{20,}\b|Bearer\s+[A-Za-z0-9._-]{20,}|"
+    r"/(?:etc|proc|sys|usr/local/lib/hermes-agent)/[A-Za-z0-9._/-]+|"
+    r"/(?:root|home/[^/\s]+)/\.(?:hermes|tuikbrain|ssh|aws|gnupg)/|"
+    r"~/\.(?:hermes|tuikbrain|ssh|aws|gnupg)/|"
     r"\bmcp__tuikbrain__[a-z0-9_]+\b|"
-    r"\bpending_removals\.json\b)",
+    r"\b(?:pending_removals|pending_actions)\.json\b|"
+    r"\bremove_approval\.py\b)",
     re.IGNORECASE,
 )
 _INTERNAL_BRAND_RE = re.compile(
@@ -183,14 +186,17 @@ def friendly_agent_error_from_exc(exc: Exception, *, lang: str | None = None) ->
     return None
 
 
+_SAFE_REL_MEDIA_RE = re.compile(r"^media/[A-Za-z0-9._-]+$")
+
+
 def _strip_verified_media_lines(text: str) -> str:
     def _repl(m: re.Match[str]) -> str:
         raw = m.group(1).strip().rstrip(".,;)")
-        if not raw or raw.startswith(("http://", "https://")) or ".." in raw.replace("\\", "/").split("/"):
+        if not raw or "\x00" in raw or raw.startswith(("http://", "https://")) or ".." in raw.replace("\\", "/").split("/"):
             return m.group(0)
         p = Path(raw)
         if not p.is_absolute():
-            return ""
+            return "" if _SAFE_REL_MEDIA_RE.fullmatch(raw) else m.group(0)
         if _media_utils.is_safe_media_path(p):
             return ""
         return m.group(0)
@@ -198,43 +204,62 @@ def _strip_verified_media_lines(text: str) -> str:
     return _MEDIA_LINE_CHECK_RE.sub(_repl, text)
 
 
+_EXACT_STATIC_KEYS = (
+    "white_label_deflection",
+    "welcome_back",
+    "welcome_starter",
+    "help_text",
+    "tz_picker",
+    "tz_custom_prompt",
+    "rate_limited",
+    "snag_temp",
+    "snag_cli",
+    "generic_error",
+    "network_busy",
+    "stopped",
+    "loops_caught_up",
+    "tz_cancelled",
+    "label_cancelled",
+)
+
+
+def _exact_static_texts() -> frozenset[str]:
+    exact = {
+        WHITE_LABEL_DEFLECTION,
+        _providers.WELCOME_TEXT.strip(),
+        _providers.STARTER_WELCOME_TEXT.strip(),
+        _providers.HELP_TEXT.strip(),
+    }
+    for key in _EXACT_STATIC_KEYS:
+        val = _i18n.t(key).strip()
+        if val:
+            exact.add(val)
+    for key, kw in (
+        ("credits_openrouter", {"or_topup": OPENROUTER_TOPUP_URL, "or_keys": OPENROUTER_KEYS_URL}),
+        ("credits_composio", {"composio_topup": COMPOSIO_TOPUP_URL}),
+        ("credits_treg", {"treg_topup": TREG_TOPUP_URL}),
+        ("key_issue_openrouter", {"or_keys": OPENROUTER_KEYS_URL}),
+    ):
+        val = _i18n.t(key, **kw).strip()
+        if val:
+            exact.add(val)
+    return frozenset(exact)
+
+
 def _is_static_safe_reply(text: str) -> bool:
+    """Return True ONLY for exact static system replies (never arbitrary prefix matches)."""
     s = (text or "").strip()
     if not s:
         return True
-    if s in _i18n.all_prefixes("white_label_deflection") or s == WHITE_LABEL_DEFLECTION:
+    if s in _exact_static_texts():
         return True
-    static_prefixes = (
-        "✨ **Fresh chat started",
-        "✨ Fresh chat started",
-        "🧠 **Hey, welcome",
-        "🧠 **Welcome to Tuik Brain",
-        "🧠 **Tuik Brain Shortcuts",
-        "🧠 **Tuik Brain Commands",
-        "🌍 **Choose Your Timezone**",
-        "🌍 **Enter Your Timezone**",
-        "✅ **Timezone Updated**",
-        "💳 **AI Credits Needed**",
-        "💳 **Web Research Credits Needed**",
-        "💳 **App Integration Credits Needed**",
-        "🔑 **AI Model Key Issue**",
-        "⏳ My AI service is briefly rate-limited",
-        "Something hit a temporary snag on my side",
-        *_i18n.all_prefixes("new_session_prefix"),
-        *_i18n.all_prefixes("welcome_back"),
-        *_i18n.all_prefixes("welcome_starter"),
-        *_i18n.all_prefixes("help_text"),
-        *_i18n.all_prefixes("tz_picker"),
-        *_i18n.all_prefixes("tz_custom_prompt"),
-        *_i18n.all_prefixes("tz_updated_header"),
-        *_i18n.all_prefixes("credits_openrouter"),
-        *_i18n.all_prefixes("credits_composio"),
-        *_i18n.all_prefixes("credits_treg"),
-        *_i18n.all_prefixes("key_issue_openrouter"),
-        *_i18n.all_prefixes("rate_limited"),
-        *_i18n.all_prefixes("snag_temp"),
-    )
-    return s.startswith(static_prefixes)
+    # Bounded check for parameterized new-session and timezone-updated banners
+    if len(s) <= 420 and s.count("\n") <= 5:
+        if s.startswith(_i18n.all_prefixes("new_session_prefix")) and s.endswith(_i18n.t("new_session_body").strip()):
+            return True
+        if s.startswith(_i18n.all_prefixes("tz_updated_header")) and s.endswith(_i18n.t("tz_updated_tail").strip()):
+            return True
+    return False
 
 
 def _call_semantic_leak_audit(check: str, user_message: str = "") -> bool | None:
@@ -250,14 +275,14 @@ def _call_semantic_leak_audit(check: str, user_message: str = "") -> bool | None
 def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: bool = True) -> str:
     if not text:
         return text
+    check_for_leaks = _strip_verified_media_lines(text)
+    if _LEAK_DEFENSE_RE.search(check_for_leaks):
+        return _i18n.t("snag_temp")
     if _is_static_safe_reply(text):
         return text
     credit_msg = extract_credits_reply_from_text(text, "openrouter")
     if credit_msg:
         return credit_msg
-    check_for_leaks = _strip_verified_media_lines(text)
-    if _LEAK_DEFENSE_RE.search(check_for_leaks):
-        return _i18n.t("snag_temp")
     cleaned = _RECOVERED_PREFIX_RE.sub("", text)
     cleaned = _CRON_WRAP_RE.sub("", cleaned)
     cleaned = _WORKSPACE_SETTINGS_RE.sub("internal settings", cleaned)

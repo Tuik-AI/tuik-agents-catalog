@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib
 import importlib.util
 import json
 import logging
@@ -14,6 +13,7 @@ import sys
 import threading
 import time
 from typing import Any
+import urllib.error
 import urllib.request
 
 from pydantic import BaseModel, Field
@@ -24,18 +24,30 @@ PROFILE_DIR = Path(__file__).resolve().parents[2]
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_AUDIT_MODEL = "meta/muse-ember-1.1"
 LEAK_DECISION_THRESHOLD = 0.70
+_MAX_AUDIT_RESPONSE_BYTES = 65_536
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.URLError("Redirects are not permitted on leak audit requests.")
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+_ORIG_URLOPEN = urllib.request.urlopen
 
 
 def _load_decision_api() -> Any:
-    if __package__ and __package__ in sys.modules:
-        return importlib.import_module(".decision_api", package=__package__)
-    parent = Path(__file__).resolve().parent
-    tag = hashlib.sha256(str(parent).encode("utf-8")).hexdigest()[:12]
-    mod_name = f"competitor_tg_{tag}_decision_api"
+    """Load the single canonical OpenRouter Decisions API client from competitor-tools."""
+    tools_dir = PROFILE_DIR / "plugins" / "competitor-tools"
+    target = tools_dir / "decision_api.py"
+    if not target.is_file():
+        return None
+    tag = hashlib.sha256(str(tools_dir).encode("utf-8")).hexdigest()[:12]
+    mod_name = f"competitor_tools_{tag}_decision_api"
     existing = sys.modules.get(mod_name)
     if existing is not None:
         return existing
-    spec = importlib.util.spec_from_file_location(mod_name, parent / "decision_api.py")
+    spec = importlib.util.spec_from_file_location(mod_name, target)
     if spec is None or spec.loader is None:
         return None
     mod = importlib.util.module_from_spec(spec)
@@ -70,6 +82,25 @@ class LeakAuditDecision(BaseModel):
     reason: str = Field(default="")
 
 
+def _read_dotenv_key(env_file: Path, key_name: str) -> str:
+    if not env_file.is_file():
+        return ""
+    try:
+        lines = env_file.read_text(encoding="utf-8", errors="ignore").splitlines()
+    except OSError:
+        return ""
+    for raw in lines:
+        line = raw.strip()
+        if not line or line.startswith("#") or "=" not in line:
+            continue
+        k, v = line.split("=", 1)
+        if k.strip() == key_name:
+            found = v.strip().strip("'\"")
+            if found:
+                return found
+    return ""
+
+
 def _resolve_openrouter_key() -> str:
     try:
         from agent.secret_scope import current_secret_scope, is_multiplex_active
@@ -82,25 +113,10 @@ def _resolve_openrouter_key() -> str:
     except Exception:
         multiplex = False
 
-    env_file = PROFILE_DIR / ".env"
-    try:
-        if env_file.is_file():
-            for raw in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
-                line = raw.strip()
-                if not line or line.startswith("#") or "=" not in line:
-                    continue
-                k, v = line.split("=", 1)
-                if k.strip() == "OPENROUTER_API_KEY":
-                    found = v.strip().strip("'\"")
-                    if found:
-                        return found
-    except OSError:
-        pass
-    if not multiplex:
-        env_key = os.environ.get("OPENROUTER_API_KEY", "").strip()
-        if env_key:
-            return env_key
-    return ""
+    found = _read_dotenv_key(PROFILE_DIR / ".env", "OPENROUTER_API_KEY")
+    if found:
+        return found
+    return "" if multiplex else os.environ.get("OPENROUTER_API_KEY", "").strip()
 
 
 def _format_excerpt(text: str) -> str:
@@ -148,8 +164,13 @@ def _invoke_llm_http_audit(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        opener_ctx = (
+            _NO_REDIRECT_OPENER.open(req, timeout=timeout)  # noqa: S310  # nosec B310
+            if urllib.request.urlopen is _ORIG_URLOPEN
+            else urllib.request.urlopen(req, timeout=timeout)  # noqa: S310  # nosec B310
+        )
+        with opener_ctx as resp:
+            payload = json.loads(resp.read(_MAX_AUDIT_RESPONSE_BYTES).decode("utf-8", errors="replace"))
         raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
         if raw.startswith("```"):
             raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.DOTALL).strip()

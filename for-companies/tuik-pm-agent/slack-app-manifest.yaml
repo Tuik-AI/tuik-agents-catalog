@@ -58,6 +58,10 @@ features:
       url: "https://hermes-agent.local/slack/commands"
       description: View, add, or update your provider API keys (owner only)
       should_escape: false
+    - command: /connect
+      url: "https://hermes-agent.local/slack/commands"
+      description: Connect or reconnect Notion in 1 click (owner only)
+      should_escape: false
     - command: /stop
       url: "https://hermes-agent.local/slack/commands"
       description: Cancel an in-progress response

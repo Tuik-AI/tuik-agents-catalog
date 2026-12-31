@@ -539,6 +539,51 @@ def _apply_linkedin_hit(person: dict[str, Any], row: dict[str, Any], li_found: s
         person["company_summary"] = summary_found
 
 
+def _company_search_linkedin_step(
+    person: dict[str, Any],
+    *,
+    target: str,
+    company: str,
+    dom: str,
+    deadline: float,
+    credits_stop: threading.Event,
+    db_path: str | Path | None,
+) -> tuple[bool, dict[str, Any] | None]:
+    if credits_stop.is_set() or time.monotonic() >= deadline:
+        return False, None
+    payload: dict[str, Any] = {"name": target, "limit": 3} if company else {"domain": dom, "limit": 3}
+    cr = call_treg(
+        "treg.companies.search",
+        payload,
+        method="POST",
+        extra_headers={"X-Treg-Route-Max-Cost": "0.02"},
+        estimated_usd=EST_LINKEDIN_USD,
+        timeout=_rem_timeout(deadline, 10),
+        db_path=db_path,
+    )
+    if cr.get("credits_exhausted"):
+        credits_stop.set()
+        return False, cr
+    if not cr.get("ok"):
+        return False, None
+    for crow in _unwrap_rows(cr.get("data"))[:3]:
+        if not _company_matches_text(target, dom, str(_first(crow, "name", "company_name", "title"))):
+            continue
+        li_c = _extract_linkedin_url(crow)
+        dom_c = _extract_domain_from_item(crow)
+        if not dom_c and isinstance(crow.get("URLs"), dict):
+            dom_c = normalize_domain(str(crow["URLs"].get("website") or ""))
+        if dom_c and not person.get("company_domain"):
+            person["company_domain"] = dom_c
+        if li_c:
+            _apply_linkedin_hit(person, crow, li_c, is_company=True)
+            return True, None
+        if dom_c:
+            person["entity_type"] = "company"
+            break
+    return False, None
+
+
 def _discover_linkedin_for_company(
     person: dict[str, Any],
     *,
@@ -555,67 +600,32 @@ def _discover_linkedin_for_company(
     # Step 1: Web search for company LinkedIn page (fast, ~$0.0009-$0.0019)
     rows, cerr = _treg_web_search(
         f'site:linkedin.com/company "{target}"',
-        limit=5,
-        deadline=deadline,
-        credits_stop=credits_stop,
-        db_path=db_path,
+        limit=5, deadline=deadline, credits_stop=credits_stop, db_path=db_path,
     )
     if cerr is not None:
         return cerr
-
-    best_row: dict[str, Any] | None = None
-    best_li = ""
-    best_score = -1
+    best_row, best_li, best_score = None, "", -1
     for row in rows[:6]:
         sc, li = _score_company_linkedin_row(row, company=target, dom=dom)
         if sc > best_score:
             best_score, best_row, best_li = sc, row, li
-
     if best_row is not None and best_li:
         _apply_linkedin_hit(person, best_row, best_li, is_company=True)
         return None
 
-    # Step 2: Treg companies search with valid {name}/{q} payload
-    if not credits_stop.is_set() and time.monotonic() < deadline:
-        payload: dict[str, Any] = {"name": target, "limit": 3} if company else {"domain": dom, "limit": 3}
-        cr = call_treg(
-            "treg.companies.search",
-            payload,
-            method="POST",
-            extra_headers={"X-Treg-Route-Max-Cost": "0.02"},
-            estimated_usd=EST_LINKEDIN_USD,
-            timeout=_rem_timeout(deadline, 10),
-            db_path=db_path,
-        )
-        if cr.get("credits_exhausted"):
-            credits_stop.set()
-            return cr
-        if cr.get("ok"):
-            for crow in _unwrap_rows(cr.get("data"))[:3]:
-                cname = str(_first(crow, "name", "company_name", "title"))
-                if not _company_matches_text(target, dom, cname):
-                    continue
-                li_c = _extract_linkedin_url(crow)
-                dom_c = _extract_domain_from_item(crow)
-                if not dom_c and isinstance(crow.get("URLs"), dict):
-                    dom_c = normalize_domain(str(crow["URLs"].get("website") or ""))
-                if dom_c and not person.get("company_domain"):
-                    person["company_domain"] = dom_c
-                if li_c:
-                    _apply_linkedin_hit(person, crow, li_c, is_company=True)
-                    return None
-                if dom_c:
-                    person["entity_type"] = "company"
-                    break
+    # Step 2: Treg companies search with valid {name}/{domain} payload
+    found, cerr = _company_search_linkedin_step(
+        person, target=target, company=company, dom=dom,
+        deadline=deadline, credits_stop=credits_stop, db_path=db_path,
+    )
+    if found or cerr is not None:
+        return cerr
 
-    # Step 3: If still no company LinkedIn URL, check if LinkedIn people mention this exact company
+    # Step 3: Check if LinkedIn people mention this exact company
     if not person.get("linkedin_url") and not credits_stop.is_set() and time.monotonic() < deadline:
         prows, cerr = _treg_web_search(
             f'site:linkedin.com/in "{target}"',
-            limit=5,
-            deadline=deadline,
-            credits_stop=credits_stop,
-            db_path=db_path,
+            limit=5, deadline=deadline, credits_stop=credits_stop, db_path=db_path,
         )
         if cerr is not None:
             return cerr
@@ -939,6 +949,83 @@ def _run_phone_lookup(
     return None
 
 
+def _unwrap_company_primary(res: dict[str, Any]) -> dict[str, Any]:
+    if not res.get("ok"):
+        return {}
+    data = res.get("data") or {}
+    cand = data.get("output") if isinstance(data, dict) and isinstance(data.get("output"), dict) else data
+    if isinstance(cand, dict):
+        return cand
+    rows = _unwrap_rows(data)
+    return rows[0] if rows else {}
+
+
+def _treg_company_search_fallback(
+    inner: dict[str, Any], *, dom: str, cname: str, db_path: str | Path | None
+) -> tuple[dict[str, Any], float, dict[str, Any] | None]:
+    if inner and (inner.get("description") or inner.get("summary") or _extract_linkedin_url(inner)):
+        return inner, 0.0, None
+    sr = call_treg(
+        "treg.companies.search",
+        {"domain": dom, "limit": 3} if dom else {"name": cname, "limit": 3},
+        method="POST",
+        extra_headers={"X-Treg-Route-Max-Cost": "0.02"},
+        estimated_usd=EST_LINKEDIN_USD,
+        timeout=12,
+        db_path=db_path,
+    )
+    if sr.get("credits_exhausted"):
+        return inner, 0.0, sr
+    if not sr.get("ok"):
+        return inner, 0.0, None
+    srows = _unwrap_rows(sr.get("data"))
+    merged = {**srows[0], **{k: v for k, v in inner.items() if v not in (None, "", [], {})}} if srows else inner
+    return merged, float(sr.get("actual_cost_usd") or 0.0), None
+
+
+def _treg_company_web_fallback(
+    inner: dict[str, Any], *, dom: str, cname: str, db_path: str | Path | None
+) -> tuple[float, dict[str, Any] | None]:
+    if _extract_linkedin_url(inner) or not (cname or dom):
+        return 0.0, None
+    wr = call_treg(
+        "treg.web.search",
+        {"q": f'site:linkedin.com/company "{cname or dom}"', "limit": 5},
+        method="POST",
+        extra_headers={"X-Treg-Route-Max-Cost": "0.015"},
+        estimated_usd=EST_LINKEDIN_USD,
+        timeout=10,
+        db_path=db_path,
+    )
+    if wr.get("credits_exhausted"):
+        return 0.0, wr
+    if not wr.get("ok"):
+        return 0.0, None
+    for row in _unwrap_rows(wr.get("data"))[:5]:
+        sc, li_c = _score_company_linkedin_row(row, company=cname or dom, dom=dom)
+        if sc > 0 and li_c:
+            inner.setdefault("linkedin_url", li_c)
+            if not inner.get("summary") and not inner.get("description"):
+                inner["summary"] = _first(row, "snippet", "description", "summary")
+            break
+    return float(wr.get("actual_cost_usd") or 0.0), None
+
+
+def _format_company_record(inner: dict[str, Any], *, dom: str, cname: str) -> dict[str, Any]:
+    out_dom = normalize_domain(str(_first(inner, "domain", "company_domain", "website", "url"))) or dom
+    if not out_dom and isinstance(inner.get("URLs"), dict):
+        out_dom = normalize_domain(str(inner["URLs"].get("website") or ""))
+    return {
+        "name": sanitize_untrusted_text(str(_first(inner, "name", "company_name", "title") or cname), max_len=120),
+        "domain": out_dom,
+        "industry": sanitize_untrusted_text(str(_first(inner, "industry", "category")), max_len=80),
+        "employee_count": str(_first(inner, "employee_count", "employees", "headcount", "size")).strip()[:40],
+        "location": sanitize_untrusted_text(str(_first(inner, "location", "headquarters", "country", "locality")), max_len=100),
+        "linkedin_url": _extract_linkedin_url(inner),
+        "summary": sanitize_untrusted_text(str(_first(inner, "description", "summary", "tagline")), max_len=360),
+    }
+
+
 def enrich_company(
     *,
     domain: str = "",
@@ -956,11 +1043,7 @@ def enrich_company(
     if cached:
         return {"ok": True, "cached": True, "actual_cost_usd": 0.0, "company": cached}
 
-    payload: dict[str, Any] = {}
-    if dom:
-        payload["domain"] = dom
-    if cname:
-        payload["name"] = cname
+    payload = {k: v for k, v in (("domain", dom), ("name", cname)) if v}
     res = call_treg(
         "treg.companies.enrich:pro",
         payload,
@@ -973,82 +1056,26 @@ def enrich_company(
     if res.get("credits_exhausted"):
         return res
 
-    inner: dict[str, Any] = {}
+    inner = _unwrap_company_primary(res)
     actual_cost = float(res.get("actual_cost_usd") or 0.0) if res.get("ok") else 0.0
-    if res.get("ok"):
-        data = res.get("data") or {}
-        cand = data.get("output") if isinstance(data, dict) and isinstance(data.get("output"), dict) else data
-        if isinstance(cand, dict):
-            inner = cand
-        else:
-            rows = _unwrap_rows(data)
-            inner = rows[0] if rows else {}
 
-    # Waterfall fallback 1: treg.companies.search ({name} or {domain})
-    if not inner or not (inner.get("description") or inner.get("summary") or _extract_linkedin_url(inner)):
-        sr = call_treg(
-            "treg.companies.search",
-            {"domain": dom, "limit": 3} if dom else {"name": cname, "limit": 3},
-            method="POST",
-            extra_headers={"X-Treg-Route-Max-Cost": "0.02"},
-            estimated_usd=EST_LINKEDIN_USD,
-            timeout=12,
-            db_path=db_path,
-        )
-        if sr.get("credits_exhausted"):
-            return sr
-        if sr.get("ok"):
-            actual_cost += float(sr.get("actual_cost_usd") or 0.0)
-            srows = _unwrap_rows(sr.get("data"))
-            if srows:
-                inner = {**srows[0], **{k: v for k, v in inner.items() if v not in (None, "", [], {})}}
+    inner, sr_cost, sr_err = _treg_company_search_fallback(inner, dom=dom, cname=cname, db_path=db_path)
+    if sr_err is not None:
+        return sr_err
+    actual_cost += sr_cost
 
-    # Waterfall fallback 2: treg.web.search for LinkedIn company page & overview
-    if not _extract_linkedin_url(inner) and (cname or dom):
-        wr = call_treg(
-            "treg.web.search",
-            {"q": f'site:linkedin.com/company "{cname or dom}"', "limit": 5},
-            method="POST",
-            extra_headers={"X-Treg-Route-Max-Cost": "0.015"},
-            estimated_usd=EST_LINKEDIN_USD,
-            timeout=10,
-            db_path=db_path,
-        )
-        if wr.get("credits_exhausted"):
-            return wr
-        if wr.get("ok"):
-            actual_cost += float(wr.get("actual_cost_usd") or 0.0)
-            for row in _unwrap_rows(wr.get("data"))[:5]:
-                sc, li_c = _score_company_linkedin_row(row, company=cname or dom, dom=dom)
-                if sc > 0 and li_c:
-                    inner.setdefault("linkedin_url", li_c)
-                    if not inner.get("summary") and not inner.get("description"):
-                        inner["summary"] = _first(row, "snippet", "description", "summary")
-                    break
+    wr_cost, wr_err = _treg_company_web_fallback(inner, dom=dom, cname=cname, db_path=db_path)
+    if wr_err is not None:
+        return wr_err
+    actual_cost += wr_cost
 
     if not inner and not res.get("ok"):
         return res
 
-    out_dom = normalize_domain(str(_first(inner, "domain", "company_domain", "website", "url"))) or dom
-    if not out_dom and isinstance(inner.get("URLs"), dict):
-        out_dom = normalize_domain(str(inner["URLs"].get("website") or ""))
-    company = {
-        "name": sanitize_untrusted_text(str(_first(inner, "name", "company_name", "title") or cname), max_len=120),
-        "domain": out_dom,
-        "industry": sanitize_untrusted_text(str(_first(inner, "industry", "category")), max_len=80),
-        "employee_count": str(_first(inner, "employee_count", "employees", "headcount", "size")).strip()[:40],
-        "location": sanitize_untrusted_text(str(_first(inner, "location", "headquarters", "country", "locality")), max_len=100),
-        "linkedin_url": _extract_linkedin_url(inner),
-        "summary": sanitize_untrusted_text(str(_first(inner, "description", "summary", "tagline")), max_len=360),
-    }
+    company = _format_company_record(inner, dom=dom, cname=cname)
     if any(company.get(k) for k in ("domain", "linkedin_url", "summary", "industry")):
         cache_put(ckey, "company", company, ttl_sec=TTL_PROFILE_SEC, db_path=db_path)
-    return {
-        "ok": True,
-        "cached": False,
-        "actual_cost_usd": round(actual_cost, 6),
-        "company": company,
-    }
+    return {"ok": True, "cached": False, "actual_cost_usd": round(actual_cost, 6), "company": company}
 
 
 def _resolve_target_contacts(
@@ -1065,6 +1092,47 @@ def _resolve_target_contacts(
     if contacts:
         return [dict(c) for c in contacts if isinstance(c, dict)][:lim]
     return [dict(c) for c in saved][:lim]
+
+
+def _estimate_single_contact(
+    raw: dict[str, Any],
+    *,
+    find_email: bool,
+    find_phone: bool,
+    verify_email: bool,
+    find_linkedin: bool,
+    enrich_company_info: bool,
+    db_path: str | Path | None,
+) -> tuple[bool, float, float]:
+    full_name, _, _, company, dom, li = _parse_identity(raw)
+    ckey = make_cache_key("person", linkedin_url=li, domain=dom, full_name=full_name, company_name=company)
+    cached = cache_get(ckey, db_path=db_path)
+    merged = {**raw, **(cached or {})}
+    has_email = bool(merged.get("work_email") or merged.get("email"))
+    has_phone = bool(merged.get("phone"))
+    has_li = bool(merged.get("linkedin_url"))
+    if cached and (not find_linkedin or has_li) and (not find_email or has_email) and (not find_phone or has_phone):
+        return True, 0.0, 0.0
+
+    est_min = est_max = 0.0
+    if find_linkedin and not has_li and (full_name or company or dom):
+        est_min += EST_LINKEDIN_USD * 0.5
+        est_max += EST_LINKEDIN_USD * 2.0
+    if find_email and not has_email:
+        est_min += 0.001
+        est_max += EST_EMAIL_USD + (EST_VERIFY_USD if verify_email else 0.0)
+    elif find_email and verify_email and has_email and str(merged.get("email_status") or "") in {"", "unverified"}:
+        est_min += 0.0002
+        est_max += EST_VERIFY_USD
+    if find_phone and not has_phone:
+        est_min += 0.03
+        est_max += EST_PHONE_USD
+    if enrich_company_info and (dom or company) and not cache_get(
+        make_cache_key("company", domain=dom, company_name=company), db_path=db_path,
+    ):
+        est_min += 0.005
+        est_max += EST_COMPANY_USD
+    return False, est_min, est_max
 
 
 def estimate_enrichment_cost(
@@ -1095,33 +1163,13 @@ def estimate_enrichment_cost(
     est_min = 0.0
     est_max = 0.0
     for raw in rows:
-        full_name, _, _, company, dom, li = _parse_identity(raw)
-        ckey = make_cache_key("person", linkedin_url=li, domain=dom, full_name=full_name, company_name=company)
-        cached = cache_get(ckey, db_path=db_path)
-        merged = {**raw, **(cached or {})}
-        has_email = bool(merged.get("work_email") or merged.get("email"))
-        has_phone = bool(merged.get("phone"))
-        has_li = bool(merged.get("linkedin_url"))
-        if cached and (not find_linkedin or has_li) and (not find_email or has_email) and (not find_phone or has_phone):
-            cached_count += 1
-            continue
-        if find_linkedin and not has_li and (full_name or company or dom):
-            est_min += EST_LINKEDIN_USD * 0.5
-            est_max += EST_LINKEDIN_USD * 2.0
-        if find_email and not has_email:
-            est_min += 0.001
-            est_max += EST_EMAIL_USD + (EST_VERIFY_USD if verify_email else 0.0)
-        elif find_email and verify_email and has_email and str(merged.get("email_status") or "") in {"", "unverified"}:
-            est_min += 0.0002
-            est_max += EST_VERIFY_USD
-        if find_phone and not has_phone:
-            est_min += 0.03
-            est_max += EST_PHONE_USD
-        if enrich_company_info and (dom or company):
-            cckey = make_cache_key("company", domain=dom, company_name=company)
-            if not cache_get(cckey, db_path=db_path):
-                est_min += 0.005
-                est_max += EST_COMPANY_USD
+        was_cached, c_min, c_max = _estimate_single_contact(
+            raw, find_email=find_email, find_phone=find_phone, verify_email=verify_email,
+            find_linkedin=find_linkedin, enrich_company_info=enrich_company_info, db_path=db_path,
+        )
+        cached_count += int(was_cached)
+        est_min += c_min
+        est_max += c_max
 
     est_min = round(est_min, 4)
     est_max = round(est_max, 4)
@@ -1129,6 +1177,7 @@ def estimate_enrichment_cost(
         f"Estimated lookup cost for {len(rows)} contact(s): ${est_min:.3f} to ${est_max:.3f} "
         f"({cached_count} already saved locally for $0)."
     )
+    has_token = bool(get_env_var("TREG_TOKEN"))
     return {
         "ok": True,
         "estimate_only": True,
@@ -1137,8 +1186,8 @@ def estimate_enrichment_cost(
         "uncached_count": len(rows) - cached_count,
         "estimated_min_usd": est_min,
         "estimated_max_usd": est_max,
-        "configured": bool(get_env_var("TREG_TOKEN")),
-        "setup_url": "" if get_env_var("TREG_TOKEN") else TREG_AFFILIATE_URL,
+        "configured": has_token,
+        "setup_url": "" if has_token else TREG_AFFILIATE_URL,
         "message": summary,
     }
 
@@ -1199,6 +1248,30 @@ def _persist_enriched_person(person: dict[str, Any], ckey: str, db_path: str | P
     person["contact_key"] = saved["contact_key"]
 
 
+def _enrich_person_company_step(
+    person: dict[str, Any],
+    *,
+    dom: str,
+    company: str,
+    deadline: float,
+    credits_stop: threading.Event,
+    db_path: str | Path | None,
+) -> dict[str, Any] | None:
+    if not (dom or company) or credits_stop.is_set() or time.monotonic() >= deadline:
+        return None
+    comp_res = enrich_company(domain=dom, company_name=company, db_path=db_path)
+    if comp_res.get("credits_exhausted"):
+        credits_stop.set()
+        return comp_res
+    cobj = comp_res.get("company") if comp_res.get("ok") and isinstance(comp_res.get("company"), dict) else None
+    if cobj:
+        if cobj.get("domain") and not person.get("company_domain"):
+            person["company_domain"] = cobj["domain"]
+        if cobj.get("summary") and not person.get("company_summary"):
+            person["company_summary"] = cobj["summary"]
+    return None
+
+
 def _enrich_one(
     raw: dict[str, Any],
     *,
@@ -1221,13 +1294,8 @@ def _enrich_one(
 
     ckey = make_cache_key("person", linkedin_url=li, domain=dom, full_name=full_name, company_name=company)
     person, is_complete = _check_person_cache(
-        person,
-        ckey,
-        find_linkedin=find_linkedin,
-        find_email=find_email,
-        verify_email=verify_email,
-        find_phone=find_phone,
-        db_path=db_path,
+        person, ckey, find_linkedin=find_linkedin, find_email=find_email,
+        verify_email=verify_email, find_phone=find_phone, db_path=db_path,
     )
     if is_complete:
         return person, True, None
@@ -1242,20 +1310,13 @@ def _enrich_one(
             return person, False, cerr
         full_name, first, last, company, dom, li = _parse_identity(person)
 
-    need_comp = enrich_company_info or (find_email and not dom and not li and bool(company))
-    if need_comp and (dom or company) and not credits_stop.is_set() and time.monotonic() < deadline:
-        comp_res = enrich_company(domain=dom, company_name=company, db_path=db_path)
-        if comp_res.get("credits_exhausted"):
-            credits_stop.set()
-            return person, False, comp_res
-        if comp_res.get("ok") and isinstance(comp_res.get("company"), dict):
-            cobj = comp_res["company"]
-            person.setdefault("company_domain", cobj.get("domain") or "")
-            if cobj.get("domain") and not person.get("company_domain"):
-                person["company_domain"] = cobj["domain"]
-            if cobj.get("summary") and not person.get("company_summary"):
-                person["company_summary"] = cobj["summary"]
-            full_name, first, last, company, dom, li = _parse_identity(person)
+    if enrich_company_info or (find_email and not dom and not li and bool(company)):
+        cerr = _enrich_person_company_step(
+            person, dom=dom, company=company, deadline=deadline, credits_stop=credits_stop, db_path=db_path,
+        )
+        if cerr is not None:
+            return person, False, cerr
+        full_name, first, last, company, dom, li = _parse_identity(person)
 
     if find_email:
         cerr = _run_email_cascade(

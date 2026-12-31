@@ -518,7 +518,7 @@ def _tier1_pm_ui_gate(
 
 
 def classify_user_approval_with_llm(user_text: str, preview_summary: str = "") -> str:
-    """Use Gemini Decision 2 (with DeepSeek fallback) to classify whether a user reply approves, rejects, or changes a pending plan."""
+    """Use Gemini Decision (~google/gemini-decision-latest) with Muse Ember 1.1 fallback to classify a user reply."""
     text = (user_text or "").strip()
     if not text:
         return "other"
@@ -625,7 +625,7 @@ _UI_DECISION_SYSTEM_PROMPT = (
     "5. NONE (kind='none'):\n"
     "   - Return kind='none' and buttons=[] for refusals, simple greetings/thanks, error notices, pure result/list readouts, or when no action helps.\n"
     "   - Interactive action buttons are ONLY for continuing the conversation (confirmations, options, questions, next-step suggestions), NEVER for presenting results or links.\n"
-    "6. Labels must be concise (<= 28 chars), natural, match the language of the outgoing reply (en-US, es-ES, fr-FR, or pt-PT), and NEVER start with '1.' or 'Reply'."
+    "6. Labels must be concise (<= 28 chars), natural, match the exact language of the outgoing reply, and NEVER start with '1.' or 'Reply'."
 )
 
 _CONFIRM_ONLY_ROLES = frozenset({"confirm_create", "confirm_update", "edit_preview", "cancel"})
@@ -692,6 +692,27 @@ def _build_ui_dropdown(res: Any, option_count: int) -> dict[str, Any] | None:
     }
 
 
+def _normalize_ui_decision(res: Any, text: str) -> dict[str, Any]:
+    empty: dict[str, Any] = {"kind": "none", "option_count": 0, "buttons": [], "dropdown": None}
+    kind = str(getattr(res, "kind", "none") or "none")
+    if kind == "none":
+        return empty
+    option_count = int(getattr(res, "option_count", 0) or 0)
+    heuristic_numbered = _count_explicit_numbered_items(text)
+    if kind == "options" and heuristic_numbered > option_count:
+        option_count = heuristic_numbered
+    premature_confirmation = kind == "confirmation" and not _looks_like_write_preview(text)
+    if premature_confirmation:
+        kind = "question"
+    raw_buttons = [] if option_count > 4 else list(getattr(res, "buttons", []) or [])
+    return {
+        "kind": kind,
+        "option_count": option_count,
+        "buttons": _build_ui_buttons(raw_buttons, kind=kind, premature_confirmation=premature_confirmation),
+        "dropdown": _build_ui_dropdown(res, option_count),
+    }
+
+
 def decide_slack_ui_full(
     reply_text: str,
     *,
@@ -699,7 +720,7 @@ def decide_slack_ui_full(
     tools_called: list[str] | None = None,
     preview_active: bool = False,
 ) -> dict[str, Any]:
-    """Use OpenRouter structured output to decide contextual Slack buttons / dropdown for a reply."""
+    """Use OpenRouter Decisions API + structured output to decide contextual Slack buttons / dropdown."""
     empty: dict[str, Any] = {"kind": "none", "option_count": 0, "buttons": [], "dropdown": None}
     text = (reply_text or "").strip()
     if len(text) < 25:
@@ -726,7 +747,6 @@ def decide_slack_ui_full(
     llm = _get_llm()
     if llm is None:
         return empty
-
     human_payload = (
         f"Latest user message: {(user_message or '')[:600]}\n"
         f"Tools called this turn: {', '.join(tools_called or []) or 'none'}\n"
@@ -741,30 +761,7 @@ def decide_slack_ui_full(
     except Exception as exc:
         logger.debug("SlackUIDecision failed (fail-open): %s", exc)
         return empty
-
-    kind = str(getattr(res, "kind", "none") or "none")
-    if kind == "none":
-        return empty
-
-    option_count = int(getattr(res, "option_count", 0) or 0)
-    heuristic_numbered = _count_explicit_numbered_items(text)
-    if kind == "options" and heuristic_numbered > option_count:
-        option_count = heuristic_numbered
-
-    # Deterministic guard: only allow confirmation buttons when reply previews labelled fields and asks to proceed.
-    premature_confirmation = kind == "confirmation" and not _looks_like_write_preview(text)
-    if premature_confirmation:
-        kind = "question"
-
-    raw_buttons = [] if option_count > 4 else list(getattr(res, "buttons", []) or [])
-    buttons = _build_ui_buttons(raw_buttons, kind=kind, premature_confirmation=premature_confirmation)
-    dropdown = _build_ui_dropdown(res, option_count)
-    return {
-        "kind": kind,
-        "option_count": option_count,
-        "buttons": buttons,
-        "dropdown": dropdown,
-    }
+    return _normalize_ui_decision(res, text)
 
 
 _LEAK_AUDIT_CACHE: dict[str, tuple[float, bool]] = {}
@@ -1128,6 +1125,20 @@ def build_app_home_view(
             "value": "refresh",
         },
     })
+    if is_owner:
+        connect_btn: dict[str, Any] = {
+            "type": "button",
+            "text": {
+                "type": "plain_text",
+                "text": _i18n.t("home_reconnect_notion" if notion_connected else "home_connect_notion")[:75],
+                "emoji": True,
+            },
+            "action_id": "pm_home:connect_notion",
+            "value": "connect_notion",
+        }
+        if not notion_connected:
+            connect_btn["style"] = "primary"
+        blocks.append({"type": "actions", "elements": [connect_btn]})
     blocks.append({"type": "divider"})
     blocks.append({
         "type": "section",

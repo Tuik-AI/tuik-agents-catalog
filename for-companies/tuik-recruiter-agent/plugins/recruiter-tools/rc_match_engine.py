@@ -9,12 +9,11 @@ import json
 import logging
 import re
 from typing import Any, Literal
-import urllib.request
 from urllib.parse import urlparse
 
 from pydantic import BaseModel, Field
 
-from rc_http_utils import get_env_var, safe_urlopen, sanitize_untrusted_text
+from rc_http_utils import call_structured_openrouter_llm, get_env_var, sanitize_untrusted_text
 
 logger = logging.getLogger("recruiter_tools.match_engine")
 
@@ -111,62 +110,10 @@ for _m in (CandidateScoreItem, BatchCandidateScores, RoleChoiceDecision):
 
 
 def _call_structured_llm(model_cls: type[BaseModel], system_prompt: str, user_payload: str, *, timeout: float = 22.0) -> BaseModel | None:
-    api_key = get_env_var("OPENROUTER_API_KEY")
-    if not api_key:
-        return None
     model_name = get_env_var("RECRUITER_SCORER_MODEL", DEFAULT_SCORER_MODEL) or DEFAULT_SCORER_MODEL
-    try:
-        from openai import OpenAI
-
-        client = OpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL, timeout=timeout, max_retries=1)
-        comp = client.beta.chat.completions.parse(
-            model=model_name,
-            messages=[
-                {"role": "system", "content": system_prompt},
-                {"role": "user", "content": user_payload},
-            ],
-            temperature=0.0,
-            response_format=model_cls,
-        )
-        msg = comp.choices[0].message if comp.choices else None
-        parsed = getattr(msg, "parsed", None) if msg is not None else None
-        if isinstance(parsed, model_cls):
-            return parsed
-        raw = getattr(msg, "content", None) if msg is not None else None
-        if isinstance(raw, str) and raw.strip():
-            return model_cls.model_validate_json(raw)
-    except Exception as exc:
-        logger.debug("Matcher structured LLM failed (%s): %s", model_cls.__name__, exc)
-
-    try:
-        body = json.dumps({
-            "model": model_name,
-            "messages": [
-                {"role": "system", "content": system_prompt + "\nReturn ONLY valid JSON matching the schema."},
-                {"role": "user", "content": user_payload},
-            ],
-            "response_format": {"type": "json_object"},
-            "temperature": 0.0,
-            "max_tokens": 2200,
-        }).encode("utf-8")
-        url = f"{OPENROUTER_BASE_URL}/chat/completions"
-        if urlparse(url).scheme.lower() != "https":
-            raise ValueError(f"Unsupported URL scheme: {url!r}")
-        req = urllib.request.Request(  # noqa: S310  # nosec B310
-            url,
-            data=body,
-            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
-            method="POST",
-        )
-        with safe_urlopen(req, timeout=timeout) as resp:
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
-        raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
-        if raw.startswith("```"):
-            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.DOTALL).strip()
-        return model_cls.model_validate(json.loads(raw))
-    except Exception as exc:
-        logger.debug("Matcher HTTP JSON fallback failed (%s): %s", model_cls.__name__, exc)
-        return None
+    return call_structured_openrouter_llm(
+        model_cls, system_prompt, user_payload, model_name=model_name, timeout=timeout, max_tokens=2200
+    )
 
 
 # ── Geo & LinkedIn Subdomain Helpers ─────────────────────────────────────────────────────────

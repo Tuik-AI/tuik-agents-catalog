@@ -14,9 +14,11 @@ import importlib
 import importlib.util
 import ipaddress
 import json
+import os
 from pathlib import Path
 import re
 import sys
+import tempfile
 from typing import Any
 from urllib.parse import urlparse
 
@@ -456,7 +458,15 @@ def mutate_user_reminder(op: str, job_id: str, lang: str = "") -> tuple[bool, st
         return False, _t("rem_not_found", lang)
     try:
         data["jobs"] = new_jobs
-        CRON_JOBS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        fd, tmp_name = tempfile.mkstemp(dir=str(CRON_JOBS_FILE.parent), prefix=".jobs.", suffix=".tmp")
+        try:
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, ensure_ascii=False, indent=2)
+            os.replace(tmp_name, CRON_JOBS_FILE)
+        except Exception:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+            raise
     except OSError:
         return False, _t("rem_save_err", lang)
     key_map = {"pause": "rem_paused", "resume": "rem_resumed", "remove": "rem_deleted"}
@@ -741,9 +751,138 @@ def _is_capability_overview(
     theme_hits = sum(1 for rx in _CAPABILITY_THEMES if rx.search(text))
     if user_message and _CAPABILITY_ASK_RE.search(user_message) and theme_hits >= 2:
         return True
-    if theme_hits >= 3 and _STARTER_INVITE_RE.search(text):
-        return True
+    return bool(theme_hits >= 3 and _STARTER_INVITE_RE.search(text))
+
+
+_UI_MODE_CRITERIA: dict[str, str] = {
+    "confirmation": (
+        "ONLY if the assistant is showing a concrete preview right now (e.g. a draft Upwork proposal, "
+        "message, profile edit, portfolio edit, email to send, CRM sync, calendar booking, or paid "
+        "contact lookup with estimated cost) and explicitly asking the user to approve or confirm before executing."
+    ),
+    "competitor_filters": (
+        "ONLY if the assistant is asking the user which competitor or top-freelancer filters to use "
+        "BEFORE running a freelancer comparison search (for example asking about total earnings, badge "
+        "such as Top Rated Plus / Top Rated / Rising Talent, number of completed jobs, hourly rate range, "
+        "Job Success Score, location, or solo vs agency). Do NOT pick this if the assistant already "
+        "delivered competitor comparison results or is discussing job posts instead of freelancers."
+    ),
+    "capability_overview": (
+        "ONLY if the assistant is introducing what it can do or giving a general overview of its main "
+        "Upwork capabilities (for example answering 'What can you do?' or 'How can you help?' and asking "
+        "what the user wants to start with), with no concrete task already underway."
+    ),
+    "after_stats_no_link": (
+        "ONLY if the assistant just summarized the user's Upwork earnings, transactions, invoices, or proposal "
+        "stats WITHOUT already giving a live report link, and creating the visual report is an obvious next tap."
+    ),
+    "none": (
+        "DEFAULT whenever no inline buttons add real value: normal mid-conversation Q&A, specific job listings, "
+        "already-completed competitor summaries, profile tips, already-completed actions, errors, refusals, or "
+        "narrow follow-up questions."
+    ),
+}
+
+_PREVIEW_KIND_CRITERIA: dict[str, str] = {
+    "upwork_write": "Submitting/editing an Upwork proposal, message, profile, portfolio, contract, offer, or milestone.",
+    "email_send": "Sending an email via Gmail or Outlook.",
+    "crm_sync": "Saving/syncing contacts to a CRM, Notion, Airtable, Sheets, or Docs.",
+    "calendar_write": "Creating, updating, or cancelling a calendar meeting or event.",
+    "paid_enrich": "Running a paid contact lookup (email/phone/company enrichment).",
+    "none": "Not a confirmation preview.",
+}
+
+
+def _has_signin_url_button(rows: list[list[dict[str, str]]]) -> bool:
+    for row in rows:
+        if not isinstance(row, list):
+            continue
+        for btn in row:
+            url = btn.get("url") if isinstance(btn, dict) else None
+            if isinstance(url, str) and (_UPWORK_OAUTH_RE.match(url) or _COMPOSIO_CONNECT_RE.match(url)):
+                return True
     return False
+
+
+def _classify_reply_ui_mode(
+    text: str,
+    *,
+    user_message: str,
+    tools_called: list[str] | tuple[str, ...],
+    gate_blocked: bool,
+    extracted_urls: list[list[dict[str, str]]],
+) -> tuple[str, str]:
+    api_key = _decision.resolve_openrouter_key(PROFILE_DIR) if _decision is not None else ""
+    if api_key and _decision is not None and _decision.decisions_enabled():
+        answers = _decision.call_decision_api(
+            api_key,
+            {
+                "latest_user_message": (user_message or "")[:400],
+                "tools_called": list(tools_called)[:10],
+                "write_gate_prompted": bool(gate_blocked),
+                "assistant_reply": text[:2400],
+            },
+            {
+                "ui_mode": {
+                    "type": "choice",
+                    "criteria": _UI_MODE_CRITERIA,
+                    "instructions": (
+                        "Choose 'none' by default for normal mid-conversation replies. Choose 'confirmation' ONLY when "
+                        "showing a concrete write/send/paid preview. Choose 'competitor_filters' ONLY when asking the "
+                        "user which competitor/freelancer comparison filters to apply before searching. Choose "
+                        "'capability_overview' ONLY when giving a general overview of what Upwork Agent can do and "
+                        "inviting the user to pick where to start."
+                    ),
+                },
+                "preview_kind": {
+                    "type": "choice",
+                    "criteria": _PREVIEW_KIND_CRITERIA,
+                    "instructions": "If ui_mode is 'confirmation', classify the pending action; otherwise 'none'.",
+                },
+            },
+            timeout=3.2,
+            title="Upwork Agent UI Selector",
+        )
+        if answers is not None:
+            mode = _decision.choice_value(answers, "ui_mode", min_confidence=0.62, default="none")
+            pkind = _decision.choice_value(answers, "preview_kind", default="generic_write") if mode == "confirmation" else "none"
+            return mode, pkind
+
+    if gate_blocked or _CONFIRM_HINT_RE.search(text):
+        return "confirmation", "generic_write"
+    if not extracted_urls and _is_competitor_filter_prompt(text, user_message, tools_called):
+        return "competitor_filters", "none"
+    if not extracted_urls and _is_capability_overview(text, user_message, tools_called):
+        return "capability_overview", "none"
+    return "none", "none"
+
+
+def _rows_for_ui_mode(
+    mode: str,
+    preview_kind: str,
+    *,
+    text: str,
+    user_message: str,
+    tools_called: list[str] | tuple[str, ...],
+    extracted_urls: list[list[dict[str, str]]],
+    lang: str,
+) -> tuple[list[list[dict[str, str]]], str | None]:
+    if mode == "confirmation":
+        pkind = preview_kind if preview_kind and preview_kind != "none" else "generic_write"
+        return cap_rows(extracted_urls + hitl_approval_rows(lang), MAX_INLINE_BUTTONS), pkind
+    if (
+        mode == "competitor_filters"
+        and not extracted_urls
+        and not _has_completed_competitor_tools(tools_called)
+        and not _is_custom_filter_request(user_message)
+        and not _COMPETITOR_RESULT_RE.search(text)
+    ):
+        return competitor_filter_rows(lang), None
+    if mode == "capability_overview" and not extracted_urls:
+        return capability_starter_rows(lang), None
+    if mode == "after_stats_no_link" and not extracted_urls:
+        return cap_rows([[{"text": _t("btn_create_report", lang), "callback_data": "up:stats"}]], MAX_INLINE_BUTTONS), None
+    return cap_rows(extracted_urls, MAX_INLINE_BUTTONS), None
 
 
 def select_buttons_for_reply(
@@ -768,129 +907,28 @@ def select_buttons_for_reply(
     if not text or len(text) < 20:
         return cap_rows(extracted_urls, MAX_INLINE_BUTTONS), None
 
-    # Sign-in / connect URL cards never need HITL Approve/Cancel buttons when no write gate fired.
-    has_signin_url = any(
-        isinstance(btn, dict)
-        and isinstance(btn.get("url"), str)
-        and (_UPWORK_OAUTH_RE.match(btn["url"]) or _COMPOSIO_CONNECT_RE.match(btn["url"]))
-        for row in extracted_urls
-        if isinstance(row, list)
-        for btn in row
-    )
-    if has_signin_url and not gate_blocked:
+    if _has_signin_url_button(extracted_urls) and not gate_blocked:
         return cap_rows(extracted_urls, MAX_INLINE_BUTTONS), None
 
-    # If a live report, connect-app, or credit top-up URL button is already attached and no write gate fired,
-    # keep the UI ultra-clean with ONLY those URL buttons!
     if extracted_urls and not gate_blocked and not _CONFIRM_HINT_RE.search(text):
         return cap_rows(extracted_urls, MAX_INLINE_BUTTONS), None
 
-    # Fast Decision API classification (`~google/gemini-decision-latest`)
-    mode = "none"
-    preview_kind = "none"
-    answers: dict[str, Any] | None = None
-    api_key = _decision.resolve_openrouter_key(PROFILE_DIR) if _decision is not None else ""
-    if api_key and _decision is not None and _decision.decisions_enabled():
-        criteria = {
-            "confirmation": (
-                "ONLY if the assistant is showing a concrete preview right now (e.g. a draft Upwork proposal, "
-                "message, profile edit, portfolio edit, email to send, CRM sync, calendar booking, or paid "
-                "contact lookup with estimated cost) and explicitly asking the user to approve or confirm before executing."
-            ),
-            "competitor_filters": (
-                "ONLY if the assistant is asking the user which competitor or top-freelancer filters to use "
-                "BEFORE running a freelancer comparison search (for example asking about total earnings, badge "
-                "such as Top Rated Plus / Top Rated / Rising Talent, number of completed jobs, hourly rate range, "
-                "Job Success Score, location, or solo vs agency). Do NOT pick this if the assistant already "
-                "delivered competitor comparison results or is discussing job posts instead of freelancers."
-            ),
-            "capability_overview": (
-                "ONLY if the assistant is introducing what it can do or giving a general overview of its main "
-                "Upwork capabilities (for example answering 'What can you do?' or 'How can you help?' and asking "
-                "what the user wants to start with), with no concrete task already underway."
-            ),
-            "after_stats_no_link": (
-                "ONLY if the assistant just summarized the user's Upwork earnings, transactions, invoices, or proposal "
-                "stats WITHOUT already giving a live report link, and creating the visual report is an obvious next tap."
-            ),
-            "none": (
-                "DEFAULT whenever no inline buttons add real value: normal mid-conversation Q&A, specific job listings, "
-                "already-completed competitor summaries, profile tips, already-completed actions, errors, refusals, or "
-                "narrow follow-up questions."
-            ),
-        }
-        kind_criteria = {
-            "upwork_write": "Submitting/editing an Upwork proposal, message, profile, portfolio, contract, offer, or milestone.",
-            "email_send": "Sending an email via Gmail or Outlook.",
-            "crm_sync": "Saving/syncing contacts to a CRM, Notion, Airtable, Sheets, or Docs.",
-            "calendar_write": "Creating, updating, or cancelling a calendar meeting or event.",
-            "paid_enrich": "Running a paid contact lookup (email/phone/company enrichment).",
-            "none": "Not a confirmation preview.",
-        }
-        answers = _decision.call_decision_api(
-            api_key,
-            {
-                "latest_user_message": (user_message or "")[:400],
-                "tools_called": list(tools_called)[:10],
-                "write_gate_prompted": bool(gate_blocked),
-                "assistant_reply": text[:2400],
-            },
-            {
-                "ui_mode": {
-                    "type": "choice",
-                    "criteria": criteria,
-                    "instructions": (
-                        "Choose 'none' by default for normal mid-conversation replies. Choose 'confirmation' ONLY when "
-                        "showing a concrete write/send/paid preview. Choose 'competitor_filters' ONLY when asking the "
-                        "user which competitor/freelancer comparison filters to apply before searching. Choose "
-                        "'capability_overview' ONLY when giving a general overview of what Upwork Agent can do and "
-                        "inviting the user to pick where to start."
-                    ),
-                },
-                "preview_kind": {
-                    "type": "choice",
-                    "criteria": kind_criteria,
-                    "instructions": "If ui_mode is 'confirmation', classify the pending action; otherwise 'none'.",
-                },
-            },
-            timeout=3.2,
-            title="Upwork Agent UI Selector",
-        )
-        if answers is not None:
-            mode = _decision.choice_value(answers, "ui_mode", min_confidence=0.62, default="none")
-            if mode == "confirmation":
-                preview_kind = _decision.choice_value(answers, "preview_kind", default="generic_write")
-
-    if answers is None:
-        if gate_blocked or _CONFIRM_HINT_RE.search(text):
-            mode = "confirmation"
-            preview_kind = "generic_write"
-        elif not extracted_urls and _is_competitor_filter_prompt(text, user_message, tools_called):
-            mode = "competitor_filters"
-        elif not extracted_urls and _is_capability_overview(text, user_message, tools_called):
-            mode = "capability_overview"
-
-    if mode == "confirmation":
-        pkind = preview_kind if preview_kind and preview_kind != "none" else "generic_write"
-        rows = cap_rows(extracted_urls + hitl_approval_rows(lang), MAX_INLINE_BUTTONS)
-        return rows, pkind
-
-    if mode == "competitor_filters" and not extracted_urls:
-        if (
-            not _has_completed_competitor_tools(tools_called)
-            and not _is_custom_filter_request(user_message)
-            and not _COMPETITOR_RESULT_RE.search(text)
-        ):
-            return competitor_filter_rows(lang), None
-
-    if mode == "capability_overview" and not extracted_urls:
-        return capability_starter_rows(lang), None
-
-    if mode == "after_stats_no_link" and not extracted_urls:
-        rows = cap_rows([[{"text": _t("btn_create_report", lang), "callback_data": "up:stats"}]], MAX_INLINE_BUTTONS)
-        return rows, None
-
-    return cap_rows(extracted_urls, MAX_INLINE_BUTTONS), None
+    mode, preview_kind = _classify_reply_ui_mode(
+        text,
+        user_message=user_message,
+        tools_called=tools_called,
+        gate_blocked=gate_blocked,
+        extracted_urls=extracted_urls,
+    )
+    return _rows_for_ui_mode(
+        mode,
+        preview_kind,
+        text=text,
+        user_message=user_message,
+        tools_called=tools_called,
+        extracted_urls=extracted_urls,
+        lang=lang,
+    )
 
 
 def to_ptb_markup(rows: list[list[dict[str, str]]] | None) -> Any:

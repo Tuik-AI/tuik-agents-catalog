@@ -23,15 +23,6 @@ MAX_LOG_ENTRIES = 500
 MAX_USER_CRONS = 5
 
 VALID_PARENT_ROLES = frozenset({"mom", "dad", "parent", ""})
-VALID_LANGUAGES = frozenset({
-    "",
-    "en", "es", "pt", "fr", "de", "it", "nl", "sv", "nb", "no", "da", "pl", "cs", "ro",
-    "uk", "ru", "tr", "zh", "ja", "ko", "hi", "id", "vi", "th", "ar", "he",
-    "en-US", "en-GB", "es-ES", "es-MX", "pt-PT", "pt-BR", "fr-FR", "de-DE", "it-IT",
-    "nl-NL", "sv-SE", "nb-NO", "da-DK", "pl-PL", "cs-CZ", "ro-RO", "uk-UA", "ru-RU",
-    "tr-TR", "zh-CN", "zh-TW", "ja-JP", "ko-KR", "hi-IN", "id-ID", "vi-VN", "th-TH",
-    "ar-SA", "he-IL",
-})
 VALID_LOG_CATEGORIES = frozenset({
     "feed",
     "sleep",
@@ -194,29 +185,40 @@ def _clean_str_list(val: Any, *, max_items: int = 20, item_limit: int = 80) -> l
     return deduped
 
 
+_PARENT_STR_FIELDS: tuple[tuple[str, str, int], ...] = (
+    ("parent_name", "name", 80),
+    ("language", "language", 40),
+    ("due_date", "due_date", 32),
+    ("household", "household", 240),
+    ("goal", "goal", 240),
+)
+
+_CHILD_STR_FIELDS: tuple[tuple[str, int], ...] = (
+    ("age", 60),
+    ("birth_date", 32),
+    ("feeding_type", 40),
+    ("sleep_notes", 300),
+    ("soothe_notes", 300),
+    ("routines", 300),
+    ("notes", 360),
+)
+
+
 def update_parent_info(args: dict[str, Any], path: Path | None = None) -> dict[str, Any]:
     state = load_family_state(path)
     parent = state["parent"]
-    if "parent_name" in args and args["parent_name"] is not None:
-        parent["name"] = _clean_str(args["parent_name"], 80)
-    if "parent_role" in args and args["parent_role"] is not None:
+    if args.get("parent_role") is not None:
         role = _clean_str(args["parent_role"], 20).lower()
         if role not in VALID_PARENT_ROLES:
             return {"ok": False, "message": "parent_role must be 'mom', 'dad', or 'parent'."}
         parent["role"] = role
-    if "language" in args and args["language"] is not None:
-        lang = _clean_str(args["language"], 40)
-        parent["language"] = lang
-    if "timezone" in args and args["timezone"] is not None:
+    for src_key, dst_key, limit in _PARENT_STR_FIELDS:
+        if args.get(src_key) is not None:
+            parent[dst_key] = _clean_str(args[src_key], limit)
+    if args.get("timezone") is not None:
         parent["timezone"] = _clean_str(args["timezone"], 64) or "UTC"
-    if "expecting" in args and args["expecting"] is not None:
+    if args.get("expecting") is not None:
         parent["expecting"] = bool(args["expecting"])
-    if "due_date" in args and args["due_date"] is not None:
-        parent["due_date"] = _clean_str(args["due_date"], 32)
-    if "household" in args and args["household"] is not None:
-        parent["household"] = _clean_str(args["household"], 240)
-    if "goal" in args and args["goal"] is not None:
-        parent["goal"] = _clean_str(args["goal"], 240)
     save_family_state(state, path)
     return {"ok": True, "family": state}
 
@@ -246,22 +248,11 @@ def upsert_child(args: dict[str, Any], path: Path | None = None) -> dict[str, An
         }
         children.append(existing)
 
-    if args.get("age") is not None:
-        existing["age"] = _clean_str(args["age"], 60)
-    if args.get("birth_date") is not None:
-        existing["birth_date"] = _clean_str(args["birth_date"], 32)
-    if args.get("feeding_type") is not None:
-        existing["feeding_type"] = _clean_str(args["feeding_type"], 40)
+    for key, limit in _CHILD_STR_FIELDS:
+        if args.get(key) is not None:
+            existing[key] = _clean_str(args[key], limit)
     if args.get("allergies") is not None:
         existing["allergies"] = _clean_str_list(args["allergies"])
-    if args.get("sleep_notes") is not None:
-        existing["sleep_notes"] = _clean_str(args["sleep_notes"], 300)
-    if args.get("soothe_notes") is not None:
-        existing["soothe_notes"] = _clean_str(args["soothe_notes"], 300)
-    if args.get("routines") is not None:
-        existing["routines"] = _clean_str(args["routines"], 300)
-    if args.get("notes") is not None:
-        existing["notes"] = _clean_str(args["notes"], 360)
     existing["updated_at"] = _now_iso()
 
     save_family_state(state, path)

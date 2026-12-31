@@ -279,8 +279,10 @@ platforms:
         - bug
         - find
         - reminders
+        - connect
         - keys
         - credits
+        - billing
       group_user_allowed_commands:
         - new
         - reset
@@ -292,8 +294,10 @@ platforms:
         - bug
         - find
         - reminders
+        - connect
         - keys
         - credits
+        - billing
       # Strangers get no reply at all (no pairing codes, nothing that reveals the bot).
       unauthorized_dm_behavior: ignore
       rich_blocks: true

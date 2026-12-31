@@ -227,11 +227,6 @@ HELP_TEXT = (
     + "\n".join(f"• /{cmd}: {desc}" for cmd, desc, _ in COMMAND_MENU)
 )
 
-VOICE_STARTER_PROMPT = (
-    "🎙️ Hold the mic button right now and tell me one thing on your mind. "
-    "I'll transcribe it, pull out any follow-ups, and save it for you."
-)
-
 TIMEZONE_QUICK_PICKS: tuple[tuple[str, str], ...] = (
     ("🇺🇸 US Pacific (PT)", "America/Los_Angeles"),
     ("🇺🇸 US Eastern (ET)", "America/New_York"),

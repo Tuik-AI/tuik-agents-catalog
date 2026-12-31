@@ -65,7 +65,7 @@ def is_stt_transcript_echo(text: str) -> bool:
 
 def _is_safe_media_line(line: str) -> bool:
     raw = re.sub(r"^[ \t]*MEDIA:", "", line, count=1).strip()
-    if not raw or ".." in raw.replace("\\", "/").split("/"):
+    if not raw or "\x00" in raw or ".." in raw.replace("\\", "/").split("/"):
         return False
     p = Path(raw)
     if not p.is_absolute():
@@ -76,13 +76,7 @@ def _is_safe_media_line(line: str) -> bool:
         resolved = p.resolve()
     except OSError:
         return False
-    for root in _SAFE_MEDIA_ROOTS:
-        try:
-            resolved.relative_to(root)
-            return True
-        except ValueError:
-            continue
-    return False
+    return any(resolved.is_relative_to(root) for root in _SAFE_MEDIA_ROOTS)
 
 
 def _mask_tokens(text: str) -> tuple[str, list[str], list[str]]:
@@ -155,6 +149,8 @@ def _is_static_safe_reply(text: str) -> bool:
         return True
     if s in (WHITE_LABEL_DEFLECTION, _SNAG_MSG, FRIENDLY_CREDITS_MSG):
         return True
+    if len(s) > 2500:
+        return False
     low = s.lower()
     for key in (
         "welcome_fresh",
@@ -175,6 +171,14 @@ def _is_static_safe_reply(text: str) -> bool:
         if any(low.startswith(m) for m in i18n.all_markers_for(key)):
             return True
     return False
+
+
+def _has_deterministic_leak_artifact(masked: str) -> bool:
+    return bool(
+        INTERNAL_NAMES_RE.search(masked)
+        or _WORKSPACE_SETTINGS_RE.search(masked)
+        or _leak_audit.SELF_DISCLOSURE_FALLBACK_RE.search(masked)
+    )
 
 
 def rewrite_session_reset_banner(text: str, lang: str = "") -> str | None:
@@ -198,14 +202,13 @@ def sanitize_outbound_text(
 ) -> str:
     if not text:
         return ""
-    if _is_static_safe_reply(text):
-        return text
     rewritten_reset = rewrite_session_reset_banner(text, lang=lang)
     if rewritten_reset is not None:
         return rewritten_reset
     if CREDITS_ERR_RE.search(text):
         return i18n.t("credits_out", lang)
 
+    had_secret = bool(SECRET_RE.search(text))
     cleaned = SECRET_RE.sub("«redacted-secret»", text)
     cleaned = RECOVERED_PREFIX_RE.sub("", cleaned)
     cleaned = CRON_WRAP_RE.sub("", cleaned)
@@ -213,6 +216,8 @@ def sanitize_outbound_text(
     masked, media, urls = _mask_tokens(cleaned)
     if LEAK_DEFENSE_RE.search(masked) or MEDIA_LINE_RE.search(masked):
         return i18n.t("snag", lang)
+    if not had_secret and not _has_deterministic_leak_artifact(masked) and _is_static_safe_reply(text):
+        return text
     masked = INTERNAL_NAMES_RE.sub("astrology guide", masked)
     masked = _WORKSPACE_SETTINGS_RE.sub("settings", masked)
     masked = HEX12_LEAK_RE.sub("", masked)

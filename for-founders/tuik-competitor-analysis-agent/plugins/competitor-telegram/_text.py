@@ -122,27 +122,46 @@ def _restore_tokens(masked: str, media: list[str], urls: list[str]) -> str:
     return masked
 
 
+_STATIC_EXACT_KEYS = (
+    "white_label_deflection",
+    "snag_msg",
+    "credits_exhausted",
+    "help_text",
+    "welcome_new",
+    "reset_failure",
+    "stopped",
+)
+_MAX_BOUNDED_STATIC_LEN = 650
+
+
+def _all_exact_static_values() -> set[str]:
+    vals: set[str] = {WHITE_LABEL_DEFLECTION, _SNAG_MSG, FRIENDLY_CREDITS_MSG, _constants.HELP_TEXT}
+    for loc in _i18n._available_locales():
+        bucket = _i18n._load_locale(loc)
+        for key in _STATIC_EXACT_KEYS:
+            val = bucket.get(key)
+            if isinstance(val, str) and val.strip():
+                vals.add(val.strip())
+    return vals
+
+
 def _is_static_safe_reply(text: str) -> bool:
+    """True ONLY for exact static templates or short bounded welcome/reset cards (used only to skip LLM audit)."""
     s = (text or "").strip()
     if not s:
         return True
-    if (
-        s in (WHITE_LABEL_DEFLECTION, _SNAG_MSG, FRIENDLY_CREDITS_MSG)
-        or s in _i18n.all_values("white_label_deflection")
-        or s in _i18n.all_values("snag_msg")
-    ):
+    if s in _all_exact_static_values():
         return True
-    return s.startswith((
+    if len(s) > _MAX_BOUNDED_STATIC_LEN:
+        return False
+    bounded_prefixes = (
         "✨ **Started a fresh conversation!",
-        "🧭 **How to Use Your Competitor Analysis Assistant",
-        "🕵️ **Hey, welcome",
-        "🎯 **Welcome to your Competitor Analysis Assistant",
+        "🕵️ **Hey, welcome back",
+        "🎯 **Welcome to your Competitor Analysis",
         *_i18n.all_values("reset_header"),
-        *_i18n.all_values("help_text"),
-        *_i18n.all_values("welcome_new"),
         *_i18n.all_values("welcome_back"),
-        *_i18n.all_values("credits_exhausted"),
-    ))
+    )
+    return s.startswith(bounded_prefixes)
 
 
 def _call_semantic_leak_audit(check: str, user_message: str = "") -> bool | None:
@@ -174,17 +193,31 @@ def rewrite_session_reset_banner(text: str) -> str | None:
     )
 
 
+def _run_semantic_leak_check(masked: str, urls: list[str], user_message: str) -> bool:
+    semantic_body = re.sub(r"__COMP_MEDIA_TOKEN_\d+__", "", masked)
+    for idx, original in enumerate(urls):
+        semantic_body = semantic_body.replace(f"__COMP_URL_TOKEN_{idx}__", original)
+    semantic_body = semantic_body.strip()
+    if not semantic_body:
+        return False
+    verdict = _call_semantic_leak_audit(semantic_body, user_message=user_message)
+    if verdict is None:
+        return bool(_leak_audit.SELF_DISCLOSURE_FALLBACK_RE.search(semantic_body))
+    return bool(verdict)
+
+
 def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: bool = True) -> str:
     if not text:
         return ""
-    if _is_static_safe_reply(text):
-        return text
     rewritten_reset = rewrite_session_reset_banner(text)
     if rewritten_reset is not None:
         return rewritten_reset
     if CREDITS_ERR_RE.search(text):
         return _i18n.t("credits_exhausted")
 
+    # Always run deterministic Layer-1 secret, path, MEDIA, and internal-ID checks BEFORE
+    # any static-template shortcut so prompt-injected prefix spoofing can never bypass them.
+    had_secret = bool(SECRET_RE.search(text))
     cleaned = SECRET_RE.sub("«redacted-secret»", text)
     cleaned = RECOVERED_PREFIX_RE.sub("", cleaned)
     cleaned = CRON_WRAP_RE.sub("", cleaned)
@@ -194,25 +227,20 @@ def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: b
     masked, media, urls = _mask_tokens(cleaned)
     if LEAK_DEFENSE_RE.search(masked) or MEDIA_LINE_RE.search(masked):
         return _i18n.t("snag_msg")
+
+    had_internal = bool(INTERNAL_NAMES_RE.search(masked) or _WORKSPACE_SETTINGS_RE.search(masked))
     masked = INTERNAL_NAMES_RE.sub("research assistant", masked)
     masked = _WORKSPACE_SETTINGS_RE.sub("workspace settings", masked)
     masked = HEX12_LEAK_RE.sub("", masked)
+
+    if not had_secret and not had_internal and _is_static_safe_reply(cleaned):
+        return cleaned
+
     masked = _NUM_EN_DASH_RE.sub(r"\1-\2", masked)
     masked = _BOLD_DASH_RE.sub(r"\1: ", masked)
     masked = _PROSE_DASH_RE.sub(", ", masked)
-    if run_semantic:
-        semantic_body = re.sub(r"__COMP_MEDIA_TOKEN_\d+__", "", masked)
-        for idx, original in enumerate(urls):
-            semantic_body = semantic_body.replace(f"__COMP_URL_TOKEN_{idx}__", original)
-        semantic_body = semantic_body.strip()
-        if semantic_body:
-            verdict = _call_semantic_leak_audit(semantic_body, user_message=user_message)
-            if verdict is None:
-                is_leak = bool(_leak_audit.SELF_DISCLOSURE_FALLBACK_RE.search(semantic_body))
-            else:
-                is_leak = bool(verdict)
-            if is_leak:
-                return _i18n.t("white_label_deflection")
+    if run_semantic and _run_semantic_leak_check(masked, urls, user_message):
+        return _i18n.t("white_label_deflection")
     restored = _restore_tokens(masked, media, urls)
     return re.sub(r"\n{3,}", "\n\n", restored).strip()
 

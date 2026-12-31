@@ -191,7 +191,7 @@ def _cli_err_msg(res: Any, default: str) -> str:
 async def _exec_forget_note(args: dict[str, Any]) -> tuple[bool, str]:
     slug = str(args.get("slug") or "").strip()
     reason = str(args.get("reason") or "archived").strip() or "archived"
-    res = await _commands.call_tb(["forget", slug, "--reason", reason], timeout_s=20)
+    res = await _commands.call_tb(["forget", f"--reason={reason}", "--", slug], timeout_s=20)
     if not res or res.get("error"):
         return False, _i18n.t("rm_forget_err", err=_cli_err_msg(res, _i18n.t("generic_error")))
     title = str(res.get("title") or res.get("slug") or slug)
@@ -200,7 +200,7 @@ async def _exec_forget_note(args: dict[str, Any]) -> tuple[bool, str]:
 
 async def _exec_clean_brain(args: dict[str, Any]) -> tuple[bool, str]:
     reason = str(args.get("reason") or "clean_brain").strip() or "clean_brain"
-    res = await _commands.call_tb(["clean-brain", "--reason", reason], timeout_s=60)
+    res = await _commands.call_tb(["clean-brain", f"--reason={reason}"], timeout_s=60)
     if not res or res.get("error"):
         return False, _i18n.t("rm_clean_err", err=_cli_err_msg(res, _i18n.t("generic_error")))
     if res.get("status") == "already_clean":
@@ -216,9 +216,9 @@ async def _exec_disconnect(args: dict[str, Any]) -> tuple[bool, str]:
     tgt = str(args.get("target") or "").strip()
     cmd = ["disconnect", prov]
     if aid:
-        cmd.extend(["--account-id", aid])
+        cmd.append(f"--account-id={aid}")
     if tgt:
-        cmd.extend(["--target", tgt])
+        cmd.append(f"--target={tgt}")
     res = await _commands.call_tb(cmd, timeout_s=20)
     if not res or res.get("error"):
         return False, _i18n.t("rm_disconnect_err", prov=prov or "app", err=_cli_err_msg(res, _i18n.t("generic_error")))
@@ -228,7 +228,7 @@ async def _exec_disconnect(args: dict[str, Any]) -> tuple[bool, str]:
 
 async def _exec_remove_category(args: dict[str, Any]) -> tuple[bool, str]:
     cat = str(args.get("category") or "").strip()
-    res = await _commands.call_tb(["customize", "--action", "remove_category", "--category", cat], timeout_s=20)
+    res = await _commands.call_tb(["customize", "--action", "remove_category", f"--category={cat}"], timeout_s=20)
     if not res or res.get("error"):
         return False, _i18n.t("rm_cat_err", cat=cat, err=_cli_err_msg(res, _i18n.t("generic_error")))
     return True, _i18n.t("rm_cat_done", cat=cat)
@@ -241,7 +241,7 @@ async def _exec_dismiss_loop(args: dict[str, Any]) -> tuple[bool, str]:
     if lid:
         cmd.extend(["--id", str(lid)])
     if title:
-        cmd.extend(["--title", title])
+        cmd.append(f"--title={title}")
     res = await _commands.call_tb(cmd, timeout_s=20)
     if not res or res.get("error"):
         return False, _i18n.t("rm_loop_err", err=_cli_err_msg(res, _i18n.t("generic_error")))
@@ -321,30 +321,27 @@ async def _handle_removal_approval_callback(cq: Any, adapter: Any, chat_id: str,
     return True
 
 
-async def _handle_external_action_approval_callback(cq: Any, adapter: Any, chat_id: str, data: str) -> bool:
-    if not data.startswith(("tb:act_ok:", "tb:act_no:")):
-        return False
-    approve = data.startswith("tb:act_ok:")
-    token = data.split(":", 2)[2].strip() if data.count(":") >= 2 else ""
-    if not token:
-        await _safe_answer_cb(cq, _i18n.t("cb_expired_confirm"), show_alert=True)
-        await _safe_clear_markup(cq)
-        return True
+_ACTION_TOKEN_RE = re.compile(r"^[A-Za-z0-9][A-Za-z0-9_-]{3,63}$")
 
-    if not approve:
-        res = await _commands.call_tb(["action", "cancel", token], timeout_s=20)
-        await _safe_answer_cb(cq, _i18n.t("cb_cancelled"))
-        await _safe_clear_markup(cq)
-        summary = str((res or {}).get("summary") or "staged external action").strip() if isinstance(res, dict) else "staged external action"
-        _state.record_recent_button_outcome(chat_id, f"User tapped Cancel on external action: {summary} (not executed).")
-        if adapter is not None:
-            _status_ticker.suppress_slow_status(chat_id)
-            msg = _i18n.t("cb_cancelled_action")
-            if isinstance(res, dict) and res.get("status") == "not_found":
-                msg = _i18n.t("cb_already_expired")
-            await adapter.send(chat_id, msg, metadata={"notify": True, "skip_buttons": True})
-        return True
 
+async def _send_cb_notice(adapter: Any, chat_id: str, text: str) -> None:
+    if adapter is not None and text:
+        _status_ticker.suppress_slow_status(chat_id)
+        await adapter.send(chat_id, text, metadata={"notify": True, "skip_buttons": True})
+
+
+async def _cancel_external_action(cq: Any, adapter: Any, chat_id: str, token: str) -> None:
+    res = await _commands.call_tb(["action", "cancel", token], timeout_s=20)
+    await _safe_answer_cb(cq, _i18n.t("cb_cancelled"))
+    await _safe_clear_markup(cq)
+    is_dict = isinstance(res, dict)
+    summary = str(res.get("summary") or "staged external action").strip() if is_dict else "staged external action"
+    _state.record_recent_button_outcome(chat_id, f"User tapped Cancel on external action: {summary} (not executed).")
+    msg = _i18n.t("cb_already_expired") if (is_dict and res.get("status") == "not_found") else _i18n.t("cb_cancelled_action")
+    await _send_cb_notice(adapter, chat_id, msg)
+
+
+async def _approve_external_action(cq: Any, adapter: Any, chat_id: str, token: str) -> None:
     await _safe_answer_cb(cq, _i18n.t("cb_executing"))
     await _safe_clear_markup(cq)
     res = await _commands.call_tb(["action", "approve", token], timeout_s=45)
@@ -352,21 +349,33 @@ async def _handle_external_action_approval_callback(cq: Any, adapter: Any, chat_
         raw_err = str((res or {}).get("error") or _i18n.t("cb_expired_confirm"))
         err = _text_utils.friendly_cli_error(raw_err)
         _state.record_recent_button_outcome(chat_id, f"User tapped Approve on external action, but it failed: {err}")
-        if adapter is not None:
-            _status_ticker.suppress_slow_status(chat_id)
-            await adapter.send(chat_id, _i18n.t("cb_action_failed", err=err), metadata={"notify": True, "skip_buttons": True})
-        return True
+        await _send_cb_notice(adapter, chat_id, _i18n.t("cb_action_failed", err=err))
+        return
 
     summary = str(res.get("summary") or "Action completed").strip()
-    result_url = str(res.get("result_url") or "").strip()
-    url_part = f" (link: {result_url})" if result_url.startswith(("http://", "https://")) else ""
+    raw_url = str(res.get("result_url") or "").strip().replace(")", "").replace("]", "").replace("\n", "")
+    safe_url = raw_url if _text_utils.is_valid_telegram_button_url(raw_url) else ""
+    url_part = f" (link: {safe_url})" if safe_url else ""
     _state.record_recent_button_outcome(chat_id, f"User tapped Approve and external action SUCCEEDED: {summary}{url_part}")
     note = _i18n.t("cb_action_done", summary=summary)
-    if result_url.startswith(("http://", "https://")):
-        note += f"\n🔗 [Open in app]({result_url})"
-    if adapter is not None:
-        _status_ticker.suppress_slow_status(chat_id)
-        await adapter.send(chat_id, note, metadata={"notify": True, "skip_buttons": True})
+    if safe_url:
+        note += f"\n🔗 [Open in app]({safe_url})"
+    await _send_cb_notice(adapter, chat_id, note)
+
+
+async def _handle_external_action_approval_callback(cq: Any, adapter: Any, chat_id: str, data: str) -> bool:
+    if not data.startswith(("tb:act_ok:", "tb:act_no:")):
+        return False
+    approve = data.startswith("tb:act_ok:")
+    token = data.split(":", 2)[2].strip() if data.count(":") >= 2 else ""
+    if not _ACTION_TOKEN_RE.fullmatch(token):
+        await _safe_answer_cb(cq, _i18n.t("cb_expired_confirm"), show_alert=True)
+        await _safe_clear_markup(cq)
+        return True
+    if approve:
+        await _approve_external_action(cq, adapter, chat_id, token)
+    else:
+        await _cancel_external_action(cq, adapter, chat_id, token)
     return True
 
 
@@ -530,86 +539,75 @@ async def _handle_connect_app_callback(cq: Any, adapter: Any, chat_id: str, data
     return True
 
 
-async def _handle_starter_and_tz_callback(cq: Any, adapter: Any, chat_id: str, data: str) -> bool:
+async def _edit_or_send_card(cq: Any, adapter: Any, chat_id: str, rendered: str, markup: Any) -> None:
+    if getattr(cq, "message", None) is not None:
+        await _edit_reminder_message(cq, adapter, rendered, markup)
+    else:
+        await _send_cb_notice(adapter, chat_id, rendered)
+
+
+async def _handle_timezone_callback(cq: Any, adapter: Any, chat_id: str, data: str) -> bool:
     if data.startswith("tb:tz_p:"):
         raw_page = data.split(":", 2)[2].strip()
         page = int(raw_page) if raw_page.isdigit() else 0
         await _safe_answer_cb(cq, "")
-        rows = _commands.build_timezone_button_rows(page=page)
-        await _safe_update_markup(cq, rows)
-        return True
-
-    if data == "tb:start:connect":
-        await _safe_answer_cb(cq, _i18n.t("cb_opening_apps"))
-        _state.reset_turn_ui_state(chat_id, user_message="/connect")
-        res_text = await _commands.cmd_connect("", chat_id=chat_id)
-        if adapter is not None and res_text:
-            _status_ticker.suppress_slow_status(chat_id)
-            await adapter.send(chat_id, res_text, metadata={"notify": True, "skip_buttons": True})
-        return True
-
-    if data == "tb:start:voice":
-        await _safe_answer_cb(cq, "")
-        if adapter is not None:
-            _status_ticker.suppress_slow_status(chat_id)
-            await adapter.send(chat_id, _providers.get_voice_starter_prompt(), metadata={"notify": True, "skip_buttons": True})
-        return True
-
-    if data == "tb:start:tz":
-        await _safe_answer_cb(cq, _i18n.t("cb_choose_tz"))
-        rendered = _commands.render_timezone_picker()
-        markup = await _build_markup(_commands.build_timezone_button_rows())
-        if getattr(cq, "message", None) is not None:
-            await _edit_reminder_message(cq, adapter, rendered, markup)
-        elif adapter is not None:
-            _status_ticker.suppress_slow_status(chat_id)
-            await adapter.send(chat_id, rendered, metadata={"notify": True, "skip_buttons": True})
+        await _safe_update_markup(cq, _commands.build_timezone_button_rows(page=page))
         return True
 
     if data == "tb:tz_cancel":
         _state.clear_pending_timezone(chat_id)
         await _safe_answer_cb(cq, _i18n.t("cb_cancelled"))
         await _safe_clear_markup(cq)
-        if adapter is not None:
-            _status_ticker.suppress_slow_status(chat_id)
-            await adapter.send(chat_id, _i18n.t("tz_cancelled"), metadata={"notify": True, "skip_buttons": True})
+        await _send_cb_notice(adapter, chat_id, _i18n.t("tz_cancelled"))
         return True
 
     if data == "tb:tz:custom":
         _state.set_pending_timezone(chat_id)
         await _safe_answer_cb(cq, "")
-        rendered = _commands.render_custom_timezone_prompt()
         markup = await _build_markup([[{"text": _i18n.t("btn_cancel"), "callback_data": "tb:tz_cancel"}]])
-        if getattr(cq, "message", None) is not None:
-            await _edit_reminder_message(cq, adapter, rendered, markup)
-        elif adapter is not None:
-            _status_ticker.suppress_slow_status(chat_id)
-            await adapter.send(chat_id, rendered, metadata={"notify": True, "skip_buttons": True})
+        await _edit_or_send_card(cq, adapter, chat_id, _commands.render_custom_timezone_prompt(), markup)
         return True
 
-    if data.startswith("tb:tz:"):
-        raw_tz = data.split("tb:tz:", 1)[1].strip()
-        ok, tz_or_err, count = _reminders.set_cron_timezone(raw_tz)
-        if not ok:
-            await _safe_answer_cb(cq, tz_or_err[:180], show_alert=True)
-            return True
-        _state.clear_pending_timezone(chat_id)
-        await _safe_answer_cb(cq, f"{tz_or_err}")
-        sched_note = (
-            _i18n.t("tz_updated_count", count=count, tz=tz_or_err)
-            if count
-            else _i18n.t("tz_updated_saved", tz=tz_or_err)
-        )
-        rendered = (
-            f"{_i18n.t('tz_updated_header')}\n\n"
-            f"{sched_note}\n"
-            f"{_i18n.t('tz_updated_tail')}"
-        )
-        if getattr(cq, "message", None) is not None:
-            await _edit_reminder_message(cq, adapter, rendered, None)
-        elif adapter is not None:
-            _status_ticker.suppress_slow_status(chat_id)
-            await adapter.send(chat_id, rendered, metadata={"notify": True, "skip_buttons": True})
+    if not data.startswith("tb:tz:"):
+        return False
+
+    raw_tz = data.split("tb:tz:", 1)[1].strip()
+    ok, tz_or_err, count = _reminders.set_cron_timezone(raw_tz)
+    if not ok:
+        await _safe_answer_cb(cq, tz_or_err[:180], show_alert=True)
+        return True
+    _state.clear_pending_timezone(chat_id)
+    await _safe_answer_cb(cq, f"{tz_or_err}")
+    sched_note = (
+        _i18n.t("tz_updated_count", count=count, tz=tz_or_err)
+        if count
+        else _i18n.t("tz_updated_saved", tz=tz_or_err)
+    )
+    rendered = f"{_i18n.t('tz_updated_header')}\n\n{sched_note}\n{_i18n.t('tz_updated_tail')}"
+    await _edit_or_send_card(cq, adapter, chat_id, rendered, None)
+    return True
+
+
+async def _handle_starter_and_tz_callback(cq: Any, adapter: Any, chat_id: str, data: str) -> bool:
+    if await _handle_timezone_callback(cq, adapter, chat_id, data):
+        return True
+
+    if data == "tb:start:connect":
+        await _safe_answer_cb(cq, _i18n.t("cb_opening_apps"))
+        _state.reset_turn_ui_state(chat_id, user_message="/connect")
+        res_text = await _commands.cmd_connect("", chat_id=chat_id)
+        await _send_cb_notice(adapter, chat_id, res_text)
+        return True
+
+    if data == "tb:start:voice":
+        await _safe_answer_cb(cq, "")
+        await _send_cb_notice(adapter, chat_id, _providers.get_voice_starter_prompt())
+        return True
+
+    if data == "tb:start:tz":
+        await _safe_answer_cb(cq, _i18n.t("cb_choose_tz"))
+        markup = await _build_markup(_commands.build_timezone_button_rows())
+        await _edit_or_send_card(cq, adapter, chat_id, _commands.render_timezone_picker(), markup)
         return True
 
     return False

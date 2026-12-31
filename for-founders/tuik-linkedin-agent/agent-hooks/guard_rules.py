@@ -139,9 +139,11 @@ def read_approval_gate(profile_dir: Path, chat_id: str = "") -> dict[str, Any] |
     if raw is None:
         return None
     cid = str(chat_id or "").strip()
-    if not cid:
-        return raw
     chats = raw.get("chats")
+    if not cid:
+        if isinstance(chats, dict) and len(chats) > 1:
+            return None
+        return raw
     if isinstance(chats, dict):
         scoped = chats.get(cid)
         if isinstance(scoped, dict) and scoped:

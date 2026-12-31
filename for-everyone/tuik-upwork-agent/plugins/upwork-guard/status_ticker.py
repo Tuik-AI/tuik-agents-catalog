@@ -8,6 +8,7 @@ import hashlib
 import importlib
 import importlib.util
 from pathlib import Path
+import re
 import sqlite3
 import sys
 import time
@@ -62,10 +63,19 @@ IN_FLIGHT_TOOLS: dict[str, int] = {}
 CHAT_LANG_HINT: dict[str, str] = {}
 
 DEFAULT_FALLBACK_STEPS: tuple[str, ...] = (
-    "🔍 Checking Upwork jobs...",
+    "⏳ Checking Upwork...",
     "✍️ Putting your answer together...",
     "✨ Almost ready...",
 )
+
+_LEADING_EMOJI_RE = re.compile(
+    r"^[\U0001F300-\U0001FAFF\u2300-\u27BF\uFE0F\u200D]+\s*"
+)
+
+
+def strip_leading_emoji(text: str) -> str:
+    """Strip a single leading emoji prefix so heartbeat/busy labels never stack emojis."""
+    return _LEADING_EMOJI_RE.sub("", (text or "").strip()).strip()
 
 DEFAULT_TOOL_LABELS: dict[str, str] = {
     "up_upwork_auth_start": "🔗 Preparing your Upwork sign-in link...",
@@ -112,14 +122,17 @@ def _steps_for(chat_id: str) -> tuple[str, ...]:
 def _format_heartbeat(base_phase: str, elapsed_s: float, chat_id: str = "") -> str:
     lang = _lang_for(chat_id)
     steps = _steps_for(chat_id)
-    stem = (base_phase or steps[0]).rstrip(".… ").strip() or steps[0]
+    raw_stem = (base_phase or steps[0]).rstrip(".… ").strip() or steps[0]
+    clean_stem = strip_leading_emoji(raw_stem) or raw_stem
     if _i18n is not None:
-        if elapsed_s < 60.0:
-            return str(_i18n.t("heartbeat_short", lang=lang, stem=stem))
-        return str(_i18n.t("heartbeat_long", lang=lang, stem=stem, elapsed=format_elapsed(elapsed_s)))
-    if elapsed_s < 60.0:
-        return f"{stem} (just a moment)..."
-    return f"{stem} ({format_elapsed(elapsed_s)} elapsed, still working)..."
+        key = "heartbeat_short" if elapsed_s < 60.0 else "heartbeat_long"
+        kwargs = {"stem": clean_stem} if elapsed_s < 60.0 else {"stem": clean_stem, "elapsed": format_elapsed(elapsed_s)}
+        body = str(_i18n.t(key, lang=lang, **kwargs))
+    elif elapsed_s < 60.0:
+        body = f"{clean_stem} (just a moment)..."
+    else:
+        body = f"{clean_stem} ({format_elapsed(elapsed_s)} elapsed, still working)..."
+    return body if body.startswith("⏳") else f"⏳ {body}"
 
 
 def _chat_id_of(target: Any) -> str:
@@ -222,6 +235,67 @@ async def _safe_delete(bot: Any, chat_id: str, msg_id: int) -> None:
         await bot.delete_message(chat_id=_chat_target(chat_id), message_id=msg_id)
 
 
+async def _send_initial_status_msg(
+    bot: Any, target_id: Any, chat_id: str, generation: int, thread_id: Any
+) -> int:
+    steps = _steps_for(chat_id)
+    initial_text = CURRENT_TOOL_LABEL.get(chat_id) or steps[0]
+    send_kwargs: dict[str, Any] = {"chat_id": target_id, "text": initial_text}
+    if thread_id:
+        send_kwargs["message_thread_id"] = int(thread_id)
+    try:
+        message = await bot.send_message(**send_kwargs)
+    except Exception:
+        return 0
+    msg_id = int(getattr(message, "message_id", 0) or 0)
+    if msg_id:
+        ACTIVE_STATUS_MSG[chat_id] = (msg_id, generation)
+        latest_label = CURRENT_TOOL_LABEL.get(chat_id)
+        if latest_label and latest_label != initial_text:
+            await _edit_status(bot, target_id, msg_id, latest_label)
+    return msg_id
+
+
+def _should_stop_status_loop(chat_id: str, now: float, started_at: float) -> bool:
+    elapsed = now - started_at
+    idle_s = now - STATUS_LAST_ACTIVITY.get(chat_id, started_at)
+    in_flight = IN_FLIGHT_TOOLS.get(chat_id, 0)
+    return (
+        elapsed >= STATUS_MAX_TOTAL_S
+        or (in_flight <= 0 and idle_s >= STATUS_IDLE_HOLD_S)
+        or (in_flight > 0 and idle_s >= STATUS_TOOL_STALL_S)
+    )
+
+
+async def _tick_status_edit(
+    bot: Any,
+    target_id: Any,
+    chat_id: str,
+    msg_id: int,
+    *,
+    now: float,
+    elapsed: float,
+    fallback_idx: int,
+    last_fallback_edit: float,
+    last_heartbeat_edit: float,
+) -> tuple[int, float, float]:
+    if not msg_id:
+        return fallback_idx, last_fallback_edit, last_heartbeat_edit
+    steps = _steps_for(chat_id)
+    if (
+        chat_id not in CURRENT_TOOL_LABEL
+        and fallback_idx < len(steps)
+        and now - last_fallback_edit >= STATUS_EDIT_INTERVAL_S
+    ):
+        await _edit_status(bot, target_id, msg_id, steps[fallback_idx])
+        return fallback_idx + 1, now, now
+    if elapsed >= STATUS_HEARTBEAT_S and (now - last_heartbeat_edit) >= STATUS_HEARTBEAT_S:
+        base = CURRENT_TOOL_LABEL.get(chat_id) or steps[min(fallback_idx - 1, len(steps) - 1)]
+        await _edit_status(bot, target_id, msg_id, _format_heartbeat(base, elapsed, chat_id))
+        return fallback_idx, last_fallback_edit, now
+    return fallback_idx, last_fallback_edit, last_heartbeat_edit
+
+
 async def _status_loop(target: Any, generation: int, metadata: dict[str, Any] | None = None) -> None:
     chat_id = _chat_id_of(target)
     bot: Any = None
@@ -236,60 +310,37 @@ async def _status_loop(target: Any, generation: int, metadata: dict[str, Any] | 
         if bot is None or not hasattr(bot, "send_message"):
             return
         target_id = _chat_target(chat_id)
-        steps = _steps_for(chat_id)
-        initial_text = CURRENT_TOOL_LABEL.get(chat_id) or steps[0]
-        send_kwargs: dict[str, Any] = {"chat_id": target_id, "text": initial_text}
-        if thread_id:
-            send_kwargs["message_thread_id"] = int(thread_id)
-        try:
-            message = await bot.send_message(**send_kwargs)
-        except Exception:
+        msg_id = await _send_initial_status_msg(bot, target_id, chat_id, generation, thread_id)
+        if not msg_id:
             return
-        msg_id = int(getattr(message, "message_id", 0) or 0)
-        if msg_id:
-            ACTIVE_STATUS_MSG[chat_id] = (msg_id, generation)
-            latest_label = CURRENT_TOOL_LABEL.get(chat_id)
-            if latest_label and latest_label != initial_text:
-                await _edit_status(bot, target_id, msg_id, latest_label)
         fallback_idx = 1
         last_fallback_edit = time.monotonic()
         last_heartbeat_edit = started_at
         action_kwargs: dict[str, Any] = {"chat_id": target_id, "action": "typing"}
         if thread_id:
             action_kwargs["message_thread_id"] = int(thread_id)
+        send_action = getattr(bot, "send_chat_action", None)
         while True:
             await asyncio.sleep(STATUS_POLL_INTERVAL_S)
             if not _is_active(chat_id, generation):
                 return
             now = time.monotonic()
-            elapsed = now - started_at
-            idle_s = now - STATUS_LAST_ACTIVITY.get(chat_id, started_at)
-            in_flight = IN_FLIGHT_TOOLS.get(chat_id, 0)
-            if (
-                elapsed >= STATUS_MAX_TOTAL_S
-                or (in_flight <= 0 and idle_s >= STATUS_IDLE_HOLD_S)
-                or (in_flight > 0 and idle_s >= STATUS_TOOL_STALL_S)
-            ):
+            if _should_stop_status_loop(chat_id, now, started_at):
                 return
-            send_action = getattr(bot, "send_chat_action", None)
             if callable(send_action):
                 with contextlib.suppress(Exception):
                     await send_action(**action_kwargs)
-            steps = _steps_for(chat_id)
-            if (
-                msg_id
-                and chat_id not in CURRENT_TOOL_LABEL
-                and fallback_idx < len(steps)
-                and now - last_fallback_edit >= STATUS_EDIT_INTERVAL_S
-            ):
-                await _edit_status(bot, target_id, msg_id, steps[fallback_idx])
-                fallback_idx += 1
-                last_fallback_edit = now
-                last_heartbeat_edit = now
-            elif msg_id and elapsed >= STATUS_HEARTBEAT_S and (now - last_heartbeat_edit) >= STATUS_HEARTBEAT_S:
-                base = CURRENT_TOOL_LABEL.get(chat_id) or steps[min(fallback_idx - 1, len(steps) - 1)]
-                await _edit_status(bot, target_id, msg_id, _format_heartbeat(base, elapsed, chat_id))
-                last_heartbeat_edit = now
+            fallback_idx, last_fallback_edit, last_heartbeat_edit = await _tick_status_edit(
+                bot,
+                target_id,
+                chat_id,
+                msg_id,
+                now=now,
+                elapsed=now - started_at,
+                fallback_idx=fallback_idx,
+                last_fallback_edit=last_fallback_edit,
+                last_heartbeat_edit=last_heartbeat_edit,
+            )
     except asyncio.CancelledError:
         pass
     finally:

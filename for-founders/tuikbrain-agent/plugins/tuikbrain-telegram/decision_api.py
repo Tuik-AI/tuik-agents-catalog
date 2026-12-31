@@ -83,7 +83,7 @@ def call_decision_api(
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            payload = json.loads(resp.read(65536).decode("utf-8", errors="replace"))
         answers = payload.get("answers") if isinstance(payload, dict) else None
         return answers if isinstance(answers, dict) else None
     except urllib.error.HTTPError as exc:

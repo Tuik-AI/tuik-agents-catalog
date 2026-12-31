@@ -20,14 +20,14 @@ import os
 import time
 from typing import Any
 import urllib.error
-import urllib.request
 
 from http_utils import (
     OPENROUTER_CHAT_URL,
     build_openrouter_chat_request,
     extract_json_object,
+    read_bounded,
     resolve_openrouter_key,
-    validate_http_url,
+    urlopen_checked,
 )
 try:
     from openai import OpenAI
@@ -158,6 +158,8 @@ def _get_judge_client(resolved_key: str, timeout_s: float) -> Any:
     cache_key = (resolved_key, timeout_s)
     client = _JUDGE_CLIENTS.get(cache_key)
     if client is None and OpenAI is not None:
+        if len(_JUDGE_CLIENTS) >= 8:
+            _JUDGE_CLIENTS.clear()
         client = OpenAI(
             api_key=resolved_key,
             base_url=OPENROUTER_BASE_URL,
@@ -184,29 +186,29 @@ def _call_judge_api(
         try:
             client = _get_judge_client(resolved_key, timeout_s)
             parse_fn = getattr(getattr(client, "chat", None), "completions", None)
-            parse_call = getattr(parse_fn, "parse", None) or getattr(
-                getattr(getattr(client, "beta", None), "chat", None), "completions", None
-            ).parse
-            completion = parse_call(
-                model=judge_model,
-                messages=[
-                    {"role": "system", "content": sys_prompt},
-                    {"role": "user", "content": user_msg},
-                ],
-                temperature=0.1,
-                max_tokens=420,
-                response_format=VoiceJudgeVerdict,
-                extra_body={"reasoning": {"effort": "none"}},
-            )
-            msg = completion.choices[0].message if getattr(completion, "choices", None) else None
-            parsed = getattr(msg, "parsed", None) if msg is not None else None
-            if isinstance(parsed, BaseModel):
-                return parsed.model_dump(), ""
-            raw_content = getattr(msg, "content", None) if msg is not None else None
-            if isinstance(raw_content, str) and raw_content.strip():
-                verdict = extract_json_object(raw_content)
-                if verdict:
-                    return verdict, ""
+            beta_fn = getattr(getattr(getattr(client, "beta", None), "chat", None), "completions", None)
+            parse_call = getattr(parse_fn, "parse", None) or getattr(beta_fn, "parse", None)
+            if callable(parse_call):
+                completion = parse_call(
+                    model=judge_model,
+                    messages=[
+                        {"role": "system", "content": sys_prompt},
+                        {"role": "user", "content": user_msg},
+                    ],
+                    temperature=0.1,
+                    max_tokens=420,
+                    response_format=VoiceJudgeVerdict,
+                    extra_body={"reasoning": {"effort": "none"}},
+                )
+                msg = completion.choices[0].message if getattr(completion, "choices", None) else None
+                parsed = getattr(msg, "parsed", None) if msg is not None else None
+                if isinstance(parsed, BaseModel):
+                    return parsed.model_dump(), ""
+                raw_content = getattr(msg, "content", None) if msg is not None else None
+                if isinstance(raw_content, str) and raw_content.strip():
+                    verdict = extract_json_object(raw_content)
+                    if verdict:
+                        return verdict, ""
         except Exception as exc:
             _LOG.debug("OpenAI voice judge failed, falling back to urllib: %s", exc)
 
@@ -219,12 +221,9 @@ def _call_judge_api(
         max_tokens=420,
         temperature=0.1,
     )
-    ok, err = validate_http_url(req.full_url)
-    if not ok:
-        return None, err
     try:
-        with urllib.request.urlopen(req, timeout=timeout_s) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8"))
+        with urlopen_checked(req, timeout=timeout_s) as resp:
+            payload = json.loads(read_bounded(resp).decode("utf-8"))
         content = str((((payload.get("choices") or [{}])[0]).get("message") or {}).get("content") or "")
         verdict = extract_json_object(content)
         return (verdict, "") if verdict else (None, "invalid_json_response")

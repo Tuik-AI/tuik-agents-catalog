@@ -235,15 +235,18 @@ def _extract_location_text(item: dict[str, Any]) -> str:
     return str(raw or "").strip()
 
 
-def _unwrap_exa_candidate_item(item: dict[str, Any]) -> dict[str, Any]:
+def _find_exa_person_props(item: dict[str, Any]) -> dict[str, Any]:
     entities = item.get("entities")
     if not isinstance(entities, list):
-        return item
-    props: dict[str, Any] = {}
+        return {}
     for ent in entities:
         if isinstance(ent, dict) and ent.get("type") == "person" and isinstance(ent.get("properties"), dict):
-            props = ent["properties"]
-            break
+            return ent["properties"]
+    return {}
+
+
+def _unwrap_exa_candidate_item(item: dict[str, Any]) -> dict[str, Any]:
+    props = _find_exa_person_props(item)
     if not props:
         return item
     work = props.get("workHistory")
@@ -715,6 +718,50 @@ def _try_harvest_linkedin_search(
     return ep, round(total_est, 3), {"ok": True, "endpoint": ep, "data": {"items": all_rows}, "actual_cost_usd": round(total_actual, 6)}
 
 
+def _build_linkedin_web_query(clean_q: str, clean_name: str, clean_co: str) -> str:
+    if clean_name and clean_co:
+        return f'site:linkedin.com/in "{clean_name}" "{clean_co}"'
+    if clean_name:
+        return f'site:linkedin.com/in "{clean_name}"'
+    if clean_q:
+        return f"site:linkedin.com/in {clean_q}"
+    return ""
+
+
+def _parse_web_linkedin_row(
+    row: dict[str, Any],
+    *,
+    clean_name: str,
+    clean_co: str,
+    name_tokens: list[str],
+    seen: set[str],
+) -> dict[str, Any] | None:
+    raw_url = str(_first(row, "url", "link", "href", "linkedin_url", "profile_url")).strip()
+    m = _LI_URL_RE.search(raw_url)
+    if not m or "/in/" not in m.group(0).lower():
+        return None
+    li_url = m.group(0).rstrip("/")
+    li_low = li_url.lower()
+    if li_low in seen:
+        return None
+    title_txt = sanitize_untrusted_text(str(_first(row, "title", "name")), 140)
+    snip = sanitize_untrusted_text(str(_first(row, "snippet", "description", "summary")), 240)
+    slug = li_low.split("/in/", 1)[-1].split("/", 1)[0]
+    hay = f"{title_txt.lower()} {snip.lower()} {slug.replace('-', ' ')} {re.sub(r'[^a-z0-9]+', '', slug)}"
+    if name_tokens and not all(tok in hay for tok in name_tokens[:2]):
+        return None
+    seen.add(li_low)
+    parsed_name = clean_name or title_txt.split(" - ", 1)[0].split(" | ", 1)[0].strip()[:100]
+    parsed_title = title_txt.split(" - ", 1)[1].split(" | ", 1)[0].strip()[:120] if " - " in title_txt else ""
+    return {
+        "full_name": parsed_name,
+        "title": parsed_title,
+        "company_name": clean_co,
+        "linkedin_url": li_url,
+        "summary": snip,
+    }
+
+
 def _web_search_linkedin_candidates(
     query: str,
     *,
@@ -727,13 +774,8 @@ def _web_search_linkedin_candidates(
     clean_name = " ".join((full_name or "").split()).strip()
     clean_co = " ".join((company_name or "").split()).strip()
     clean_q = " ".join((query or "").split()).strip()
-    if clean_name and clean_co:
-        q = f'site:linkedin.com/in "{clean_name}" "{clean_co}"'
-    elif clean_name:
-        q = f'site:linkedin.com/in "{clean_name}"'
-    elif clean_q:
-        q = f"site:linkedin.com/in {clean_q}"
-    else:
+    q = _build_linkedin_web_query(clean_q, clean_name, clean_co)
+    if not q:
         return {"ok": True, "endpoint": "treg.web.search", "data": {"items": []}, "actual_cost_usd": 0.0}
 
     res = call_treg(
@@ -745,40 +787,20 @@ def _web_search_linkedin_candidates(
         timeout=12,
         thread_key=thread_key,
     )
-    if res.get("credits_exhausted"):
-        return res
-    if not res.get("ok"):
+    if res.get("credits_exhausted") or not res.get("ok"):
         return res
 
     name_tokens = [t for t in re.findall(r"[a-z]+", clean_name.lower()) if len(t) >= 2]
     items: list[dict[str, Any]] = []
     seen: set[str] = set()
     for row in _unwrap_rows(res.get("data"))[: max(5, lim)]:
-        raw_url = str(_first(row, "url", "link", "href", "linkedin_url", "profile_url")).strip()
-        m = _LI_URL_RE.search(raw_url)
-        if not m or "/in/" not in m.group(0).lower():
-            continue
-        li_url = m.group(0).rstrip("/")
-        if li_url.lower() in seen:
-            continue
-        title_txt = sanitize_untrusted_text(str(_first(row, "title", "name")), 140)
-        snip = sanitize_untrusted_text(str(_first(row, "snippet", "description", "summary")), 240)
-        slug = li_url.lower().split("/in/", 1)[-1].split("/", 1)[0]
-        hay = f"{title_txt.lower()} {snip.lower()} {slug.replace('-', ' ')} {re.sub(r'[^a-z0-9]+', '', slug)}"
-        if name_tokens and not all(tok in hay for tok in name_tokens[:2]):
-            continue
-        seen.add(li_url.lower())
-        parsed_name = clean_name or title_txt.split(" - ", 1)[0].split(" | ", 1)[0].strip()[:100]
-        parsed_title = title_txt.split(" - ", 1)[1].split(" | ", 1)[0].strip()[:120] if " - " in title_txt else ""
-        items.append({
-            "full_name": parsed_name,
-            "title": parsed_title,
-            "company_name": clean_co,
-            "linkedin_url": li_url,
-            "summary": snip,
-        })
-        if len(items) >= lim:
-            break
+        parsed = _parse_web_linkedin_row(
+            row, clean_name=clean_name, clean_co=clean_co, name_tokens=name_tokens, seen=seen
+        )
+        if parsed is not None:
+            items.append(parsed)
+            if len(items) >= lim:
+                break
     return {
         "ok": True,
         "endpoint": "treg.web.search",
@@ -787,18 +809,15 @@ def _web_search_linkedin_candidates(
     }
 
 
-def _execute_primary_linkedin_search(
+def _has_structured_linkedin_filters(
     f: dict[str, Any],
     *,
-    query: str = "",
-    company_name: str,
     full_name: str,
+    company_name: str,
     posted_on_linkedin: bool,
     recently_changed_jobs: bool,
-    thread_key: str,
-) -> tuple[str, float, dict[str, Any]]:
-    clean_query = " ".join((query or "").split()).strip()
-    has_structured_filters = bool(
+) -> bool:
+    return bool(
         full_name
         or company_name
         or f["dom"]
@@ -810,82 +829,81 @@ def _execute_primary_linkedin_search(
         or posted_on_linkedin
         or recently_changed_jobs
     )
-    if clean_query and not has_structured_filters:
-        est = round(0.007 + max(0, f["lim"] - 10) * 0.001, 4)
-        ep = "exa.people.search"
-        res = call_treg(
-            ep,
-            {"query": clean_query, "category": "people", "numResults": f["lim"]},
-            method="POST",
-            extra_headers={"X-Treg-Route-Max-Cost": "0.12"},
-            estimated_usd=est,
-            timeout=20,
-            thread_key=thread_key,
-        )
-        if res.get("credits_exhausted"):
-            return ep, est, res
-        if res.get("ok") and _unwrap_rows(res.get("data")):
-            return ep, est, res
-        # Fallback 1: treg.people.search ({q})
-        fb1 = call_treg(
-            "treg.people.search",
-            {"q": clean_query, "limit": f["lim"]},
-            method="POST",
-            extra_headers={"X-Treg-Route-Max-Cost": "0.10"},
-            estimated_usd=0.02,
-            timeout=15,
-            thread_key=thread_key,
-        )
-        if fb1.get("credits_exhausted"):
-            return "treg.people.search", 0.02, fb1
-        if fb1.get("ok") and _unwrap_rows(fb1.get("data")):
-            return "treg.people.search", 0.02, fb1
-        # Fallback 2: treg.web.search (site:linkedin.com/in)
-        fb2 = _web_search_linkedin_candidates(clean_query, lim=f["lim"], thread_key=thread_key)
-        if fb2.get("credits_exhausted") or (fb2.get("ok") and _unwrap_rows(fb2.get("data"))):
-            return "treg.web.search", 0.002, fb2
-        return ep, est, res
 
-    eff_f = f
-    if clean_query:
-        existing_kw = str(f.get("kw") or "").strip()
-        if clean_query.lower() not in existing_kw.lower():
-            eff_f = {**f, "kw": f"{existing_kw} {clean_query}".strip() if existing_kw else clean_query}
 
-    use_harvest = bool(
-        not full_name and (
-            posted_on_linkedin or recently_changed_jobs or eff_f["excl"] or eff_f["hc"] or eff_f["ind"]
-            or len(_clean_geo_locations(eff_f["locs"])) > 1 or len(eff_f["titles"]) > 1
-        )
-    )
-    if use_harvest:
-        harvest_res = _try_harvest_linkedin_search(
-            eff_f,
-            company_name=company_name,
-            posted_on_linkedin=posted_on_linkedin,
-            recently_changed_jobs=recently_changed_jobs,
-            thread_key=thread_key,
-        )
-        if harvest_res is not None:
-            return harvest_res
-        # Fallback cleanly to routed treg.people.search (27 providers) if HarvestAPI errored or returned 0 rows
-    payload = _build_people_search_payload(
-        lim=eff_f["lim"], full_name=full_name, eff_titles=eff_f["titles"], dom=eff_f["dom"],
-        eff_locs=eff_f["locs"], eff_kw=eff_f["kw"], company_name=company_name,
-    )
-    est = round(0.01 + 0.0008 * eff_f["lim"], 4)
-    ep = "treg.people.search"
+def _search_semantic_query_waterfall(clean_query: str, lim: int, thread_key: str) -> tuple[str, float, dict[str, Any]]:
+    est = round(0.007 + max(0, lim - 10) * 0.001, 4)
+    ep = "exa.people.search"
     res = call_treg(
-        ep, payload, method="POST",
-        extra_headers={"X-Treg-Route-Strict-Filters": "1", "X-Treg-Route-Max-Cost": "0.10"},
-        estimated_usd=est, timeout=(15 if use_harvest else 20), thread_key=thread_key,
+        ep,
+        {"query": clean_query, "category": "people", "numResults": lim},
+        method="POST",
+        extra_headers={"X-Treg-Route-Max-Cost": "0.12"},
+        estimated_usd=est,
+        timeout=20,
+        thread_key=thread_key,
     )
-    if res.get("credits_exhausted"):
-        return ep, est, res
-    if res.get("ok") and _unwrap_rows(res.get("data")):
+    if res.get("credits_exhausted") or (res.get("ok") and _unwrap_rows(res.get("data"))):
         return ep, est, res
 
-    # Waterfall fallback when structured search returned 0 or errored: Exa semantic -> treg.web.search
+    # Fallback 1: treg.people.search ({q})
+    fb1 = call_treg(
+        "treg.people.search",
+        {"q": clean_query, "limit": lim},
+        method="POST",
+        extra_headers={"X-Treg-Route-Max-Cost": "0.10"},
+        estimated_usd=0.02,
+        timeout=15,
+        thread_key=thread_key,
+    )
+    if fb1.get("credits_exhausted") or (fb1.get("ok") and _unwrap_rows(fb1.get("data"))):
+        return "treg.people.search", 0.02, fb1
+
+    # Fallback 2: treg.web.search (site:linkedin.com/in)
+    fb2 = _web_search_linkedin_candidates(clean_query, lim=lim, thread_key=thread_key)
+    if fb2.get("credits_exhausted") or (fb2.get("ok") and _unwrap_rows(fb2.get("data"))):
+        return "treg.web.search", 0.002, fb2
+    return ep, est, res
+
+
+def _merge_query_into_filters(f: dict[str, Any], clean_query: str) -> dict[str, Any]:
+    if not clean_query:
+        return f
+    existing_kw = str(f.get("kw") or "").strip()
+    if clean_query.lower() in existing_kw.lower():
+        return f
+    merged_kw = f"{existing_kw} {clean_query}".strip() if existing_kw else clean_query
+    return {**f, "kw": merged_kw}
+
+
+def _should_use_harvest_search(
+    eff_f: dict[str, Any],
+    *,
+    full_name: str,
+    posted_on_linkedin: bool,
+    recently_changed_jobs: bool,
+) -> bool:
+    if full_name:
+        return False
+    return bool(
+        posted_on_linkedin
+        or recently_changed_jobs
+        or eff_f["excl"]
+        or eff_f["hc"]
+        or eff_f["ind"]
+        or len(_clean_geo_locations(eff_f["locs"])) > 1
+        or len(eff_f["titles"]) > 1
+    )
+
+
+def _search_structured_fallbacks(
+    eff_f: dict[str, Any],
+    *,
+    full_name: str,
+    company_name: str,
+    thread_key: str,
+) -> tuple[str, float, dict[str, Any]] | None:
+    """Waterfall fallback when structured search returned 0 or errored: Exa semantic -> treg.web.search."""
     fb_q = " ".join(
         p for p in (full_name, " ".join(eff_f["titles"][:3]), company_name or eff_f["dom"], eff_f["kw"], " ".join(eff_f["locs"][:2])) if p
     ).strip()
@@ -899,9 +917,7 @@ def _execute_primary_linkedin_search(
             timeout=15,
             thread_key=thread_key,
         )
-        if exa_res.get("credits_exhausted"):
-            return "exa.people.search", 0.01, exa_res
-        if exa_res.get("ok") and _unwrap_rows(exa_res.get("data")):
+        if exa_res.get("credits_exhausted") or (exa_res.get("ok") and _unwrap_rows(exa_res.get("data"))):
             return "exa.people.search", 0.01, exa_res
     if full_name or fb_q:
         web_res = _web_search_linkedin_candidates(
@@ -909,7 +925,61 @@ def _execute_primary_linkedin_search(
         )
         if web_res.get("credits_exhausted") or (web_res.get("ok") and _unwrap_rows(web_res.get("data"))):
             return "treg.web.search", 0.002, web_res
-    return ep, est, res
+    return None
+
+
+def _execute_primary_linkedin_search(
+    f: dict[str, Any],
+    *,
+    query: str = "",
+    company_name: str,
+    full_name: str,
+    posted_on_linkedin: bool,
+    recently_changed_jobs: bool,
+    thread_key: str,
+) -> tuple[str, float, dict[str, Any]]:
+    clean_query = " ".join((query or "").split()).strip()
+    if clean_query and not _has_structured_linkedin_filters(
+        f,
+        full_name=full_name,
+        company_name=company_name,
+        posted_on_linkedin=posted_on_linkedin,
+        recently_changed_jobs=recently_changed_jobs,
+    ):
+        return _search_semantic_query_waterfall(clean_query, f["lim"], thread_key)
+
+    eff_f = _merge_query_into_filters(f, clean_query)
+    use_harvest = _should_use_harvest_search(
+        eff_f, full_name=full_name, posted_on_linkedin=posted_on_linkedin, recently_changed_jobs=recently_changed_jobs
+    )
+    if use_harvest:
+        harvest_res = _try_harvest_linkedin_search(
+            eff_f,
+            company_name=company_name,
+            posted_on_linkedin=posted_on_linkedin,
+            recently_changed_jobs=recently_changed_jobs,
+            thread_key=thread_key,
+        )
+        if harvest_res is not None:
+            return harvest_res
+        # Fallback cleanly to routed treg.people.search (27 providers) if HarvestAPI errored or returned 0 rows
+
+    payload = _build_people_search_payload(
+        lim=eff_f["lim"], full_name=full_name, eff_titles=eff_f["titles"], dom=eff_f["dom"],
+        eff_locs=eff_f["locs"], eff_kw=eff_f["kw"], company_name=company_name,
+    )
+    est = round(0.01 + 0.0008 * eff_f["lim"], 4)
+    ep = "treg.people.search"
+    res = call_treg(
+        ep, payload, method="POST",
+        extra_headers={"X-Treg-Route-Strict-Filters": "1", "X-Treg-Route-Max-Cost": "0.10"},
+        estimated_usd=est, timeout=(15 if use_harvest else 20), thread_key=thread_key,
+    )
+    if res.get("credits_exhausted") or (res.get("ok") and _unwrap_rows(res.get("data"))):
+        return ep, est, res
+
+    fallback = _search_structured_fallbacks(eff_f, full_name=full_name, company_name=company_name, thread_key=thread_key)
+    return fallback if fallback is not None else (ep, est, res)
 
 
 def linkedin_candidate_search(
@@ -1548,6 +1618,50 @@ def _check_enrichment_preconditions(
     return None
 
 
+def _extract_candidate_enrichment_identity(c: dict[str, Any]) -> tuple[str, str, str, str, str, str]:
+    full_name = str(c.get("full_name") or f"{c.get('first_name', '')} {c.get('last_name', '')}".strip()).strip()
+    parts = full_name.split()
+    first = str(c.get("first_name") or (parts[0] if parts else "")).strip()
+    last = str(c.get("last_name") or (" ".join(parts[1:]) if len(parts) > 1 else "")).strip()
+    dom = normalize_domain(str(c.get("company_domain") or ""))
+    li = str(c.get("linkedin_url") or "").strip()
+    ckey = make_identity_key("candidate", linkedin_url=li, domain=dom, full_name=full_name, email=str(c.get("email") or ""))
+    return full_name, first, last, dom, li, ckey
+
+
+def _resolve_missing_linkedin_via_web(
+    c: dict[str, Any],
+    *,
+    full_name: str,
+    dom: str,
+    li: str,
+    ckey: str,
+    deadline: float,
+    credits_stop: threading.Event,
+    thread_key: str,
+) -> tuple[str, str, dict[str, Any] | None]:
+    """Waterfall before giving up on missing identifiers: resolve LinkedIn URL via treg.web.search."""
+    if dom or li or c.get("email") or len(full_name.split()) < 2 or credits_stop.is_set() or time.monotonic() >= deadline:
+        return li, ckey, None
+    comp_hint = str(c.get("current_company") or c.get("company") or c.get("company_name") or "").strip()
+    web_res = _web_search_linkedin_candidates(
+        f"{full_name} {comp_hint}".strip(),
+        full_name=full_name,
+        company_name=comp_hint,
+        lim=3,
+        thread_key=thread_key,
+    )
+    if web_res.get("credits_exhausted"):
+        credits_stop.set()
+        return li, ckey, web_res
+    web_rows = _unwrap_rows(web_res.get("data")) if web_res.get("ok") else []
+    if web_rows and web_rows[0].get("linkedin_url"):
+        li = str(web_rows[0]["linkedin_url"]).strip()
+        c["linkedin_url"] = li
+        ckey = make_identity_key("candidate", linkedin_url=li, domain=dom, full_name=full_name, email=str(c.get("email") or ""))
+    return li, ckey, None
+
+
 def _enrich_single_candidate(
     cand_in: dict[str, Any],
     *,
@@ -1563,32 +1677,14 @@ def _enrich_single_candidate(
     c = dict(cand_in)
     delta = dict.fromkeys(_ENRICH_STAT_KEYS, 0)
     delta["total"] = 1
-    full_name = str(c.get("full_name") or f"{c.get('first_name', '')} {c.get('last_name', '')}".strip()).strip()
-    parts = full_name.split()
-    first = str(c.get("first_name") or (parts[0] if parts else "")).strip()
-    last = str(c.get("last_name") or (" ".join(parts[1:]) if len(parts) > 1 else "")).strip()
-    dom = normalize_domain(str(c.get("company_domain") or ""))
-    li = str(c.get("linkedin_url") or "").strip()
-    ckey = make_identity_key("candidate", linkedin_url=li, domain=dom, full_name=full_name, email=str(c.get("email") or ""))
+    full_name, first, last, dom, li, ckey = _extract_candidate_enrichment_identity(c)
 
-    # Waterfall before giving up on missing identifiers: resolve LinkedIn URL via treg.web.search if full_name (+ company) is known
-    if not dom and not li and not c.get("email") and full_name and len(full_name.split()) >= 2 and not credits_stop.is_set() and time.monotonic() < deadline:
-        comp_hint = str(c.get("current_company") or c.get("company") or c.get("company_name") or "").strip()
-        web_res = _web_search_linkedin_candidates(
-            f"{full_name} {comp_hint}".strip(),
-            full_name=full_name,
-            company_name=comp_hint,
-            lim=3,
-            thread_key=thread_key,
-        )
-        if web_res.get("credits_exhausted"):
-            credits_stop.set()
-            return c, delta, web_res
-        web_rows = _unwrap_rows(web_res.get("data")) if web_res.get("ok") else []
-        if web_rows and web_rows[0].get("linkedin_url"):
-            li = str(web_rows[0]["linkedin_url"]).strip()
-            c["linkedin_url"] = li
-            ckey = make_identity_key("candidate", linkedin_url=li, domain=dom, full_name=full_name, email=str(c.get("email") or ""))
+    li, ckey, web_err = _resolve_missing_linkedin_via_web(
+        c, full_name=full_name, dom=dom, li=li, ckey=ckey,
+        deadline=deadline, credits_stop=credits_stop, thread_key=thread_key,
+    )
+    if web_err is not None:
+        return c, delta, web_err
 
     early = _check_enrichment_preconditions(
         c, li=li, dom=dom, ckey=ckey, find_email=find_email, find_phone=find_phone,

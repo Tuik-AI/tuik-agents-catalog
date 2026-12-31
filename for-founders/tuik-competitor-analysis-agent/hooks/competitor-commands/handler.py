@@ -26,7 +26,7 @@ COMMAND_MENU: tuple[tuple[str, str], ...] = (
 )
 
 HELP_MESSAGE = (
-    "🎯 *Competitor Analysis Agent Commands*\n\n"
+    "🎯 **Competitor Analysis Agent Commands**\n\n"
     + "\n".join(f"• /{cmd}: {desc}" for cmd, desc in COMMAND_MENU)
     + "\n\nOr just chat naturally anytime. Share your brand, name a competitor, or ask for a teardown."
 )

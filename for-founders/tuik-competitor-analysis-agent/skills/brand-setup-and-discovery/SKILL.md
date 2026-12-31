@@ -24,7 +24,7 @@ Follow this workflow whenever a user wants to add or manage their own brands (up
 3. Group discovered candidates clearly into:
    - **Direct Competitors:** Brands offering a similar product/service to the same target customer.
    - **Indirect Competitors:** Brands solving the same customer problem with a different approach or product category.
-3. Ask which competitors they want to track under their active brand and save them via `competitor_brand_focus(action="add_competitor", ...)`.
+4. Ask which competitors they want to track under their active brand and save them via `competitor_brand_focus(action="add_competitor", ...)`.
 
 ## 3. Analyze Competitors' Business Structures
 When enriching a specific competitor via `competitor_discover(competitor_name=..., competitor_domain=..., auto_save_top=True)`:

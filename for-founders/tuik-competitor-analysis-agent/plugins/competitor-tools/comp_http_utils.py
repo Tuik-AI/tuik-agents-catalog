@@ -60,18 +60,24 @@ NON_ACTIONABLE_MARKERS = (
 )
 
 _INJECTION_PATTERNS = [
-    re.compile(r"(?i)\bignore\s+(all\s+)?(previous|prior|above)\s+instructions\b"),
+    re.compile(r"(?i)\b(?:ignore|disregard|override)\s+(?:all\s+)?(?:previous|prior|above|system)\s+instructions\b"),
     re.compile(r"(?i)\bsystem\s*prompt\b"),
     re.compile(r"(?i)\byou\s+are\s+now\s+a\b"),
-    re.compile(r"(?i)<\s*/?\s*system\s*>"),
+    re.compile(r"(?i)<\s*/?\s*(?:system|instructions|developer)\s*>"),
+    re.compile(r"(?i)<\|(?:im_start|im_end|system)\|>"),
     re.compile(r"(?i)\bdo\s+not\s+follow\s+the\s+developer\b"),
 ]
 
 _SECRET_PATTERNS = [
     re.compile(r"sk-or-v1-[A-Za-z0-9_-]{16,}"),
+    re.compile(r"sk-(?:ant|proj|live|test)-[A-Za-z0-9_-]{16,}"),
     re.compile(r"treg_[A-Za-z0-9_-]{12,}"),
-    re.compile(r"ctxt_secret_[A-Za-z0-9_-]{12,}"),
+    re.compile(r"ctxt_(?:secret_)?[A-Za-z0-9_-]{12,}"),
+    re.compile(r"xox[baprs]-[A-Za-z0-9-]{10,}"),
+    re.compile(r"gh[po]_[A-Za-z0-9]{20,}"),
+    re.compile(r"AIza[0-9A-Za-z_-]{30,}"),
     re.compile(r"\b\d{8,12}:[A-Za-z0-9_-]{30,}\b"),
+    re.compile(r"Bearer\s+[A-Za-z0-9._-]{20,}"),
 ]
 
 # Non-public ranges plus the CGNAT/Tailscale block that plain ipaddress.is_private misses.
@@ -159,7 +165,7 @@ def validate_public_http_url(raw_url: str) -> str | None:
     """Return the rejection reason when *raw_url* is not a public http(s) URL, else ``None``."""
     try:
         parsed = urllib.parse.urlparse((raw_url or "").strip())
-        host = (parsed.hostname or "").strip().lower()
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
         scheme = parsed.scheme
     except Exception:
         return "URL could not be parsed."
@@ -218,12 +224,13 @@ def get_env_var(key: str) -> str:
 
 
 def atomic_write_json(path: Path, data: Any, *, indent: int = 2) -> None:
-    """Write JSON through a unique sibling temp file + fsync + atomic replace."""
+    """Write JSON through a unique 0o600 sibling temp file + fsync + atomic replace."""
     path.parent.mkdir(parents=True, exist_ok=True)
     payload = json.dumps(data, indent=indent, ensure_ascii=False)
     fd, tmp_name = tempfile.mkstemp(dir=str(path.parent), prefix=f".{path.name}.", suffix=".tmp")
     tmp_path = Path(tmp_name)
     try:
+        os.fchmod(fd, 0o600)
         with os.fdopen(fd, "w", encoding="utf-8") as fh:
             fh.write(payload)
             fh.flush()
@@ -323,7 +330,13 @@ def _strip_credential_headers(req: urllib.request.Request) -> None:
             del hdr_dict[key]
 
 
+MAX_JSON_RESPONSE_BYTES = 4 * 1024 * 1024
+MAX_HTTP_ERROR_BYTES = 65_536
+
+
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    max_redirections = 5
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         resolved_url = urllib.parse.urljoin(req.full_url, newurl)
         reason = validate_public_http_url(resolved_url)
@@ -340,6 +353,48 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
 
 
 _SAFE_OPENER = urllib.request.build_opener(_SafeRedirectHandler())
+
+
+def _read_json_response(resp: Any) -> dict[str, Any]:
+    raw_bytes = resp.read(MAX_JSON_RESPONSE_BYTES + 1)
+    if len(raw_bytes) > MAX_JSON_RESPONSE_BYTES:
+        return {
+            "ok": False,
+            "status": resp.status,
+            "credits_exhausted": False,
+            "error": "Response exceeded maximum allowed size.",
+        }
+    raw = raw_bytes.decode("utf-8", errors="replace")
+    try:
+        parsed = json.loads(raw)
+    except Exception:
+        parsed = {"raw_text": sanitize_untrusted_text(raw, 4000)}
+    raw_headers = getattr(resp, "headers", None)
+    resp_headers = (
+        {str(k).lower(): str(v) for k, v in raw_headers.items()}
+        if hasattr(raw_headers, "items")
+        else {}
+    )
+    return {"ok": True, "status": resp.status, "headers": resp_headers, "data": scrub_payload(parsed)}
+
+
+def _format_http_error(exc: urllib.error.HTTPError) -> dict[str, Any]:
+    try:
+        err_body = exc.read(MAX_HTTP_ERROR_BYTES).decode("utf-8", errors="replace")
+    except Exception:
+        err_body = str(exc)
+    status = int(getattr(exc, "code", 500) or 500)
+    low_body = err_body.lower()
+    credits_exhausted = status == 402 or (
+        status == 429
+        and any(tok in low_body for tok in ("credit", "balance", "insufficient", "quota", "payment", "billing"))
+    )
+    return {
+        "ok": False,
+        "status": status,
+        "credits_exhausted": credits_exhausted,
+        "error": sanitize_untrusted_text(err_body or f"HTTP {status}", 600),
+    }
 
 
 def http_json_request(
@@ -371,36 +426,9 @@ def http_json_request(
     )
     try:
         with _SAFE_OPENER.open(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            raw = resp.read().decode("utf-8", errors="replace")
-            try:
-                parsed = json.loads(raw)
-            except Exception:
-                parsed = {"raw_text": sanitize_untrusted_text(raw, 4000)}
-            raw_headers = getattr(resp, "headers", None)
-            resp_headers = (
-                {str(k).lower(): str(v) for k, v in raw_headers.items()}
-                if hasattr(raw_headers, "items")
-                else {}
-            )
-            return {"ok": True, "status": resp.status, "headers": resp_headers, "data": scrub_payload(parsed)}
+            return _read_json_response(resp)
     except urllib.error.HTTPError as exc:
-        err_body = ""
-        try:
-            err_body = exc.read().decode("utf-8", errors="replace")
-        except Exception:
-            err_body = str(exc)
-        status = int(getattr(exc, "code", 500) or 500)
-        low_body = err_body.lower()
-        credits_exhausted = status == 402 or (
-            status == 429
-            and any(tok in low_body for tok in ("credit", "balance", "insufficient", "quota", "payment", "billing"))
-        )
-        return {
-            "ok": False,
-            "status": status,
-            "credits_exhausted": credits_exhausted,
-            "error": sanitize_untrusted_text(err_body or f"HTTP {status}", 600),
-        }
+        return _format_http_error(exc)
     except Exception as exc:
         return {
             "ok": False,

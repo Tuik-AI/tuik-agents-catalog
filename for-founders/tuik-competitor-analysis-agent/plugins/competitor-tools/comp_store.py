@@ -46,15 +46,18 @@ def _state_lock(path: Path | None = None):
             finally:
                 _LOCK_STATE.depth = depth
             return
-        with lock_path.open("a+", encoding="utf-8") as fh:
-            fcntl.flock(fh.fileno(), fcntl.LOCK_EX)
+        fd = os.open(lock_path, os.O_RDWR | os.O_CREAT, 0o600)
+        try:
+            fcntl.flock(fd, fcntl.LOCK_EX)
             _LOCK_STATE.depth = 1
             try:
                 yield
             finally:
                 _LOCK_STATE.depth = 0
                 with contextlib.suppress(Exception):
-                    fcntl.flock(fh.fileno(), fcntl.LOCK_UN)
+                    fcntl.flock(fd, fcntl.LOCK_UN)
+        finally:
+            os.close(fd)
 
 
 def _utc_now() -> str:
@@ -476,6 +479,39 @@ def _clean_brand_name(name: str, domain: str) -> str:
     return clean_name
 
 
+def _find_existing_brand(brands: list[dict[str, Any]], clean_name: str, clean_dom: str) -> dict[str, Any] | None:
+    return (
+        _match_brand(brands, clean_name, allow_fuzzy=False)
+        or (_match_brand(brands, clean_dom, allow_fuzzy=False) if clean_dom else None)
+        or next((b for b in brands if _is_same_brand(b, clean_name, clean_dom)), None)
+    )
+
+
+def _insert_or_replace_brand(
+    state: dict[str, Any],
+    brands: list[dict[str, Any]],
+    new_brand: dict[str, Any],
+    *,
+    replace_slot: int | None,
+    set_focus: bool,
+) -> list[dict[str, Any]]:
+    slot_num = int(replace_slot) if replace_slot in (1, 2, 3) else 0
+    if slot_num > 0 and len(brands) >= slot_num:
+        idx = slot_num - 1
+        replaced_id = brands[idx].get("id")
+        new_brand["slot"] = slot_num
+        brands[idx] = new_brand
+        if state.get("active_brand_id") == replaced_id or set_focus:
+            state["active_brand_id"] = new_brand["id"]
+        return brands
+    new_brand["slot"] = len(brands) + 1
+    brands.append(new_brand)
+    brands = _reassign_slots(brands)
+    if set_focus or len(brands) == 1:
+        state["active_brand_id"] = new_brand["id"]
+    return brands
+
+
 def add_or_update_brand(
     name: str,
     domain: str = "",
@@ -499,11 +535,7 @@ def add_or_update_brand(
         state = load_state()
         brands = _reassign_slots(state.get("brands") or [])
 
-        existing = (
-            _match_brand(brands, clean_name, allow_fuzzy=False)
-            or (_match_brand(brands, clean_dom, allow_fuzzy=False) if clean_dom else None)
-            or next((b for b in brands if _is_same_brand(b, clean_name, clean_dom)), None)
-        )
+        existing = _find_existing_brand(brands, clean_name, clean_dom)
         if existing:
             _apply_brand_fields(
                 existing,
@@ -537,22 +569,9 @@ def add_or_update_brand(
             }
 
         new_brand = _new_brand(clean_name, clean_dom, description, icp, linkedin_url, x_handle)
-        slot_num = int(replace_slot) if replace_slot in (1, 2, 3) else 0
-        replacing = slot_num > 0 and len(brands) >= slot_num
-        if replacing:
-            idx = slot_num - 1
-            replaced_id = brands[idx].get("id")
-            new_brand["slot"] = slot_num
-            brands[idx] = new_brand
-            if state.get("active_brand_id") == replaced_id or set_focus:
-                state["active_brand_id"] = new_brand["id"]
-        else:
-            new_brand["slot"] = len(brands) + 1
-            brands.append(new_brand)
-            brands = _reassign_slots(brands)
-            if set_focus or len(brands) == 1:
-                state["active_brand_id"] = new_brand["id"]
-
+        brands = _insert_or_replace_brand(
+            state, brands, new_brand, replace_slot=replace_slot, set_focus=set_focus
+        )
         state["brands"] = brands
         save_state(state)
         return {

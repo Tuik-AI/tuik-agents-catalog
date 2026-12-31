@@ -235,32 +235,35 @@ def use_bag_from_stash(
     }
 
 
+def _parse_csv_bag_row(row_idx: int, cells: list[str]) -> tuple[tuple[str, str, float, str] | None, str | None]:
+    if len(cells) < 3:
+        return None, f"Row {row_idx}: expected at least pump_date, volume_oz, location."
+    if row_idx == 1 and cells[0].lower() in {"id", "bag_id", "bag", "pump_date", "pumpdate", "date"}:
+        return None, None
+    bid, pdate, raw_vol, loc = (cells[0], cells[1], cells[2], cells[3]) if len(cells) >= 4 else ("", cells[0], cells[1], cells[2])
+    try:
+        vol = float(raw_vol)
+    except ValueError:
+        return None, f"Row {row_idx}: invalid volume '{raw_vol}'."
+    return (bid, pdate, vol, loc), None
+
+
 def import_stash_csv(csv_text: str, *, now: datetime | None = None, path: Path | None = None) -> dict[str, Any]:
     ref_now = (now or datetime.now(UTC)).astimezone(UTC)
     lines = [ln for ln in (csv_text or "").splitlines() if ln.strip() and not ln.strip().startswith("#")]
     if not lines:
         return {"success": False, "error": "CSV text is empty."}
 
-    reader = csv.reader(io.StringIO("\n".join(lines)))
     added: list[dict[str, Any]] = []
     errors: list[str] = []
-    for row_idx, row in enumerate(reader, start=1):
-        cells = [c.strip() for c in row]
-        if len(cells) < 3:
-            errors.append(f"Row {row_idx}: expected at least pump_date, volume_oz, location.")
+    for row_idx, row in enumerate(csv.reader(io.StringIO("\n".join(lines))), start=1):
+        parsed, err = _parse_csv_bag_row(row_idx, [c.strip() for c in row])
+        if err:
+            errors.append(err)
             continue
-        first_low = cells[0].lower()
-        if row_idx == 1 and first_low in {"id", "bag_id", "bag", "pump_date", "pumpdate", "date"}:
+        if parsed is None:
             continue
-        if len(cells) >= 4:
-            bid, pdate, raw_vol, loc = cells[0], cells[1], cells[2], cells[3]
-        else:
-            bid, pdate, raw_vol, loc = "", cells[0], cells[1], cells[2]
-        try:
-            vol = float(raw_vol)
-        except ValueError:
-            errors.append(f"Row {row_idx}: invalid volume '{raw_vol}'.")
-            continue
+        bid, pdate, vol, loc = parsed
         res = add_bag_to_stash(pump_date=pdate, location=loc, volume_oz=vol, bag_id=bid, now=ref_now, path=path)
         if res.get("success"):
             added.append(res["bag"])
@@ -438,6 +441,34 @@ def audit_stash(
     return result
 
 
+def _allocate_fifo_day(
+    usable: list[dict[str, Any]],
+    remaining: dict[str, float],
+    target: float,
+    day_idx: int,
+    ref_now: datetime,
+) -> dict[str, Any]:
+    needed = target
+    servings: list[dict[str, Any]] = []
+    for bag in usable:
+        if needed <= 1e-6:
+            break
+        avail = remaining.get(bag["id"], 0.0)
+        if avail <= 1e-6:
+            continue
+        used = round(min(avail, needed), 2)
+        servings.append({"bagId": bag["id"], "ouncesUsed": used, "location": bag["location"]})
+        remaining[bag["id"]] = round(avail - used, 2)
+        needed = round(needed - used, 2)
+    return {
+        "day": day_idx + 1,
+        "date": (ref_now + timedelta(days=day_idx)).date().isoformat(),
+        "servings": servings,
+        "totalOz": round(target - max(0.0, needed), 2),
+        "shortfallOz": round(max(0.0, needed), 2),
+    }
+
+
 def calculate_fifo_schedule(
     stash: list[dict[str, Any]] | None = None,
     daily_target_oz: float = 24.0,
@@ -453,13 +484,14 @@ def calculate_fifo_schedule(
     if target <= 0:
         return {"success": False, "error": "daily_target_oz must be greater than 0."}
 
-    source_bags = stash if stash else load_saved_stash(path)
-    bags, err = _parse_stash_bags(source_bags, ref_now)
+    bags, err = _parse_stash_bags(stash if stash else load_saved_stash(path), ref_now)
     if err:
         return {"success": False, "error": err}
 
-    usable = [bag for bag in bags if ref_now < _expires_at(bag["pumpDt"], bag["location"])]
-    usable.sort(key=lambda b: b["pumpDt"])
+    usable = sorted(
+        (bag for bag in bags if ref_now < _expires_at(bag["pumpDt"], bag["location"])),
+        key=lambda b: b["pumpDt"],
+    )
     if not usable:
         return {
             "success": True,
@@ -471,29 +503,7 @@ def calculate_fifo_schedule(
         }
 
     remaining = {b["id"]: float(b["volumeOz"]) for b in usable}
-    days: list[dict[str, Any]] = []
-    for day_idx in range(7):
-        day_date = (ref_now + timedelta(days=day_idx)).date().isoformat()
-        needed = target
-        servings: list[dict[str, Any]] = []
-        for bag in usable:
-            if needed <= 1e-6:
-                break
-            avail = remaining.get(bag["id"], 0.0)
-            if avail <= 1e-6:
-                continue
-            used = round(min(avail, needed), 2)
-            servings.append({"bagId": bag["id"], "ouncesUsed": used, "location": bag["location"]})
-            remaining[bag["id"]] = round(avail - used, 2)
-            needed = round(needed - used, 2)
-        days.append({
-            "day": day_idx + 1,
-            "date": day_date,
-            "servings": servings,
-            "totalOz": round(target - max(0.0, needed), 2),
-            "shortfallOz": round(max(0.0, needed), 2),
-        })
-
+    days = [_allocate_fifo_day(usable, remaining, target, day_idx, ref_now) for day_idx in range(7)]
     unallocated = [b["id"] for b in usable if remaining.get(b["id"], 0.0) > 1e-6]
     return {
         "success": True,

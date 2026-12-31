@@ -4,12 +4,11 @@ from __future__ import annotations
 
 import contextlib
 import json
-import os
 from typing import Any
 
 from li_config import cron_jobs_file
 import li_i18n
-from li_rules import MAX_USER_CRONS, is_active_cron, is_system_cron
+from li_rules import MAX_USER_CRONS, is_active_cron, is_system_cron, write_private_json
 
 _CRON_DOW_NAMES = {
     "0": "Sundays",
@@ -75,16 +74,7 @@ def format_schedule_display(raw_sched: Any) -> str:
 
 
 def _write_cron_payload(path: Any, data: dict[str, Any]) -> bool:
-    try:
-        path.parent.mkdir(parents=True, exist_ok=True)
-        tmp = path.with_suffix(".json.tmp")
-        fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(json.dumps(data, indent=2))
-        tmp.replace(path)
-    except OSError:
-        return False
-    return True
+    return write_private_json(path, data)
 
 
 def _pause_or_resume(

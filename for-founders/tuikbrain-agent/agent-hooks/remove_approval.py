@@ -168,30 +168,30 @@ def _load_tb_i18n(profile_dir: Path | None) -> Any | None:
         return None
 
 
+def _read_profile_lang(profile_dir: Path | None) -> str:
+    if profile_dir is None:
+        return ""
+    env_file = profile_dir / ".env"
+    if not env_file.is_file():
+        return ""
+    with contextlib.suppress(OSError):
+        for ln in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            s = ln.strip()
+            if s.startswith("TUIK_AGENT_LANG="):
+                return s.split("=", 1)[1].strip().strip("\"'")
+    return ""
+
+
 def _resolve_lang_code(profile_dir: Path | None = None, lang: str | None = None) -> str:
     raw = (lang or "").strip()
     if not raw:
-        try:
+        with contextlib.suppress(Exception):
             from agent.secret_scope import current_secret_scope
 
             raw = str((current_secret_scope() or {}).get("TUIK_AGENT_LANG") or "").strip()
-        except Exception:
-            raw = ""
-    if not raw:
-        raw = os.environ.get("TUIK_AGENT_LANG", "").strip()
-    if not raw and profile_dir is not None:
-        env_file = profile_dir / ".env"
-        if env_file.is_file():
-            with contextlib.suppress(OSError):
-                for ln in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
-                    s = ln.strip()
-                    if s.startswith("TUIK_AGENT_LANG="):
-                        raw = s.split("=", 1)[1].strip().strip("\"'")
-                        break
+    raw = raw or os.environ.get("TUIK_AGENT_LANG", "").strip() or _read_profile_lang(profile_dir)
     mod = _load_tb_i18n(profile_dir)
-    if mod is not None:
-        return str(mod.normalize_lang(raw))
-    return raw or "en-US"
+    return str(mod.normalize_lang(raw)) if mod is not None else (raw or "en-US")
 
 
 def _rm_label(key: str, profile_dir: Path | None = None, lang: str | None = None) -> str:
@@ -202,6 +202,11 @@ def _rm_label(key: str, profile_dir: Path | None = None, lang: str | None = None
         if val:
             return val
     return _DEFAULT_RM_BUTTONS[key]
+
+
+def _chat_matches(item: dict[str, Any], req_cid: str) -> bool:
+    item_cid = str(item.get("chat_id") or "").strip()
+    return not (req_cid and item_cid and item_cid != req_cid)
 
 
 def consume_unattached_pending(
@@ -218,14 +223,13 @@ def consume_unattached_pending(
     with _store_lock(path):
         now = time.time()
         items = _read_items(path)
-        candidates: list[dict[str, Any]] = []
-        for item in items:
-            if item.get("attached") or (now - float(item.get("created_at") or 0.0)) > max_age_s:
-                continue
-            item_cid = str(item.get("chat_id") or "").strip()
-            if req_cid and item_cid and item_cid != req_cid:
-                continue
-            candidates.append(item)
+        candidates = [
+            item
+            for item in items
+            if not item.get("attached")
+            and (now - float(item.get("created_at") or 0.0)) <= max_age_s
+            and _chat_matches(item, req_cid)
+        ]
         chosen = candidates[-cap:]
         if chosen:
             for item in chosen:
@@ -252,17 +256,16 @@ def pop_pending_removal(
         matched: dict[str, Any] | None = None
         remaining: list[dict[str, Any]] = []
         for item in items:
-            item_cid = str(item.get("chat_id") or "").strip()
-            cid_ok = not (req_cid and item_cid and item_cid != req_cid)
-            if (
+            is_match = (
                 matched is None
-                and cid_ok
+                and _chat_matches(item, req_cid)
                 and str(item.get("token") or "") == tok
                 and float(item.get("expires_at") or 0.0) > now
-            ):
+            )
+            if is_match:
                 matched = dict(item)
-                continue
-            remaining.append(item)
+            else:
+                remaining.append(item)
         if matched is not None:
             _write_items(path, remaining)
         return matched
@@ -306,6 +309,7 @@ def pending_external_actions_path(profile_dir: Path) -> Path:
 def consume_unattached_external_actions(
     profile_dir: Path,
     *,
+    chat_id: str = "",
     max_age_s: float = 240.0,
     limit: int = 2,
 ) -> list[dict[str, Any]]:
@@ -316,14 +320,17 @@ def consume_unattached_external_actions(
     path = pending_external_actions_path(profile_dir)
     if not path.exists():
         return []
+    req_cid = str(chat_id or "").strip()
     with _store_lock(path):
         now = time.time()
         items = _read_items(path)
-        candidates: list[dict[str, Any]] = []
-        for item in items:
-            if item.get("attached") or (now - float(item.get("created_at") or 0.0)) > max_age_s:
-                continue
-            candidates.append(item)
+        candidates = [
+            item
+            for item in items
+            if not item.get("attached")
+            and (now - float(item.get("created_at") or 0.0)) <= max_age_s
+            and _chat_matches(item, req_cid)
+        ]
         chosen = candidates[-cap:]
         if chosen:
             for item in chosen:

@@ -218,7 +218,6 @@ def _check_slop_and_bait(
     paragraphs: list[str],
     kind: str,
     fails: list[str],
-    warns: list[str],
 ) -> None:
     found_words, found_phrases, opener_hits = _collect_slop_hits(low, paragraphs)
     if found_words:
@@ -234,7 +233,7 @@ def _check_slop_and_bait(
     _check_short_form(raw, paragraphs, kind, fails)
 
 
-def _broetry_findings(raw: str, paragraphs: list[str]) -> tuple[int, float]:
+def _broetry_findings(paragraphs: list[str]) -> tuple[int, float]:
     single_sentence_short = [
         ("\n" not in p and len([s for s in SENTENCE_SPLIT_RE.split(p) if s.strip()]) <= 1 and len(p.split()) <= 14)
         for p in paragraphs
@@ -259,7 +258,7 @@ def _user_prefers_short_lines(voice_state: dict[str, Any] | None) -> bool:
         if isinstance(ex, dict):
             ex_paras = [p.strip() for p in re.split(r"\n\s*\n", str(ex.get("text") or "")) if p.strip()]
             if len(ex_paras) >= 6:
-                _, ex_ratio = _broetry_findings(str(ex.get("text") or ""), ex_paras)
+                _, ex_ratio = _broetry_findings(ex_paras)
                 if ex_ratio >= 0.55:
                     return True
     return False
@@ -269,13 +268,12 @@ def _check_broetry_and_variance(
     raw: str,
     paragraphs: list[str],
     kind: str,
-    fails: list[str],
     warns: list[str],
     voice_state: dict[str, Any] | None = None,
 ) -> None:
     prefers_short = _user_prefers_short_lines(voice_state)
     if kind == "post" and len(paragraphs) >= 6 and not prefers_short:
-        max_run, ratio = _broetry_findings(raw, paragraphs)
+        max_run, ratio = _broetry_findings(paragraphs)
         if max_run >= 6 or (len(paragraphs) >= 10 and ratio >= 0.80):
             warns.append(
                 "Many consecutive standalone one-line paragraphs — make sure each line builds naturally on the previous one."
@@ -313,7 +311,7 @@ def _check_punctuation_and_cadence(
     if not allow_emojis and _EMOJI_RE.search(raw):
         warns.append("Emojis detected, but your saved writing style prefers zero emojis.")
 
-    _check_broetry_and_variance(raw, paragraphs, kind, fails, warns, voice_state=voice_state)
+    _check_broetry_and_variance(raw, paragraphs, kind, warns, voice_state=voice_state)
     return em_dashes, hashtag_count
 
 
@@ -379,7 +377,7 @@ def check_linkedin_post(
     _check_originality(raw, prior_examples, allow_example_reuse, fails)
     _check_formatting_and_links(raw, kind, fails)
     hook_words, rehook_words, fold_chars = _check_hook_and_rehook(paragraphs, kind, hook_word_target, warns)
-    _check_slop_and_bait(raw, low, paragraphs, kind, fails, warns)
+    _check_slop_and_bait(raw, low, paragraphs, kind, fails)
     em_dashes, hashtag_count = _check_punctuation_and_cadence(
         raw, paragraphs, kind, allow_emojis, max_hashtags, fails, warns, voice_state=voice_state
     )

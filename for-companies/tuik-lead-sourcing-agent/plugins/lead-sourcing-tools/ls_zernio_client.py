@@ -16,7 +16,7 @@ from __future__ import annotations
 from typing import Any
 from urllib.parse import quote, urlencode
 
-from ls_http_utils import get_env_var, http_json_request, sanitize_untrusted_text
+from ls_http_utils import get_env_var, http_json_request, sanitize_untrusted_text, validate_public_http_url
 
 ZERNIO_BASE = "https://zernio.com/api/v1"
 ZERNIO_SETUP_URL = "https://zernio.link/marco-rodrigues"
@@ -252,6 +252,9 @@ def get_connect_url(
     if eff_scopes:
         query["scopes"] = eff_scopes
     if (redirect_url or "").strip():
+        url_err = validate_public_http_url(redirect_url.strip())
+        if url_err:
+            return {"ok": False, "message": f"Invalid redirect URL: {url_err}"}
         query["redirect_url"] = redirect_url.strip()
 
     res = _zernio_request(f"connect/{quote(plat, safe='')}", method="GET", query=query, platform_label=label)
@@ -306,6 +309,18 @@ def _resolve_account(platform: str, account_id: str = "") -> tuple[str, dict[str
     return str(chosen[0]["account_id"]), None
 
 
+def _extract_conversation_fields(conv: dict[str, Any]) -> list[str]:
+    fields = [
+        str(conv.get("participantId") or ""),
+        str(conv.get("participantUsername") or ""),
+        str(conv.get("participantName") or ""),
+    ]
+    for part in conv.get("participants") or []:
+        if isinstance(part, dict):
+            fields.extend(str(part.get(k) or "") for k in ("id", "username", "handle", "name"))
+    return [f.strip().lower().lstrip("@") for f in fields if f.strip()]
+
+
 def _match_conversation_for_recipient(platform: str, account_id: str, recipient_id: str) -> str:
     needle = (recipient_id or "").strip().lower().lstrip("@")
     if not needle:
@@ -324,24 +339,78 @@ def _match_conversation_for_recipient(platform: str, account_id: str, recipient_
         if not isinstance(conv, dict):
             continue
         cid = str(conv.get("_id") or conv.get("id") or conv.get("conversationId") or "").strip()
-        if not cid:
-            continue
-        fields = [
-            str(conv.get("participantId") or ""),
-            str(conv.get("participantUsername") or ""),
-            str(conv.get("participantName") or ""),
-        ]
-        for part in conv.get("participants") or []:
-            if isinstance(part, dict):
-                fields.extend([
-                    str(part.get("id") or ""),
-                    str(part.get("username") or ""),
-                    str(part.get("handle") or ""),
-                    str(part.get("name") or ""),
-                ])
-        if any(needle == f.strip().lower().lstrip("@") for f in fields if f.strip()):
+        if cid and needle in _extract_conversation_fields(conv):
             return cid
     return ""
+
+
+def _dispatch_dm_request(
+    *,
+    plat: str,
+    label: str,
+    target_account: str,
+    clean_msg: str,
+    conv_id: str,
+    pid: str,
+    cid: str,
+    recip: str,
+) -> dict[str, Any]:
+    if conv_id:
+        return _zernio_request(
+            f"inbox/conversations/{quote(conv_id, safe='')}/messages",
+            method="POST",
+            body={"accountId": target_account, "message": clean_msg},
+            platform_label=label,
+        )
+    if pid and cid:
+        return _zernio_request(
+            f"inbox/comments/{quote(pid, safe='')}/{quote(cid, safe='')}/private-reply",
+            method="POST",
+            body={"accountId": target_account, "message": clean_msg},
+            platform_label=label,
+        )
+    if recip:
+        return _zernio_request(
+            "inbox/messages",
+            method="POST",
+            body={"accountId": target_account, "platform": plat, "recipientId": recip, "message": clean_msg},
+            platform_label=label,
+        )
+    return {
+        "ok": False,
+        "message": "Provide a conversation_id, a recipient_id, or both post_id and comment_id to send a DM.",
+    }
+
+
+def _validate_dm_message(message: str) -> tuple[str, dict[str, Any] | None]:
+    clean_msg = (message or "").strip()
+    if not clean_msg:
+        return "", {"ok": False, "message": "Message text is required to send a DM."}
+    if len(clean_msg) > 2000:
+        return "", {"ok": False, "message": f"DM is {len(clean_msg)} characters. Keep direct messages under 2,000 characters."}
+    return clean_msg, None
+
+
+def _format_dm_response(
+    res: dict[str, Any],
+    *,
+    plat: str,
+    label: str,
+    target_account: str,
+    conv_id: str,
+) -> dict[str, Any]:
+    if not res.get("ok"):
+        return res
+    data = res.get("data") if isinstance(res.get("data"), dict) else {}
+    return {
+        "ok": True,
+        "action": "send_dm",
+        "platform": plat,
+        "platform_label": label,
+        "account_id": target_account,
+        "conversation_id": conv_id or str(data.get("conversationId") or ""),
+        "message_id": str(data.get("messageId") or data.get("_id") or data.get("id") or ""),
+    }
 
 
 def send_dm(
@@ -356,11 +425,9 @@ def send_dm(
 ) -> dict[str, Any]:
     plat = normalize_platform(platform or "linkedin")
     label = ALLOWED_PLATFORMS.get(plat, "social")
-    clean_msg = (message or "").strip()
-    if not clean_msg:
-        return {"ok": False, "message": "Message text is required to send a DM."}
-    if len(clean_msg) > 2000:
-        return {"ok": False, "message": f"DM is {len(clean_msg)} characters. Keep direct messages under 2,000 characters."}
+    clean_msg, msg_err = _validate_dm_message(message)
+    if msg_err is not None:
+        return msg_err
 
     target_account, err = _resolve_account(plat, account_id)
     if err is not None:
@@ -370,49 +437,20 @@ def send_dm(
     pid = (post_id or "").strip()
     cid = (comment_id or "").strip()
     recip = (recipient_id or "").strip()
-
     if not conv_id and recip and not (pid and cid):
         conv_id = _match_conversation_for_recipient(plat, target_account, recip)
 
-    if conv_id:
-        res = _zernio_request(
-            f"inbox/conversations/{quote(conv_id, safe='')}/messages",
-            method="POST",
-            body={"accountId": target_account, "message": clean_msg},
-            platform_label=label,
-        )
-    elif pid and cid:
-        res = _zernio_request(
-            f"inbox/comments/{quote(pid, safe='')}/{quote(cid, safe='')}/private-reply",
-            method="POST",
-            body={"accountId": target_account, "message": clean_msg},
-            platform_label=label,
-        )
-    elif recip:
-        res = _zernio_request(
-            "inbox/messages",
-            method="POST",
-            body={"accountId": target_account, "platform": plat, "recipientId": recip, "message": clean_msg},
-            platform_label=label,
-        )
-    else:
-        return {
-            "ok": False,
-            "message": "Provide a conversation_id, a recipient_id, or both post_id and comment_id to send a DM.",
-        }
-
-    if not res.get("ok"):
-        return res
-    data = res.get("data") if isinstance(res.get("data"), dict) else {}
-    return {
-        "ok": True,
-        "action": "send_dm",
-        "platform": plat,
-        "platform_label": label,
-        "account_id": target_account,
-        "conversation_id": conv_id or str(data.get("conversationId") or ""),
-        "message_id": str(data.get("messageId") or data.get("_id") or data.get("id") or ""),
-    }
+    res = _dispatch_dm_request(
+        plat=plat,
+        label=label,
+        target_account=target_account,
+        clean_msg=clean_msg,
+        conv_id=conv_id,
+        pid=pid,
+        cid=cid,
+        recip=recip,
+    )
+    return _format_dm_response(res, plat=plat, label=label, target_account=target_account, conv_id=conv_id)
 
 
 def send_comment(
@@ -462,38 +500,39 @@ def send_comment(
     }
 
 
-def publish_post(
-    *,
-    platform: str = "linkedin",
-    content: str = "",
-    mode: str = "now",
-    scheduled_for: str = "",
-    first_comment: str = "",
-    account_id: str = "",
-) -> dict[str, Any]:
-    plat = normalize_platform(platform or "linkedin")
-    label = ALLOWED_PLATFORMS.get(plat, "social")
+def _validate_publish_post_inputs(
+    plat: str,
+    label: str,
+    content: str,
+    mode: str,
+    scheduled_for: str,
+) -> tuple[str, str, dict[str, Any] | None]:
     clean_text = (content or "").strip()
     if not clean_text:
-        return {"ok": False, "message": "Post content cannot be empty."}
+        return "", "", {"ok": False, "message": "Post content cannot be empty."}
     max_len = 3000 if plat == "linkedin" else 4000
     if len(clean_text) > max_len:
-        return {"ok": False, "message": f"Post is {len(clean_text)} characters. {label}'s limit is {max_len:,}."}
-
+        return "", "", {"ok": False, "message": f"Post is {len(clean_text)} characters. {label}'s limit is {max_len:,}."}
     clean_mode = (mode or "now").strip().lower()
     if clean_mode not in {"draft", "now", "schedule"}:
-        return {"ok": False, "message": "mode must be 'draft', 'now', or 'schedule'."}
+        return "", "", {"ok": False, "message": "mode must be 'draft', 'now', or 'schedule'."}
     if clean_mode == "schedule" and not (scheduled_for or "").strip():
-        return {"ok": False, "message": "scheduled_for (ISO-8601 timestamp) is required when mode is 'schedule'."}
+        return "", "", {"ok": False, "message": "scheduled_for (ISO-8601 timestamp) is required when mode is 'schedule'."}
+    return clean_text, clean_mode, None
 
-    target_account, err = _resolve_account(plat, account_id)
-    if err is not None:
-        return err
 
+def _build_publish_post_payload(
+    *,
+    plat: str,
+    target_account: str,
+    clean_text: str,
+    clean_mode: str,
+    scheduled_for: str,
+    first_comment: str,
+) -> dict[str, Any]:
     platform_entry: dict[str, Any] = {"platform": plat, "accountId": target_account}
     if (first_comment or "").strip():
         platform_entry["platformSpecificData"] = {"firstComment": first_comment.strip()}
-
     payload: dict[str, Any] = {"content": clean_text, "platforms": [platform_entry]}
     if clean_mode == "now":
         payload["publishNow"] = True
@@ -501,12 +540,20 @@ def publish_post(
         payload["scheduledFor"] = scheduled_for.strip()
     else:
         payload["isDraft"] = True
+    return payload
 
-    res = _zernio_request("posts", method="POST", body=payload, platform_label=label)
-    if not res.get("ok"):
-        return res
-    raw_data = res.get("data") if isinstance(res.get("data"), dict) else {}
-    post = raw_data.get("post") if isinstance(raw_data.get("post"), dict) else raw_data
+
+def _format_published_post_response(
+    raw_data: Any,
+    *,
+    plat: str,
+    label: str,
+    target_account: str,
+    clean_mode: str,
+    scheduled_for: str,
+) -> dict[str, Any]:
+    data_dict = raw_data if isinstance(raw_data, dict) else {}
+    post = data_dict.get("post") if isinstance(data_dict.get("post"), dict) else data_dict
     platforms = post.get("platforms") or []
     post_url = str(platforms[0].get("platformPostUrl") or "") if platforms and isinstance(platforms[0], dict) else ""
     return {
@@ -520,6 +567,46 @@ def publish_post(
         "scheduled_for": str(post.get("scheduledFor") or scheduled_for or ""),
         "post_url": post_url,
     }
+
+
+def publish_post(
+    *,
+    platform: str = "linkedin",
+    content: str = "",
+    mode: str = "now",
+    scheduled_for: str = "",
+    first_comment: str = "",
+    account_id: str = "",
+) -> dict[str, Any]:
+    plat = normalize_platform(platform or "linkedin")
+    label = ALLOWED_PLATFORMS.get(plat, "social")
+    clean_text, clean_mode, val_err = _validate_publish_post_inputs(plat, label, content, mode, scheduled_for)
+    if val_err is not None:
+        return val_err
+
+    target_account, err = _resolve_account(plat, account_id)
+    if err is not None:
+        return err
+
+    payload = _build_publish_post_payload(
+        plat=plat,
+        target_account=target_account,
+        clean_text=clean_text,
+        clean_mode=clean_mode,
+        scheduled_for=scheduled_for,
+        first_comment=first_comment,
+    )
+    res = _zernio_request("posts", method="POST", body=payload, platform_label=label)
+    if not res.get("ok"):
+        return res
+    return _format_published_post_response(
+        res.get("data"),
+        plat=plat,
+        label=label,
+        target_account=target_account,
+        clean_mode=clean_mode,
+        scheduled_for=scheduled_for,
+    )
 
 
 def social_outreach(

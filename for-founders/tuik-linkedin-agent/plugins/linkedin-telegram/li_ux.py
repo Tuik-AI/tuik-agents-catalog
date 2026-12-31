@@ -128,6 +128,8 @@ def ensure_telegram_ux_hooks(adapter: Any, gateway: Any = None, app: Any = None)
     if adapter is None:
         return
     rt.LATEST_ADAPTER = adapter
+    if gateway is not None:
+        rt.LAST_GATEWAY = gateway
     if app is None:
         app = getattr(adapter, "_app", None)
 

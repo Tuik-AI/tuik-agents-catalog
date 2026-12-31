@@ -130,71 +130,41 @@ def static_rows_for(text: str, profile: dict[str, Any] | None = None, lang: str 
     return None
 
 
-def _select_contextual_rows(
-    reply_text: str,
-    user_message: str,
-    profile: dict[str, Any] | None,
-    loc: str,
-) -> list[list[dict[str, str]]] | None:
-    text = (reply_text or "").strip()
+_UI_CRITERIA = {
+    "dialect_choice": "ONLY if the coach is explicitly asking right now whether the learner wants British English or American English.",
+    "placement_offer": "ONLY if the coach is explicitly asking for the learner's English level (A1-C2) or offering to test their level right now.",
+    "after_activity": "ONLY if the coach just finished a quiz, placement test, vocabulary set, or feedback round and is explicitly offering next activity choices (practice, quiz, new words, or progress).",
+    "none": "Default for normal conversation turns, mid-quiz questions, mid-placement questions, vocabulary review questions, or any open-ended reply where buttons are not needed.",
+}
+_UI_INSTRUCTIONS = (
+    "Choose which inline Telegram button preset (if any) directly helps the learner respond to the English Coach's latest reply. "
+    "Default to 'none' on normal conversation turns, active quizzes, or open-ended questions. "
+    "Pick a preset ONLY when the coach is explicitly offering those exact quick-tap choices right now."
+)
+
+
+def _should_skip_contextual_buttons(text: str) -> bool:
     if not text or len(text) < 25:
-        return None
+        return True
     low = text.lower()
-    if "openrouter.ai/settings/credits" in low or any(
+    if "openrouter.ai/settings/credits" in low:
+        return True
+    return any(
         low.startswith(m)
         for key in ("new_head", "help", "stop", "deflection", "snag", "credits_out")
         for m in i18n.all_markers_for(key)
-    ):
-        return None
-
-    api_key = _leak_audit._resolve_openrouter_key()
-    if not api_key:
-        return None
-
-    suppressed = SUPPRESSED_MODE_FOR_PROMPT.get((user_message or "").strip(), "")
-    data = profile if isinstance(profile, dict) else {}
-    has_dialect = bool(data.get("dialect"))
-    has_level = bool(data.get("level"))
-
-    criteria = {
-        "dialect_choice": "ONLY if the coach is explicitly asking right now whether the learner wants British English or American English.",
-        "placement_offer": "ONLY if the coach is explicitly asking for the learner's English level (A1-C2) or offering to test their level right now.",
-        "after_activity": "ONLY if the coach just finished a quiz, placement test, vocabulary set, or feedback round and is explicitly offering next activity choices (practice, quiz, new words, or progress).",
-        "none": "Default for normal conversation turns, mid-quiz questions, mid-placement questions, vocabulary review questions, or any open-ended reply where buttons are not needed.",
-    }
-    instructions = (
-        "Choose which inline Telegram button preset (if any) directly helps the learner respond to the English Coach's latest reply. "
-        "Default to 'none' on normal conversation turns, active quizzes, or open-ended questions. "
-        "Pick a preset ONLY when the coach is explicitly offering those exact quick-tap choices right now."
     )
-    state_payload = f"Learner message:\n{(user_message or '')[:400]}\n\nCoach reply:\n{text[:2200]}"
-    answers = decision_api.call_decision_api(
-        api_key,
-        state_payload,
-        {"ui_mode": {"type": "choice", "criteria": criteria, "instructions": instructions}},
-        timeout=3.0,
-        title="English Coach UI Button Selector",
-    )
-    mode = decision_api.choice_value(answers, "ui_mode", min_confidence=0.60, default="none")
-    if not mode or mode == "none" or mode == suppressed:
-        return None
-    if mode == "dialect_choice" and has_dialect and "dialect" not in low and "british" not in low:
-        return None
-    if mode == "placement_offer" and has_level and "test" not in low and "level" not in low:
-        return None
 
+
+def _preset_rows_for_mode(mode: str, loc: str) -> list[list[dict[str, str]]] | None:
     presets: dict[str, list[list[dict[str, str]]]] = {
-        "dialect_choice": [
-            [
-                {"text": i18n.t("btn_uk", loc), "callback_data": "ec:act:dialect_uk"},
-                {"text": i18n.t("btn_us", loc), "callback_data": "ec:act:dialect_us"},
-            ],
-        ],
-        "placement_offer": [
-            [
-                {"text": i18n.t("btn_test_level", loc), "callback_data": "ec:act:test_level"},
-            ],
-        ],
+        "dialect_choice": [[
+            {"text": i18n.t("btn_uk", loc), "callback_data": "ec:act:dialect_uk"},
+            {"text": i18n.t("btn_us", loc), "callback_data": "ec:act:dialect_us"},
+        ]],
+        "placement_offer": [[
+            {"text": i18n.t("btn_test_level", loc), "callback_data": "ec:act:test_level"},
+        ]],
         "after_activity": [
             [
                 {"text": i18n.t("btn_practice", loc), "callback_data": "ec:act:practice"},
@@ -208,6 +178,41 @@ def _select_contextual_rows(
     }
     chosen = presets.get(mode)
     return cap_rows(chosen) if chosen else None
+
+
+def _select_contextual_rows(
+    reply_text: str,
+    user_message: str,
+    profile: dict[str, Any] | None,
+    loc: str,
+) -> list[list[dict[str, str]]] | None:
+    text = (reply_text or "").strip()
+    if _should_skip_contextual_buttons(text):
+        return None
+    api_key = _leak_audit._resolve_openrouter_key()
+    if not api_key:
+        return None
+
+    suppressed = SUPPRESSED_MODE_FOR_PROMPT.get((user_message or "").strip(), "")
+    state_payload = f"Learner message:\n{(user_message or '')[:400]}\n\nCoach reply:\n{text[:2200]}"
+    answers = decision_api.call_decision_api(
+        api_key,
+        state_payload,
+        {"ui_mode": {"type": "choice", "criteria": _UI_CRITERIA, "instructions": _UI_INSTRUCTIONS}},
+        timeout=3.0,
+        title="English Coach UI Button Selector",
+    )
+    mode = decision_api.choice_value(answers, "ui_mode", min_confidence=0.60, default="none")
+    if not mode or mode == "none" or mode == suppressed:
+        return None
+
+    low = text.lower()
+    data = profile if isinstance(profile, dict) else {}
+    if mode == "dialect_choice" and data.get("dialect") and "dialect" not in low and "british" not in low:
+        return None
+    if mode == "placement_offer" and data.get("level") and "test" not in low and "level" not in low:
+        return None
+    return _preset_rows_for_mode(mode, loc)
 
 
 def curated_rows_for(

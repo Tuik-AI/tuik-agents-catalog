@@ -9,7 +9,7 @@ version: 1.0.0
 Use this skill when the user taps `/enrich` or `/connect`, asks to look up a client or company, wants to connect an app, sync clients to a CRM or spreadsheet, check or book calendar meetings, pull meeting notes, or send an email. Keep all explanations simple and plain English with zero technical jargon.
 
 ## Supported Connected Apps (1-Click Sign-In)
-Always check live status first with `up_list_connections` (Upwork status appears right at the top). If Upwork is not connected yet or its session expired, call `up_connect_app(app="upwork")` or `up_upwork_auth_start()` to give the user a 1-tap Upwork sign-in button right inside Telegram (no SSH terminal needed). Tell them in simple plain English to tap the button, allow access on Upwork, and paste the resulting browser address back into chat (it finishes automatically, or you can call `up_upwork_auth_complete(redirect_url=...)` if needed). If any other app is not connected yet, call `up_connect_app(app=...)` and share the clean clickable 1-click sign-in link right in chat.
+Always check live status first with `up_list_connections` (Upwork status appears right at the top). If Upwork is not connected yet or its session expired, call `up_connect_app(app="upwork")` or `up_upwork_auth_start()` to give the user a 1-tap Upwork sign-in button right inside Telegram. Follow the exact plain-English guidance returned by the tool: on a local computer it finishes automatically in one click after tapping Allow (do NOT ask desktop users to copy or paste a link); only mention pasting the browser address back into chat if the tool indicates a remote server or phone fallback is needed (completing automatically on paste or via `up_upwork_auth_complete(redirect_url=...)`). If any other app is not connected yet, call `up_connect_app(app=...)` and share the clean clickable 1-click sign-in link right in chat.
 - **Upwork Account:** Upwork (`upwork`)
 - **Email:** Gmail (`gmail`), Outlook (`outlook`)
 - **CRMs, Spreadsheets and Docs:** HubSpot (`hubspot`), Pipedrive (`pipedrive`), Attio (`attio`), Salesforce (`salesforce`), Zoho (`zoho`), Notion (`notion`), Airtable (`airtable`), Google Sheets (`googlesheets`), Google Docs (`googledocs`)
@@ -31,7 +31,7 @@ Pull real client identities from up to four places without ever guessing:
 5. Pass the extracted `rooms`, `reviews`, or `transcripts` into `up_extract_contacts` to save clean deduplicated client records locally.
 
 ## Step 2: Look Up LinkedIn, Company Info, Email and Phone (`web_search` + `up_enrich_contacts`)
-- **Web-search-first LinkedIn and company lookup (just like Lead Sourcing):**
+- **Web-search-first LinkedIn and company lookup:**
   - For finding a client's LinkedIn profile or company page from a person name and/or company name, you can run free `web_search` directly (for example searching `"Name" "Company" site:linkedin.com/in` or `"Company" site:linkedin.com/company`) OR run `up_enrich_contacts(action="find_linkedin", contacts=[...])`, which automatically runs web search (`treg.web.search`) plus Treg Smart Router fallback for both people and company-only client names.
   - When a client only has a first name + initial (like *"Tristan L"*) and no company name, do not guess a stranger; check contracts, messages, or invoices for a company name or last name first, or tell the user clearly that a last name or company name is needed.
 - **Work email, phone, and company enrichment (`up_enrich_contacts`):**

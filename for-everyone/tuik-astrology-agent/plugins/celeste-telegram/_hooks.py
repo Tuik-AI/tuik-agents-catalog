@@ -7,10 +7,12 @@ from typing import Any
 
 from . import _i18n as i18n
 from . import _runtime as runtime
+from . import _status as _status_mod  # noqa: F401
 from ._commands import COMMAND_HANDLERS, command_name, event_text, reg_cmd_stub
-from ._constants import CELESTE_PROFILE, PROFILE_DIR, TOOL_PHASE_LABELS
+from ._constants import CELESTE_PROFILE, PROFILE_DIR, SECRET_RE, TOOL_PHASE_LABELS
 from ._status import (
     clear_slow_status,
+    get_active_busy_status,
     mark_tool_finished,
     mark_tool_started,
     record_gateway_loop,
@@ -170,6 +172,67 @@ def chat_for_session(session_id: str, session_key: str = "") -> str:
     return ""
 
 
+def _remember_user_msg(chat_id: str, text: str) -> None:
+    if chat_id and text:
+        runtime.LAST_USER_MSG[chat_id] = SECRET_RE.sub("«redacted-secret»", text)[:1000]
+
+
+def _prepare_dispatch_context(
+    gateway: Any,
+    event: Any,
+    source: Any,
+    text: str,
+    session_store: Any = None,
+) -> tuple[str, Any, dict[str, Any] | None]:
+    record_gateway_loop()
+    runtime.LAST_GATEWAY = gateway
+    chat_id = chat_id_for(source)
+    skey = session_key_for(source, gateway=gateway)
+    runtime.LAST_ACTIVE_CHAT_ID = chat_id or runtime.LAST_ACTIVE_CHAT_ID
+    if chat_id:
+        runtime.LAST_SOURCES[chat_id] = source
+        runtime.LAST_SESSION_KEYS[chat_id] = skey
+        _register_session_aliases(chat_id, skey, source, gateway, session_store=session_store)
+        detected_lang = i18n.detect_chat_lang(text) or i18n.extract_telegram_lang(event)
+        if detected_lang:
+            runtime.CHAT_LANG_HINT[chat_id] = detected_lang
+    patch_silent_reset_info(gateway)
+    adapter = _resolve_adapter(gateway, source)
+    metadata = _resolve_metadata(gateway, source)
+    if adapter is not None:
+        ensure_telegram_ux_hooks(adapter)
+        install_callback_handler(adapter)
+    return chat_id, adapter, metadata
+
+
+async def _dispatch_slash_command(
+    gateway: Any,
+    event: Any,
+    source: Any,
+    chat_id: str,
+    *,
+    adapter: Any,
+    metadata: dict[str, Any] | None,
+) -> dict[str, Any] | None:
+    handler = COMMAND_HANDLERS.get(command_name(event))
+    if handler is None or adapter is None:
+        return None
+    begin_turn(source, gateway=gateway)
+    suppress_slow_status(source)
+    result: dict[str, Any] | None = None
+    try:
+        result = await handler(gateway, event, source, adapter=adapter, metadata=metadata)
+        return result
+    finally:
+        rewritten = str(result.get("text") or "") if isinstance(result, dict) and result.get("action") == "rewrite" else ""
+        if rewritten and not rewritten.startswith("/"):
+            _remember_user_msg(chat_id, rewritten)
+            clear_slow_status(source)
+            start_slow_status(source, metadata=metadata)
+        else:
+            suppress_slow_status(source)
+
+
 async def on_pre_gateway_dispatch(
     gateway: Any,
     event: Any = None,
@@ -182,58 +245,18 @@ async def on_pre_gateway_dispatch(
     if source is None or not is_authorized_source(gateway, source):
         return None
 
-    record_gateway_loop()
-    runtime.LAST_GATEWAY = gateway
-    chat_id = chat_id_for(source)
-    skey = session_key_for(source, gateway=gateway)
-    runtime.LAST_ACTIVE_CHAT_ID = chat_id or runtime.LAST_ACTIVE_CHAT_ID
     text = event_text(event)
-    if chat_id:
-        runtime.LAST_SOURCES[chat_id] = source
-        runtime.LAST_SESSION_KEYS[chat_id] = skey
-        _register_session_aliases(chat_id, skey, source, gateway, session_store=session_store)
-        detected_lang = i18n.detect_chat_lang(text) or i18n.extract_telegram_lang(event)
-        if detected_lang:
-            runtime.CHAT_LANG_HINT[chat_id] = detected_lang
-
-    patch_silent_reset_info(gateway)
-    adapter = _resolve_adapter(gateway, source)
-    metadata = _resolve_metadata(gateway, source)
-    if adapter is not None:
-        ensure_telegram_ux_hooks(adapter)
-        install_callback_handler(adapter)
-
+    chat_id, adapter, metadata = _prepare_dispatch_context(gateway, event, source, text, session_store=session_store)
     if not text.startswith("/"):
-        if chat_id and text:
-            runtime.LAST_USER_MSG[chat_id] = text[:1000]
+        busy_now, _, _ = get_active_busy_status(chat_id, gateway=gateway, source=source)
+        if busy_now and text:
+            return None
+        _remember_user_msg(chat_id, text)
         begin_turn(source, gateway=gateway)
         clear_slow_status(source)
         start_slow_status(source, metadata=metadata)
         return None
-
-    name = command_name(event)
-    handler = COMMAND_HANDLERS.get(name)
-    if handler is None or adapter is None:
-        return None
-
-    begin_turn(source, gateway=gateway)
-    suppress_slow_status(source)
-    result: dict[str, Any] | None = None
-    try:
-        result = await handler(gateway, event, source, adapter=adapter, metadata=metadata)
-        return result
-    finally:
-        if isinstance(result, dict) and result.get("action") == "rewrite":
-            rewritten_txt = str(result.get("text") or "")
-            if rewritten_txt.startswith("/"):
-                suppress_slow_status(source)
-            else:
-                if chat_id and rewritten_txt:
-                    runtime.LAST_USER_MSG[chat_id] = rewritten_txt[:1000]
-                clear_slow_status(source)
-                start_slow_status(source, metadata=metadata)
-        else:
-            suppress_slow_status(source)
+    return await _dispatch_slash_command(gateway, event, source, chat_id, adapter=adapter, metadata=metadata)
 
 
 def on_pre_llm_call(session_id: str = "", session_key: str = "", **_kwargs: Any) -> dict[str, str] | None:
@@ -284,7 +307,7 @@ def on_post_tool_call(
     mark_tool_finished(chat_id)
     if chat_id not in runtime.CURRENT_TOOL_LABEL:
         tname = tool_name or function_name
-        label = i18n.tool_phase_label(tname) or TOOL_PHASE_LABELS.get(tname)
+        label = i18n.tool_phase_label(tname, runtime.CHAT_LANG_HINT.get(chat_id, "")) or TOOL_PHASE_LABELS.get(tname)
         if label:
             update_status_label(chat_id, label)
 

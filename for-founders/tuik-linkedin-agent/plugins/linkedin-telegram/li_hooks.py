@@ -126,20 +126,9 @@ def _resolve_gateway_io(gateway: Any, source: Any) -> tuple[Any, dict[str, Any] 
     return adapter, metadata
 
 
-async def _handle_busy_dispatch(
-    gateway: Any,
-    event: Any,
-    adapter: Any,
-    source: Any,
-    metadata: dict[str, Any] | None,
-    chat_id: str,
-    raw_user_text: str,
-) -> tuple[bool, dict[str, Any] | None]:
-    busy_now, busy_phase, busy_elapsed = get_active_busy_status(chat_id, gateway=gateway, source=source)
-    if not busy_now:
-        return False, None
-    # Native Hermes busy_input_mode=steer delivers mid-turn messages directly without hardcoded stop words.
-    return True, None
+def _is_chat_busy_for_steer(gateway: Any, source: Any, chat_id: str) -> bool:
+    busy_now, _phase, _elapsed = get_active_busy_status(chat_id, gateway=gateway, source=source)
+    return busy_now
 
 
 async def _maybe_send_busy_help(
@@ -188,8 +177,8 @@ async def _dispatch_command_or_turn(
     return await handle_li_builtin_command(cmd, gateway, event, adapter, source, metadata)
 
 
-async def on_pre_gateway_dispatch(gateway: Any, event: Any, **kwargs: Any) -> dict[str, Any] | None:
-    if not _is_linkedin_profile(event):
+async def on_pre_gateway_dispatch(gateway: Any, event: Any, **_kwargs: Any) -> dict[str, Any] | None:
+    if getattr(event, "is_internal", False) or not _is_linkedin_profile(event):
         return None
     source = getattr(event, "source", None)
     if source is None:
@@ -206,13 +195,9 @@ async def on_pre_gateway_dispatch(gateway: Any, event: Any, **kwargs: Any) -> di
     chat_id = str(getattr(source, "chat_id", "") or "")
     cmd, raw_user_text = _extract_event_command(event)
 
-    # Native Hermes busy_input_mode=steer delivers mid-turn messages directly without hardcoded stop words.
-    if not cmd and raw_user_text:
-        handled, busy_res = await _handle_busy_dispatch(
-            gateway, event, adapter, source, metadata, chat_id, raw_user_text
-        )
-        if handled:
-            return busy_res
+    # Native Hermes busy_input_mode=steer delivers mid-turn messages directly without clobbering turn state.
+    if not cmd and raw_user_text and _is_chat_busy_for_steer(gateway, source, chat_id):
+        return None
 
     if cmd in {"help", "commands"}:
         help_res = await _maybe_send_busy_help(gateway, adapter, source, metadata, chat_id)

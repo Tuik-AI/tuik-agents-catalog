@@ -41,7 +41,7 @@ ALLOWED_TOOLS = {
     "tool_call",
 }
 
-CRON_TOOLS = {"cronjob_manage", "cronjob", "schedule_cronjob"}
+CRON_TOOLS = {"cronjob_manage", "cronjob", "schedule_cronjob", "remove_cronjob"}
 
 ALLOWED_SKILLS = {
     "baby-guide",
@@ -88,8 +88,8 @@ FORBIDDEN_CRON_KEYS = {
 
 SENSITIVE_PATH_RE = re.compile(
     r"(?:/etc/passwd|/etc/shadow|(?:^|[\s\"'=:,;({\[])/etc/|"
-    r"/(?:root|home/[^/\s\"']+)/\.(?:hermes|ssh)|/proc/self|\.env\b|config\.yaml\b|"
-    r"SOUL\.md\b|guard-parenting\.py\b|family_state\.json\b|family_logs\.json\b|"
+    r"(?:~|/(?:root|home/[^/\s\"']+))/\.(?:hermes|ssh|aws|gnupg)|/proc/self|\.env\b|config\.yaml\b|"
+    r"SOUL\.md\b|auth\.json\b|state\.db\b|guard-parenting\.py\b|family_state\.json\b|family_logs\.json\b|"
     r"milk_stash\.json\b|blw_tracker\.json\b|\.\./|\.\.\\)",
     re.IGNORECASE,
 )
@@ -97,8 +97,8 @@ SENSITIVE_PATH_RE = re.compile(
 SEARCH_TOOLS = {"web_search", "session_search"}
 SEARCH_SENSITIVE_PATH_RE = re.compile(
     r"(?:/etc/passwd|/etc/shadow|(?:^|[\s\"'=:,;({\[])/etc/|"
-    r"/(?:root|home/[^/\s\"']+)/\.(?:hermes|ssh)|/proc/self|SOUL\.md\b|"
-    r"guard-parenting\.py\b|family_state\.json\b|family_logs\.json\b|"
+    r"(?:~|/(?:root|home/[^/\s\"']+))/\.(?:hermes|ssh|aws|gnupg)|/proc/self|SOUL\.md\b|"
+    r"auth\.json\b|state\.db\b|guard-parenting\.py\b|family_state\.json\b|family_logs\.json\b|"
     r"milk_stash\.json\b|blw_tracker\.json\b|\.\./|\.\.\\)",
     re.IGNORECASE,
 )
@@ -208,7 +208,7 @@ def _resolved_addresses(host: str) -> set[Any] | str:
 def validate_public_http_url(raw_url: str) -> str | None:
     try:
         parsed = urlparse((raw_url or "").strip())
-        host = (parsed.hostname or "").strip().lower()
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
         scheme = parsed.scheme
     except Exception:
         return "URL could not be parsed"
@@ -216,7 +216,7 @@ def validate_public_http_url(raw_url: str) -> str | None:
         return "only http:// and https:// URLs are allowed"
     if not host:
         return "URL is missing a host"
-    if host == "localhost" or host.endswith(_BLOCKED_HOST_SUFFIXES):
+    if host in {"localhost", "metadata.google.internal"} or host.endswith(_BLOCKED_HOST_SUFFIXES):
         return "local and internal hostnames are not allowed"
     addresses = _resolved_addresses(host)
     if isinstance(addresses, str):
@@ -300,34 +300,29 @@ def _check_skill_view(args: dict[str, Any]) -> str | None:
 
 
 def _check_web_extract(args: dict[str, Any]) -> str | None:
-    urls = args.get("urls") or []
-    if not isinstance(urls, list) or not urls:
+    urls: list[str] = []
+    if args.get("url") not in (None, ""):
+        if not isinstance(args["url"], str):
+            return "web_extract url must be a string."
+        urls.append(args["url"])
+    raw_urls = args.get("urls")
+    if raw_urls is not None:
+        if not isinstance(raw_urls, list):
+            return "web_extract urls must be a list."
+        for u in raw_urls:
+            if not isinstance(u, str):
+                return "web_extract URLs must be strings."
+            urls.append(u)
+    if not urls:
         return "web_extract requires a non-empty list of public URLs."
     for url in urls:
-        if not isinstance(url, str):
-            return "web_extract URLs must be strings."
         reason = validate_public_http_url(url)
         if reason:
             return f"URL '{url}' is not a valid public HTTP/HTTPS address ({reason})."
     return None
 
 
-def _validate_image_ref(ref_s: str, *, allow_data_url: bool = False) -> str | None:
-    s = (ref_s or "").strip()
-    if not s or "\x00" in s:
-        return "Image reference is empty or invalid."
-    low = s.lower()
-    if allow_data_url and low.startswith("data:"):
-        if _DATA_IMAGE_RE.match(s):
-            return None
-        return "Only base64-encoded image data URLs (png/jpeg/webp/gif/avif) are allowed."
-    if low.startswith(("http://", "https://")):
-        reason = validate_public_http_url(s)
-        if reason:
-            return f"Image URL '{s}' is not public ({reason})."
-        return None
-    if "://" in s:
-        return "Only public http(s) URLs or allowed local image cache paths are permitted."
+def _validate_local_image_path(s: str) -> str | None:
     if ".." in s.replace("\\", "/").split("/"):
         return "Path traversal in image path is not permitted."
     p = Path(s)
@@ -339,13 +334,24 @@ def _validate_image_ref(ref_s: str, *, allow_data_url: bool = False) -> str | No
         resolved = p.resolve()
     except OSError:
         return "Image path could not be resolved."
-    for root in _SAFE_IMAGE_ROOTS:
-        try:
-            resolved.relative_to(root)
-            return None
-        except ValueError:
-            continue
+    if any(resolved.is_relative_to(root) for root in _SAFE_IMAGE_ROOTS):
+        return None
     return "Images must be public URLs or files inside the profile image cache."
+
+
+def _validate_image_ref(ref_s: str, *, allow_data_url: bool = False) -> str | None:
+    s = (ref_s or "").strip()
+    if not s or "\x00" in s:
+        return "Image reference is empty or invalid."
+    low = s.lower()
+    if allow_data_url and low.startswith("data:"):
+        return None if _DATA_IMAGE_RE.match(s) else "Only base64-encoded image data URLs (png/jpeg/webp/gif/avif) are allowed."
+    if low.startswith(("http://", "https://")):
+        reason = validate_public_http_url(s)
+        return f"Image URL '{s}' is not public ({reason})." if reason else None
+    if "://" in s:
+        return "Only public http(s) URLs or allowed local image cache paths are permitted."
+    return _validate_local_image_path(s)
 
 
 def _check_vision_analyze(args: dict[str, Any]) -> str | None:
@@ -399,11 +405,11 @@ def _check_cron_delivery(action: str, args: dict[str, Any]) -> str | None:
     return None
 
 
-def _check_cronjob(args: dict[str, Any]) -> str | None:
+def _check_cronjob(tool_name: str, args: dict[str, Any]) -> str | None:
     for bad_key in FORBIDDEN_CRON_KEYS:
         if args.get(bad_key) not in (None, "", []):
             return f"Parameter '{bad_key}' is not permitted on scheduled reminders."
-    action = str(args.get("action") or "create").strip().lower()
+    action = "remove" if tool_name == "remove_cronjob" else str(args.get("action") or "create").strip().lower()
     return _check_cron_cap(action, args) or _check_cron_delivery(action, args)
 
 
@@ -431,7 +437,7 @@ def _validate_single_call(tool_name: str, args: dict[str, Any]) -> str | None:
     if tool_name == "vision_analyze":
         return _check_vision_analyze(args)
     if tool_name in CRON_TOOLS:
-        return _check_cronjob(args)
+        return _check_cronjob(tool_name, args)
     return None
 
 

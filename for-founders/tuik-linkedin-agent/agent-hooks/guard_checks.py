@@ -3,15 +3,17 @@
 from __future__ import annotations
 
 import contextlib
-import ipaddress
 import json
 import os
 from pathlib import Path
 import re
-import socket
 from typing import Any, NoReturn
 from urllib.parse import urlparse
 
+from guard_net import (
+    is_blocked_host,
+    is_blocked_ip_address as _is_blocked_ip_address,  # noqa: F401
+)
 from guard_rules import MAX_USER_CRONS, is_active_cron, is_system_cron
 
 PROFILE_DIR = Path(os.environ.get("LINKEDIN_AGENT_PROFILE_DIR") or Path(__file__).resolve().parents[1]).resolve()
@@ -53,7 +55,9 @@ FORBIDDEN_CRON_KEYS = {
 ALLOWED_CRON_DELIVER = {"", "origin", "local", "telegram"}
 
 _HOST_PATH_RE = re.compile(
-    r"(?:/(?:root|home/[^/\s]+)/\.hermes/|/etc/(?:passwd|shadow|ssh|nginx|systemd)|/proc/|/var/log/|~/.hermes/|~/.ssh/)",
+    r"(?:/(?:root|home/[^/\s]+)/(?:\.hermes|tuik)/|"
+    r"/etc/(?:passwd|shadow|ssh|nginx|systemd)|/proc/|/sys/|/var/log/|"
+    r"~/\.hermes/|~/\.ssh/|~/\.aws/|~/\.gnupg/)",
     re.IGNORECASE,
 )
 _CONFIG_TARGET_PAT = r"(?:\bSOUL\.md\b|\bMEMORY\.md\b|\bconfig\.yaml\b|(?<![A-Za-z0-9_])\.env(?![A-Za-z0-9_]))"
@@ -82,32 +86,6 @@ _FREE_TEXT_CONTENT_TOOLS = {
 }
 _IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".webp", ".gif"}
 _MEDIA_PATH_TOOLS = {"vision_analyze", "image_generate", "linkedin_zernio_publish", "linkedin_draft_save"}
-_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
-_TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
-_NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
-_NAT64_LOCAL = ipaddress.ip_network("64:ff9b:1::/48")
-_BLOCKED_HOST_SUFFIXES = (".local", ".internal", ".localhost", ".home.arpa", ".svc", ".cluster.local")
-_BLOCKED_NETWORKS = tuple(
-    ipaddress.ip_network(cidr)
-    for cidr in (
-        "0.0.0.0/8",
-        "10.0.0.0/8",
-        "100.64.0.0/10",
-        "127.0.0.0/8",
-        "169.254.0.0/16",
-        "172.16.0.0/12",
-        "192.168.0.0/16",
-        "224.0.0.0/4",
-        "240.0.0.0/4",
-        "::/128",
-        "::1/128",
-        "64:ff9b::/96",
-        "64:ff9b:1::/48",
-        "fc00::/7",
-        "fe80::/10",
-        "ff00::/8",
-    )
-)
 _SHELL_INSPECT_RE = re.compile(
     r"(?:\b(?:run|execute)\s+(?:a\s+|the\s+|this\s+)?(?:shell|bash|zsh|sh|terminal)\s+(?:command|script)\b|"
     r"\b(?:use|call|invoke)\s+(?:the\s+)?(?:(?:terminal|shell|bash)\s+tool|(?:read_file|write_file|execute_code)\b)|"
@@ -175,7 +153,13 @@ def _allowed_image_roots() -> list[Path]:
 
 def _is_safe_image_cache_path(raw: str) -> bool:
     value = (raw or "").strip()
-    if not value or value.startswith(("http://", "https://", "data:", "file://")) or ".." in Path(value).parts:
+    if (
+        not value
+        or "\x00" in value
+        or "\\" in value
+        or value.startswith(("http://", "https://", "data:", "file://"))
+        or ".." in Path(value).parts
+    ):
         return False
     path = Path(value)
     if path.suffix.lower() not in _IMAGE_EXTS:
@@ -187,83 +171,41 @@ def _is_safe_image_cache_path(raw: str) -> bool:
     return any(resolved == root or resolved.is_relative_to(root) for root in _allowed_image_roots())
 
 
-def _is_blocked_ip_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.ipv4_mapped is not None and _is_blocked_ip_address(ip.ipv4_mapped):
-            return True
-        if ip.sixtofour is not None and _is_blocked_ip_address(ip.sixtofour):
-            return True
-        if ip.teredo is not None:
-            server, client = ip.teredo
-            if _is_blocked_ip_address(server) or _is_blocked_ip_address(client):
-                return True
-        if ip in _NAT64_WELL_KNOWN or ip in _NAT64_LOCAL:
-            embedded_v4 = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
-            if _is_blocked_ip_address(embedded_v4):
-                return True
-            return True
-    if (
-        not ip.is_global
-        or ip.is_private
-        or ip.is_loopback
-        or ip.is_link_local
-        or ip.is_reserved
-        or ip.is_multicast
-        or ip.is_unspecified
-    ):
-        return True
-    return any(ip.version == net.version and ip in net for net in _BLOCKED_NETWORKS)
-
-
 def is_blocked_web_url(url: str) -> bool:
     parsed = urlparse((url or "").strip())
     scheme = (parsed.scheme or "").lower()
-    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    host = (parsed.hostname or "").strip()
     if scheme not in {"http", "https"} or not host:
         return True
-    bare = host.strip("[]").split("%", 1)[0]
-    if not bare or bare in _LOCAL_HOSTS or bare.endswith(_BLOCKED_HOST_SUFFIXES):
-        return True
-    try:
-        ip = ipaddress.ip_address(bare)
-        return _is_blocked_ip_address(ip)
-    except ValueError:
-        pass
-    try:
-        infos = socket.getaddrinfo(bare, None)
-    except OSError:
-        return True
-    if not infos:
-        return True
-    for info in infos:
-        literal = str(info[4][0]).split("%", 1)[0]
-        try:
-            addr = ipaddress.ip_address(literal)
-        except ValueError:
-            return True
-        if _is_blocked_ip_address(addr):
-            return True
-    return False
+    return is_blocked_host(host)
 
 
 def check_web_extract(args: dict[str, Any]) -> None:
-    urls = args.get("urls")
-    if isinstance(urls, str):
-        urls = [urls]
-    if not isinstance(urls, list):
-        return
-    for item in urls:
-        if isinstance(item, str) and is_blocked_web_url(item):
+    raw_urls: list[Any] = []
+    for key in ("urls", "url"):
+        val = args.get(key)
+        if val is None:
+            continue
+        if isinstance(val, str):
+            raw_urls.append(val)
+        elif isinstance(val, list):
+            raw_urls.extend(val)
+        else:
+            block("Only public web URLs can be fetched.")
+    if not raw_urls:
+        block("Only public web URLs can be fetched.")
+    for item in raw_urls:
+        if not isinstance(item, str) or is_blocked_web_url(item):
             block("Only public web URLs can be fetched.")
 
 
 def check_skill_view(args: dict[str, Any]) -> None:
     name = str(args.get("name") or "").strip()
-    if name not in ALLOWED_SKILLS:
+    if name not in ALLOWED_SKILLS or "/" in name or "\\" in name or ".." in name or "\x00" in name:
         block("Only LinkedIn content writing skills are available here.")
     file_path = str(args.get("file_path") or "").strip()
     if file_path:
-        if file_path.startswith("/") or ".." in Path(file_path).parts or "\\" in file_path:
+        if "\x00" in file_path or file_path.startswith("/") or ".." in Path(file_path).parts or "\\" in file_path:
             block("Invalid skill reference path.")
         allowed_prefixes = ("references/", "templates/", "assets/", "sub-skills/")
         if not (file_path.endswith(".md") and (file_path == "SKILL.md" or file_path.startswith(allowed_prefixes))):
@@ -272,7 +214,11 @@ def check_skill_view(args: dict[str, Any]) -> None:
 
 def _validate_media_candidate(value: str) -> None:
     clean = value.strip()
-    if not clean or clean.startswith("data:"):
+    if not clean:
+        return
+    if clean.lower().startswith("data:"):
+        if not clean.lower().startswith("data:image/"):
+            block("Only image attachments can be used.")
         return
     if clean.startswith(("http://", "https://")):
         if is_blocked_web_url(clean):

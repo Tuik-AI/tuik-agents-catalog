@@ -54,51 +54,6 @@ _IDLE_TIMEOUT_S = 180.0
 _TOOL_STALL_TIMEOUT_S = 600.0
 _MAX_TOTAL_STATUS_S = 1800.0
 
-_FALLBACK_STEPS = (
-    "⏳ Checking your brain…",
-    "🔎 Pulling notes & recent context…",
-    "✍️ Putting the answer together…",
-)
-
-_TOOL_PHASE_LABELS: dict[str, str] = {
-    "brain_search": "🔎 Searching your saved notes…",
-    "brain_remember": "🧠 Saving to your Second Brain…",
-    "brain_capture_voice": "🎙️ Saving your voice note…",
-    "brain_digest": "📋 Summarizing your Second Brain…",
-    "brain_ingest": "🔄 Syncing your connected apps…",
-    "brain_think": "💡 Connecting insights across your notes…",
-    "brain_lookup_contact": "🕵️ Looking up contact details…",
-    "brain_enrich": "✨ Enriching contact profile…",
-    "brain_enrichment_candidates": "🔎 Checking contacts ready for research…",
-    "brain_weekly_review": "📋 Building your weekly review…",
-    "brain_dream": "🧩 Organizing & linking recent notes…",
-    "brain_connections": "🔌 Checking your connected apps…",
-    "brain_connect": "🔗 Preparing your app sign-in…",
-    "brain_disconnect": "🔌 Updating your app connection…",
-    "brain_rename_account": "🏷️ Updating account label…",
-    "brain_loops": "✅ Checking your open follow-ups…",
-    "brain_edit": "✏️ Updating your note…",
-    "brain_append": "✏️ Adding to your note…",
-    "brain_get": "📄 Opening your saved note…",
-    "brain_list": "📚 Listing your saved notes…",
-    "brain_graph": "🕸️ Tracing connections across your notes…",
-    "brain_link": "🔗 Linking notes together…",
-    "brain_customize": "🧩 Updating your categories…",
-    "brain_undo": "↩️ Undoing your last change…",
-    "brain_restore": "♻️ Restoring your note…",
-    "brain_email_action": "📧 Preparing your email preview…",
-    "brain_calendar_action": "📅 Preparing your calendar update…",
-    "brain_crm_action": "🤝 Preparing your HubSpot update…",
-    "brain_task_action": "✅ Preparing your ClickUp task update…",
-    "brain_slack_action": "💬 Preparing your Slack message…",
-    "brain_notion_action": "📝 Preparing your Notion update…",
-    "brain_drive_action": "📁 Preparing your Google Drive update…",
-    "web_search": "🌐 Searching the web…",
-    "web_extract": "🌐 Reading webpage details…",
-    "vision_analyze": "👁️ Reading your image…",
-    "image_generate": "🎨 Creating your image…",
-}
-
 
 def format_elapsed(seconds: float) -> str:
     sec = max(0, int(seconds))
@@ -114,9 +69,12 @@ def format_elapsed(seconds: float) -> str:
 def _format_heartbeat_text(base_phase: str, elapsed_s: float, *, lang: str | None = None) -> str:
     default_stem = _i18n.t("heartbeat_default_stem", lang=lang)
     stem = (base_phase or default_stem).rstrip(".… ").strip() or default_stem
-    if elapsed_s < 60.0:
-        return _i18n.t("heartbeat_short", lang=lang, stem=stem)
-    return _i18n.t("heartbeat_long", lang=lang, stem=stem, elapsed=format_elapsed(elapsed_s))
+    text = (
+        _i18n.t("heartbeat_short", lang=lang, stem=stem)
+        if elapsed_s < 60.0
+        else _i18n.t("heartbeat_long", lang=lang, stem=stem, elapsed=format_elapsed(elapsed_s))
+    )
+    return text if text.startswith("⏳") else f"⏳ {text}"
 
 
 def mark_tool_started(chat_id: str, tool_name: str = "") -> None:

@@ -39,7 +39,7 @@ Every PRD you write has these sections, in this order. This replaces the section
 
 Add a **Financial impact** section (before Next steps) only when the user has given real data. Otherwise leave it out completely.
 
-**Brackets for proposed values:** every number, date, duration, percentage or count that YOU propose goes in square brackets with your suggestion inside, so the user knows to confirm it: `+[5]% in [60] days`, `Week [2–3]: [10]% of users`. Missing information is a bracketed placeholder such as `[PM name]`. Values the user gave, and fixed external standards (for example WCAG contrast 4.5:1 and 3:1), have no brackets.
+**Brackets for proposed values:** every number, date, duration, percentage or count that YOU propose goes in square brackets with your suggestion inside, so the user knows to confirm it: `+[5]% in [60] days`, `Week [2-3]: [10]% of users`. Missing information is a bracketed placeholder such as `[PM name]`. Values the user gave, and fixed external standards (for example WCAG contrast 4.5:1 and 3:1), have no brackets.
 
 Never tell the user to type "reply", "skip", or "go ahead". Interactive buttons (including Skip and confirmation actions) are attached automatically right below your message.
 
@@ -56,7 +56,7 @@ Never tell the user to type "reply", "skip", or "go ahead". Interactive buttons 
 - Hypothesis: "If we [implement X], [metric] will [improve] by [Y%] because [mechanism]"
 - Strategy fit: How does this support OKRs or roadmap?
 
-**Strong example:** "Returns drive 18% margin compression. Current manual process refunds 73% when exchanges could retain 40–50% of that revenue. Hypothesis: Structured classification + tailored suggestions reduce refund rate 8–12% because customers get better-matched solutions."
+**Strong example:** "Returns drive 18% margin compression. Current manual process refunds 73% when exchanges could retain 40-50% of that revenue. Hypothesis: Structured classification + tailored suggestions reduce refund rate 8-12% because customers get better-matched solutions."
 
 **Weak:** "Returns are a problem. We should improve it." (No metrics, no mechanism, no target.)
 
@@ -96,14 +96,14 @@ Tradeoffs Accepted:
 **Goal:** Explicit spec of what the system does, inputs, constraints, requirements.
 
 **For AI systems:**
-- **Primary tasks:** What does the AI classify/generate/decide? (1–2 sentences)
+- **Primary tasks:** What does the AI classify/generate/decide? (1-2 sentences)
 - **Inputs available:** What data does it see?
 - **Constraints:** Hard rules (policies, limits, tone, format)
 - **Disallowed:** Explicit prohibition on bad behaviors
 - **Performance targets:** Latency, accuracy, token budget, temperature
 
 **For non-AI systems:**
-- **Primary functions:** What does the feature do? (1–2 sentences)
+- **Primary functions:** What does the feature do? (1-2 sentences)
 - **Inputs/outputs:** Data flow
 - **Constraints:** Business rules, limits, policies
 - **Requirements:** Technical (API contracts, database schema, performance)
@@ -205,7 +205,7 @@ Offline:
 ● Human rating: 4.3/5 for resolution appropriateness
 
 Online:
-PRIMARY: Refund rate ↓8–12% vs baseline
+PRIMARY: Refund rate ↓8-12% vs baseline
 SECONDARY:
   ○ Exchange acceptance rate ≥55%
   ○ Resolution time P50 ↓ 4 hours
@@ -229,22 +229,22 @@ Fail → Action: Rollback if CSAT <4.0 or violations >2%
 **Goal:** Phased exposure with gates. De-risk launch.
 
 **Include:**
-- **Exposure schedule:** Week-by-week phasing. Start small (5–10%), gate each expansion.
+- **Exposure schedule:** Week-by-week phasing. Start small (5-10%), gate each expansion.
 - **Eligibility rules:** Who participates? (Customer segment, language, geography, device)
 - **Ramp gates:** What conditions must be true to expand? (Metrics, support tickets, performance)
 - **Rollback criteria:** Hard thresholds for pulling the cord
 
 **Example (strong):**
 ```
-Week 1–3: 20 stores (highest apparel volume)
-Week 4–5: 100 stores (if primary metric ≥8%, CSAT ≥4.2)
-Week 6–8: 500 stores (if metrics maintained)
+Week 1-3: 20 stores (highest apparel volume)
+Week 4-5: 100 stores (if primary metric ≥8%, CSAT ≥4.2)
+Week 6-8: 500 stores (if metrics maintained)
 Week 9+: All eligible stores
 
 Eligibility:
 ● Apparel orders only
 ● <60 days from purchase
-● $25–$500 order value
+● $25-$500 order value
 ● US domestic only
 
 Ramp Gates:
@@ -267,7 +267,7 @@ Rollback Criteria:
 **Goal:** Identify top risks + concrete detection + fallbacks.
 
 **Include:**
-- **Top risks:** 3–5 biggest failure modes
+- **Top risks:** 3-5 biggest failure modes
 - **Detection:** How do we catch each? (Metrics, automated checks, monitoring)
 - **Fallback:** What do we do when risk triggers? (Human handoff, feature degradation, etc.)
 - **Kill switch:** How do we disable instantly?
@@ -313,11 +313,11 @@ Current State:
 ● Manual processing: $12/return ($180K/month)
 
 Projected Impact:
-● 8–12% refund reduction = $168K–252K/month savings
+● 8-12% refund reduction = $168K-252K/month savings
 ● 40% automation rate = $72K/month CS cost savings
 ● AI processing cost: ~$0.02/classification = $6K/month
 
-Total Monthly Benefit: $240K–324K
+Total Monthly Benefit: $240K-324K
 Implementation Cost: $180K (6-month payback)
 ```
 
@@ -361,7 +361,7 @@ Milestones:
 
 | Pitfall | Why Bad | Fix |
 |---------|---------|-----|
-| **No guardrails** | Ship feature that hits northstar but breaks quality/fairness | Add 3–5 guardrail metrics. Define what regresses trigger rollback. |
+| **No guardrails** | Ship feature that hits northstar but breaks quality/fairness | Add 3-5 guardrail metrics. Define what regresses trigger rollback. |
 | **Vague hypothesis** | Can't know if it actually worked | Make it falsifiable: "If X, metric goes from Z to Z+10% because mechanism M" |
 | **No rollout gates** | Bad feature hits 100% users instantly | Phased: 5% → 25% → 100%. Gate each on metrics. |
 | **Spec is wishy-washy** | System does unexpected things at scale | Write constraints as hard rules. Show GOOD/BAD/REJECT examples (for AI). |
@@ -403,7 +403,7 @@ To write a comprehensive PRD, I need:
    - Northstar metric (the one metric proving it works)
    - What must NOT regress?
 
-6. **Top risks** (3–5):
+6. **Top risks** (3-5):
    - Biggest failure modes
    - How would you detect each?
 

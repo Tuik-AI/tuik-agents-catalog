@@ -7,6 +7,7 @@ from typing import Any
 
 from . import _i18n as i18n
 from . import _runtime as runtime
+from . import _status as _status_mod  # noqa: F401
 from ._commands import (
     COMMAND_HANDLERS,
     command_name,
@@ -18,7 +19,7 @@ from ._commands import (
     reg_cmd_reminders,
     reg_cmd_solids,
 )
-from ._constants import PARENTING_PROFILE, PROFILE_DIR, TOOL_PHASE_LABELS
+from ._constants import PARENTING_PROFILE, PROFILE_DIR, SECRET_RE, TOOL_PHASE_LABELS
 from ._status import (
     clear_slow_status,
     get_active_busy_status,
@@ -166,27 +167,26 @@ def _register_session_aliases(chat_id: str, skey: str, source: Any, gateway: Any
                 runtime.ACTIVE_CHAT_BY_SESSION[sid] = chat_id
 
 
-def _lookup_chat_id_for_session_id(session_id: str) -> str:
-    sid = str(session_id or "").strip()
-    if not sid:
-        return ""
+def _lookup_chat_id_in_store(sid: str) -> str:
     gw = runtime.LAST_GATEWAY
     ss = getattr(gw, "session_store", None) if gw is not None else None
     lookup = getattr(ss, "lookup_by_session_id", None) if ss is not None else None
-    if callable(lookup):
-        with contextlib.suppress(Exception):
-            entry = lookup(sid)
-            if entry is not None:
-                origin_chat = str(getattr(getattr(entry, "origin", None), "chat_id", "") or "").strip()
-                if origin_chat:
-                    runtime.ACTIVE_CHAT_BY_SESSION[sid] = origin_chat
-                    return origin_chat
-                entry_key = str(getattr(entry, "session_key", "") or "").strip()
-                if entry_key and entry_key in runtime.ACTIVE_CHAT_BY_SESSION:
-                    mapped = runtime.ACTIVE_CHAT_BY_SESSION[entry_key]
-                    runtime.ACTIVE_CHAT_BY_SESSION[sid] = mapped
-                    return mapped
+    if not callable(lookup):
+        return ""
+    with contextlib.suppress(Exception):
+        entry = lookup(sid)
+        if entry is None:
+            return ""
+        origin_chat = str(getattr(getattr(entry, "origin", None), "chat_id", "") or "").strip()
+        if origin_chat:
+            return origin_chat
+        entry_key = str(getattr(entry, "session_key", "") or "").strip()
+        if entry_key:
+            return runtime.ACTIVE_CHAT_BY_SESSION.get(entry_key, "")
+    return ""
 
+
+def _lookup_chat_id_in_state_db(sid: str) -> str:
     state_db = PROFILE_DIR / "state.db"
     if not state_db.exists():
         return ""
@@ -195,22 +195,29 @@ def _lookup_chat_id_for_session_id(session_id: str) -> str:
 
         con = sqlite3.connect(f"file:{state_db}?mode=ro", uri=True, timeout=0.5)
         try:
-            row = con.execute(
-                "SELECT chat_id, session_key FROM sessions WHERE id = ? LIMIT 1",
-                (sid,),
-            ).fetchone()
-            if row:
-                found_chat = str(row[0] or "").strip()
-                if not found_chat and row[1]:
-                    found_chat = runtime.ACTIVE_CHAT_BY_SESSION.get(str(row[1]), "")
-                    if not found_chat and ":telegram:" in str(row[1]):
-                        found_chat = str(row[1]).rsplit(":", 1)[-1].strip()
-                if found_chat:
-                    runtime.ACTIVE_CHAT_BY_SESSION[sid] = found_chat
-                    return found_chat
+            row = con.execute("SELECT chat_id, session_key FROM sessions WHERE id = ? LIMIT 1", (sid,)).fetchone()
+            if not row:
+                return ""
+            found_chat = str(row[0] or "").strip()
+            if not found_chat and row[1]:
+                skey = str(row[1])
+                found_chat = runtime.ACTIVE_CHAT_BY_SESSION.get(skey, "")
+                if not found_chat and ":telegram:" in skey:
+                    found_chat = skey.rsplit(":", 1)[-1].strip()
+            return found_chat
         finally:
             con.close()
     return ""
+
+
+def _lookup_chat_id_for_session_id(session_id: str) -> str:
+    sid = str(session_id or "").strip()
+    if not sid:
+        return ""
+    found = _lookup_chat_id_in_store(sid) or _lookup_chat_id_in_state_db(sid)
+    if found:
+        runtime.ACTIVE_CHAT_BY_SESSION[sid] = found
+    return found
 
 
 def _prepare_dispatch_context(
@@ -241,18 +248,22 @@ def _prepare_dispatch_context(
     return chat_id, adapter, metadata
 
 
+def _remember_user_msg(chat_id: str, text: str) -> None:
+    if chat_id and text:
+        runtime.LAST_USER_MSG[chat_id] = SECRET_RE.sub("«redacted-secret»", text)[:1000]
+
+
 async def _dispatch_user_message(
     gateway: Any,
     source: Any,
     chat_id: str,
     text: str,
 ) -> dict[str, Any] | None:
-    busy_now, busy_phase, busy_elapsed = get_active_busy_status(chat_id, gateway=gateway, source=source)
+    busy_now, _, _ = get_active_busy_status(chat_id, gateway=gateway, source=source)
     if busy_now and text:
         # Native Hermes busy_input_mode=steer delivers mid-turn messages directly without hardcoded stop words.
         return None
-    if chat_id and text:
-        runtime.LAST_USER_MSG[chat_id] = text[:1000]
+    _remember_user_msg(chat_id, text)
     begin_turn(source, gateway=gateway)
     clear_slow_status(source)
     start_slow_status(source)
@@ -282,7 +293,7 @@ async def _dispatch_slash_command(
     finally:
         if isinstance(result, dict) and result.get("action") == "rewrite":
             if chat_id and result.get("text"):
-                runtime.LAST_USER_MSG[chat_id] = str(result["text"])[:1000]
+                _remember_user_msg(chat_id, str(result["text"]))
             clear_slow_status(source)
             start_slow_status(source)
         else:

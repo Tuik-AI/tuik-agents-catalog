@@ -60,15 +60,18 @@ def resolve_vault_media_directives(text: str, *, env_getter: Any = None) -> tupl
     def _replace(match: re.Match[str]) -> str:
         nonlocal changed
         raw_path = match.group(1).strip().rstrip(".,;)")
-        if not raw_path or raw_path.startswith(("http://", "https://")):
+        if not raw_path or "\x00" in raw_path or raw_path.startswith(("http://", "https://")):
             return match.group(0)
         p = Path(raw_path)
-        if p.is_absolute() and p.is_file():
+        try:
+            if p.is_absolute() and p.is_file():
+                return match.group(0)
+            candidate = (vault_media_resolved / p.name).resolve()
+            if candidate.parent == vault_media_resolved and candidate.is_file():
+                changed = True
+                return f"MEDIA:{candidate}"
+        except (OSError, ValueError):
             return match.group(0)
-        candidate = (vault_media_resolved / p.name).resolve()
-        if candidate.parent == vault_media_resolved and candidate.is_file():
-            changed = True
-            return f"MEDIA:{candidate}"
         return match.group(0)
 
     return _MEDIA_DIRECTIVE_RE.sub(_replace, text), changed
@@ -99,9 +102,11 @@ def allowed_media_roots(*, env_getter: Any = None) -> tuple[Path, ...]:
 
 
 def is_safe_media_path(path: Path, *, env_getter: Any = None) -> bool:
+    if "\x00" in str(path):
+        return False
     try:
         resolved = path.resolve()
-    except OSError:
+    except (OSError, ValueError):
         return False
     if not resolved.is_file():
         return False
@@ -183,14 +188,17 @@ def normalize_history_media_directives(text: str, *, env_getter: Any = None) -> 
     def _replace(match: re.Match[str]) -> str:
         nonlocal changed
         raw_path = match.group(1).strip().rstrip(".,;)")
-        if not raw_path or raw_path.startswith(("http://", "https://")):
+        if not raw_path or "\x00" in raw_path or raw_path.startswith(("http://", "https://")):
             return match.group(0)
-        candidate = (vault_media / Path(raw_path).name).resolve()
-        if candidate.parent == vault_media and candidate.is_file():
-            rel = f"MEDIA:media/{candidate.name}"
-            if match.group(0) != rel:
-                changed = True
-            return rel
+        try:
+            candidate = (vault_media / Path(raw_path).name).resolve()
+            if candidate.parent == vault_media and candidate.is_file():
+                rel = f"MEDIA:media/{candidate.name}"
+                if match.group(0) != rel:
+                    changed = True
+                return rel
+        except (OSError, ValueError):
+            return match.group(0)
         return match.group(0)
 
     return _MEDIA_DIRECTIVE_RE.sub(_replace, text), changed

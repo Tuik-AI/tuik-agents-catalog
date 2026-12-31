@@ -25,6 +25,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -77,21 +78,32 @@ _OWNER_ENV_KEYS = (
     "LEAD_SOURCING_OWNER_IDS",
     "RECRUITER_OWNER_IDS",
     "PM_AGENT_OWNER_IDS",
-    "FOLLOWUP_OWNER_IDS",
     "TUIK_OWNER_IDS",
 )
 _NO_BUTTONS_META = {
+    "skip_buttons": True,
     "_pm_no_buttons": True,
-    "_fu_no_buttons": True,
     "_ls_no_buttons": True,
     "_rc_no_buttons": True,
+    "_up_no_buttons": True,
 }
 
 _OR_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
 _OR_CACHE_TTL = 30.0
 _SLACK_CLIENT_REF: Any = None
-_WIRED_TG_APPS: set[int] = set()
-_WIRED_SLACK_APPS: set[int] = set()
+_WIRED_TG_APPS: weakref.WeakSet[Any] = weakref.WeakSet()
+_WIRED_TG_APP_IDS: set[int] = set()
+_WIRED_SLACK_APPS: weakref.WeakSet[Any] = weakref.WeakSet()
+_WIRED_SLACK_APP_IDS: set[int] = set()
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler)
+_MAX_OR_RESPONSE_BYTES = 65_536
 _PROFILE_TAG = re.sub(r"[^a-z0-9_-]", "", PROFILE_HOME.name.lower())[:24] or "agent"
 _CB_PREFIX = f"tuik_ops:{_PROFILE_TAG}:"
 _SLACK_MENTION_PREFIX_RE = re.compile(r"^(?:<@[A-Z0-9]+>\s*)+")
@@ -176,15 +188,17 @@ def _load_yaml_config() -> dict[str, Any]:
     except OSError:
         return {}
     try:
-        import yaml  # type: ignore[import-untyped]
-
-        return yaml.safe_load(raw) or {}
-    except ImportError:
-        pass
-    try:
         from ruamel.yaml import YAML  # type: ignore[import-untyped]
 
         return YAML(typ="safe").load(raw) or {}
+    except ImportError:
+        pass
+    except Exception:
+        return {}
+    try:
+        import yaml  # type: ignore[import-untyped]
+
+        return yaml.safe_load(raw) or {}
     except Exception:
         return {}
 
@@ -318,7 +332,7 @@ def _agent_display_name() -> str:
             return str(tg_name).strip()
     except Exception as exc:
         logger.debug("Failed reading bot_name from config.yaml: %s", exc)
-    for env_key in ("FOLLOWUP_BOT_NAME", "RECRUITER_AGENT_NAME"):
+    for env_key in ("PM_AGENT_NAME", "LEAD_SOURCING_AGENT_NAME", "RECRUITER_AGENT_NAME"):
         if name := _read_env_value(env_key):
             return name
     return PROFILE_HOME.name.replace("-", " ").title()
@@ -390,8 +404,8 @@ def _fetch_openrouter_key_info(*, force: bool = False) -> dict[str, Any] | None:
             safe_url,
             headers={"Authorization": f"Bearer {api_key}", "Accept": "application/json"},
         )
-        with urllib.request.urlopen(req, timeout=4.0) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8", errors="ignore"))
+        with _NO_REDIRECT_OPENER.open(req, timeout=4.0) as resp:
+            payload = json.loads(resp.read(_MAX_OR_RESPONSE_BYTES).decode("utf-8", errors="ignore"))
         data = payload.get("data") if isinstance(payload, dict) else None
         if isinstance(data, dict):
             safe = {k: data.get(k) for k in ("usage", "usage_daily", "usage_weekly", "usage_monthly", "limit", "limit_remaining")}
@@ -667,7 +681,8 @@ def _is_profile_pending_oauth_active(chat_id: str) -> bool:
 
 async def _stop_sibling_guard_status_and_scrub(adapter: Any, chat_id: str, thread_ts: str | None) -> None:
     """Stop any live-status ticker started by an earlier-loaded guard plugin and scrub raw keys from RAM."""
-    tkeys = {f"{chat_id}:{thread_ts or ''}", f"{chat_id}:"}
+    cid = str(chat_id)
+    tkeys = {f"{cid}:{thread_ts or ''}", f"{cid}:"}
     for mod in list(sys.modules.values()):
         mod_file = str(getattr(mod, "__file__", "") or "")
         if str(PROFILE_HOME) not in mod_file:
@@ -676,11 +691,19 @@ async def _stop_sibling_guard_status_and_scrub(adapter: Any, chat_id: str, threa
         if isinstance(turn_msgs, dict):
             for tk in tkeys:
                 turn_msgs.pop(tk, None)
+        last_msgs = getattr(mod, "LAST_USER_MSG", None)
+        if isinstance(last_msgs, dict):
+            last_msgs.pop(cid, None)
         status_mod = getattr(mod, "_status_mod", None)
         stop_fn = getattr(status_mod, "stop_live_status", None) if status_mod is not None else None
         if callable(stop_fn):
             with contextlib.suppress(Exception):
-                await stop_fn(adapter, str(chat_id), thread_ts=thread_ts)
+                await stop_fn(adapter, cid, thread_ts=thread_ts)
+        up_status = getattr(mod, "_status", None)
+        suppress_fn = getattr(up_status, "suppress_slow_status", None) if up_status is not None else None
+        if callable(suppress_fn):
+            with contextlib.suppress(Exception):
+                suppress_fn(cid)
 
 
 async def _try_delete_user_key_message(platform: str, adapter: Any, chat_id: str, message_id: Any) -> bool:
@@ -953,31 +976,6 @@ async def _handle_keys_command(
     return {"action": "skip", "reason": "tuik_ops_keys_menu"}
 
 
-def _extract_billing_request(event: Any, gateway: Any) -> dict[str, Any] | None:
-    resolved = _resolve_event_source_and_platform(event, gateway)
-    if resolved is None:
-        return None
-    source, platform, platform_obj, cmd, args = resolved
-    if cmd not in ("billing", "credits"):
-        return None
-    user_id = str(getattr(source, "user_id", "") or "")
-    if not _is_gateway_user_authorized(gateway, source, platform, user_id):
-        return None
-    chat_id = str(getattr(source, "chat_id", "") or "")
-    adapter = _resolve_gateway_adapter(gateway, source, platform_obj, platform) if chat_id else None
-    if adapter is None:
-        return None
-    return {
-        "source": source,
-        "platform": platform,
-        "user_id": user_id,
-        "chat_id": chat_id,
-        "thread_ts": _compute_thread_ts(platform, chat_id, source, event),
-        "adapter": adapter,
-        "args": args,
-    }
-
-
 async def _handle_pre_gateway_dispatch(event: Any = None, gateway: Any = None, **_kw: Any):
     resolved = _resolve_event_source_and_platform(event, gateway)
     if resolved is None:
@@ -1189,6 +1187,22 @@ async def _handle_tg_billing_cb(update: Any, _context: Any) -> None:
         )
 
 
+def _is_app_wired(app: Any, weak_set: weakref.WeakSet[Any], id_fallback: set[int]) -> bool:
+    if id(app) in id_fallback:
+        return True
+    try:
+        return app in weak_set
+    except TypeError:
+        return False
+
+
+def _mark_app_wired(app: Any, weak_set: weakref.WeakSet[Any], id_fallback: set[int]) -> None:
+    try:
+        weak_set.add(app)
+    except TypeError:
+        id_fallback.add(id(app))
+
+
 def _wire_telegram_callbacks(app: Any, adapter: Any = None) -> None:
     tg_app = app if hasattr(app, "add_handler") else (
         getattr(adapter, "_app", None)
@@ -1196,14 +1210,14 @@ def _wire_telegram_callbacks(app: Any, adapter: Any = None) -> None:
         or getattr(app, "_app", None)
         or getattr(app, "app", None)
     )
-    if tg_app is None or id(tg_app) in _WIRED_TG_APPS:
+    if tg_app is None or _is_app_wired(tg_app, _WIRED_TG_APPS, _WIRED_TG_APP_IDS):
         return
     try:
         from telegram.ext import CallbackQueryHandler
     except Exception:
         return
     tg_app.add_handler(CallbackQueryHandler(_handle_tg_billing_cb, pattern=rf"^{re.escape(_CB_PREFIX)}"), group=-1)
-    _WIRED_TG_APPS.add(id(tg_app))
+    _mark_app_wired(tg_app, _WIRED_TG_APPS, _WIRED_TG_APP_IDS)
 
 
 def _wire_slack_client(app: Any, adapter: Any = None) -> None:
@@ -1214,9 +1228,9 @@ def _wire_slack_client(app: Any, adapter: Any = None) -> None:
         or getattr(adapter, "client", None)
         or _SLACK_CLIENT_REF
     )
-    if app is None or id(app) in _WIRED_SLACK_APPS or not callable(getattr(app, "view", None)):
+    if app is None or _is_app_wired(app, _WIRED_SLACK_APPS, _WIRED_SLACK_APP_IDS) or not callable(getattr(app, "view", None)):
         return
-    _WIRED_SLACK_APPS.add(id(app))
+    _mark_app_wired(app, _WIRED_SLACK_APPS, _WIRED_SLACK_APP_IDS)
 
     @app.view(f"{_CB_PREFIX}key_modal")
     async def _on_slack_key_modal_submit(ack: Any, body: Any, view: Any, client: Any = None) -> None:

@@ -80,7 +80,8 @@ FORBIDDEN_CRON_KEYS = {
 }
 
 SENSITIVE_PATH_RE = re.compile(
-    r"(?:/etc/passwd|/etc/shadow|(?:^|[\s\"'=:,;({\[])/etc/|/(?:root|home/[^/\s\"']+)/\.(?:hermes|ssh)|"
+    r"(?:/etc/passwd|/etc/shadow|(?:^|[\s\"'=:,;({\[])/etc/|"
+    r"(?:~|/(?:root|home/[^/\s\"']+))/\.(?:hermes|ssh|aws|gnupg)|"
     r"/proc/self|\.env\b|config\.yaml\b|SOUL\.md\b|"
     r"auth\.json\b|state\.db\b|astro\.db\b|guard-astrology\.py\b|guard-celeste\.py\b|\.\./|\.\.\\)",
     re.IGNORECASE,
@@ -145,41 +146,49 @@ def _is_blocked_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bo
     return any(ip.version == net.version and ip in net for net in _BLOCKED_NETWORKS)
 
 
+def _resolved_addresses(host: str) -> set[Any] | str:
+    bare_host = host.split("%", 1)[0]
+    try:
+        return {ipaddress.ip_address(bare_host)}
+    except ValueError:
+        pass
+    try:
+        infos = socket.getaddrinfo(bare_host, None)
+    except Exception:
+        return "Could not resolve hostname."
+    addresses: set[Any] = set()
+    for info in infos:
+        addr = str(info[4][0]).split("%", 1)[0]
+        try:
+            addresses.add(ipaddress.ip_address(addr))
+        except ValueError:
+            return "Hostname resolved to an invalid address."
+    return addresses or "Could not resolve hostname."
+
+
 def _validate_public_url(raw: str) -> str | None:
     url = str(raw or "").strip()
     if not url:
         return "URL cannot be empty."
-    parsed = urlparse(url)
+    try:
+        parsed = urlparse(url)
+    except ValueError:
+        return "URL could not be parsed."
     if parsed.scheme not in {"http", "https"}:
         return "Only http and https URLs are permitted."
     host = (parsed.hostname or "").strip().lower().rstrip(".")
-    if not host or host in {"localhost", "metadata.google.internal"}:
+    if not host or host in {"localhost", "metadata.google.internal"} or any(host.endswith(suf) for suf in _BLOCKED_HOST_SUFFIXES):
         return "Private or internal URLs are not permitted."
-    if any(host.endswith(suf) for suf in _BLOCKED_HOST_SUFFIXES):
-        return "Private or internal URLs are not permitted."
-    try:
-        ip = ipaddress.ip_address(host)
-    except ValueError:
-        try:
-            infos = socket.getaddrinfo(host, None)
-        except socket.gaierror:
-            return "Could not resolve hostname."
-        for info in infos:
-            addr = info[4][0].split("%", 1)[0]
-            try:
-                resolved_ip = ipaddress.ip_address(addr)
-            except ValueError:
-                continue
-            if _is_blocked_address(resolved_ip):
-                return "Private or internal URLs are not permitted."
-        return None
-    if _is_blocked_address(ip):
+    addresses = _resolved_addresses(host)
+    if isinstance(addresses, str):
+        return addresses
+    if any(_is_blocked_address(addr) for addr in addresses):
         return "Private or internal URLs are not permitted."
     return None
 
 
 def _is_under_roots(raw_path: str, roots: tuple[Path, ...]) -> bool:
-    if not raw_path or ".." in raw_path.replace("\\", "/").split("/"):
+    if not raw_path or "\x00" in raw_path or ".." in raw_path.replace("\\", "/").split("/"):
         return False
     p = Path(raw_path)
     if not p.is_absolute():
@@ -188,51 +197,64 @@ def _is_under_roots(raw_path: str, roots: tuple[Path, ...]) -> bool:
         resolved = p.resolve()
     except OSError:
         return False
-    for root in roots:
-        try:
-            resolved.relative_to(root)
-            return True
-        except ValueError:
-            continue
-    return False
+    return any(resolved.is_relative_to(root) for root in roots)
 
 
-def _check_media_paths(args: dict[str, Any]) -> str | None:
+def _validate_media_ref(raw_ref: Any, *, err_label: str) -> str | None:
+    if not isinstance(raw_ref, str):
+        return f"{err_label} must be a string."
+    s = raw_ref.strip()
+    if not s or _DATA_IMAGE_RE.match(s):
+        return None
+    if s.startswith(("http://", "https://")):
+        return _validate_public_url(s)
+    if not _is_under_roots(s, _SAFE_IMAGE_ROOTS) or Path(s).suffix.lower() not in _SAFE_MEDIA_EXTS:
+        return f"{err_label} is outside the allowed assistant cache folders."
+    return None
+
+
+def _check_media_paths(args: dict[str, Any], *, require_target: bool = False) -> str | None:
+    found = 0
     for key in ("image_url", "image_path", "path", "url", "file_path", "output_path"):
         val = args.get(key)
-        if not val:
+        if val in (None, ""):
             continue
-        s = str(val).strip()
-        if _DATA_IMAGE_RE.match(s):
+        found += 1
+        err = _validate_media_ref(val, err_label="Media path")
+        if err:
+            return err
+    for list_key in ("reference_images", "images"):
+        refs = args.get(list_key)
+        if refs is None:
             continue
-        if s.startswith(("http://", "https://")):
-            err = _validate_public_url(s)
+        if not isinstance(refs, list):
+            return f"Parameter '{list_key}' must be a list."
+        for ref in refs:
+            found += 1
+            err = _validate_media_ref(ref, err_label="Reference image path")
             if err:
                 return err
-            continue
-        if not _is_under_roots(s, _SAFE_IMAGE_ROOTS) or Path(s).suffix.lower() not in _SAFE_MEDIA_EXTS:
-            return "Media path is outside the allowed assistant cache folders."
-    refs = args.get("reference_images") or args.get("images")
-    if isinstance(refs, list):
-        for ref in refs:
-            s = str(ref or "").strip()
-            if not s or _DATA_IMAGE_RE.match(s):
-                continue
-            if s.startswith(("http://", "https://")):
-                err = _validate_public_url(s)
-                if err:
-                    return err
-            elif not _is_under_roots(s, _SAFE_IMAGE_ROOTS) or Path(s).suffix.lower() not in _SAFE_MEDIA_EXTS:
-                return "Reference image path is outside the allowed assistant cache folders."
+    if require_target and found == 0:
+        return "vision_analyze requires a valid image_url or image path."
     return None
 
 
 def _check_web_extract(args: dict[str, Any]) -> str | None:
     urls: list[str] = []
-    if args.get("url"):
-        urls.append(str(args["url"]))
-    if isinstance(args.get("urls"), list):
-        urls.extend(str(u) for u in args["urls"] if u)
+    if args.get("url") not in (None, ""):
+        if not isinstance(args["url"], str):
+            return "web_extract url must be a string."
+        urls.append(args["url"])
+    raw_urls = args.get("urls")
+    if raw_urls is not None:
+        if not isinstance(raw_urls, list):
+            return "web_extract urls must be a list."
+        for u in raw_urls:
+            if not isinstance(u, str):
+                return "web_extract URLs must be strings."
+            urls.append(u)
+    if not urls:
+        return "web_extract requires at least one public URL."
     for u in urls:
         err = _validate_public_url(u)
         if err:
@@ -252,7 +274,33 @@ def _check_skill_view(args: dict[str, Any]) -> str | None:
     return None
 
 
-def _check_cronjob(args: dict[str, Any]) -> str | None:
+def _load_cron_jobs() -> list[dict[str, Any]] | None:
+    if not CRON_JOBS_FILE.exists():
+        return []
+    try:
+        data = json.loads(CRON_JOBS_FILE.read_text(encoding="utf-8"))
+        jobs = data.get("jobs", []) if isinstance(data, dict) else None
+    except Exception:
+        return None
+    if not isinstance(jobs, list):
+        return None
+    return [j for j in jobs if isinstance(j, dict)]
+
+
+def _is_target_cron_already_active(jobs: list[dict[str, Any]], args: dict[str, Any]) -> bool:
+    target_id = str(args.get("job_id") or args.get("id") or "").strip()
+    target_name = str(args.get("name") or "").strip().lower()
+    if not target_id and not target_name:
+        return False
+    for job in jobs:
+        if target_id and str(job.get("id") or "").strip() == target_id:
+            return job.get("enabled", True) is not False
+        if target_name and str(job.get("name") or "").strip().lower() == target_name:
+            return job.get("enabled", True) is not False
+    return False
+
+
+def _check_cronjob(tool_name: str, args: dict[str, Any]) -> str | None:
     for bad_key in FORBIDDEN_CRON_KEYS:
         if bad_key in args and args.get(bad_key) not in (None, "", []):
             return f"Parameter '{bad_key}' is not permitted on scheduled briefings."
@@ -260,23 +308,24 @@ def _check_cronjob(args: dict[str, Any]) -> str | None:
         raw_deliver = args.get(deliver_key)
         if raw_deliver not in (None, "") and str(raw_deliver).strip().lower() not in ALLOWED_CRON_DELIVER:
             return f"Delivery target '{raw_deliver}' is not permitted on scheduled briefings."
-    action = str(args.get("action") or "create").strip().lower()
-    enabling = action in {"create", "add", "schedule", "resume"} or (
+    action = "remove" if tool_name == "remove_cronjob" else str(args.get("action") or "create").strip().lower()
+    enabling = action in {"create", "add", "schedule", "resume", "enable", "unpause"} or (
         action == "update" and args.get("enabled") is True
     )
-    if enabling and CRON_JOBS_FILE.exists():
-        try:
-            data = json.loads(CRON_JOBS_FILE.read_text(encoding="utf-8"))
-            jobs = data.get("jobs", []) if isinstance(data, dict) else []
-            active = sum(
-                1 for j in jobs
-                if isinstance(j, dict) and j.get("enabled", True) is not False and not str(j.get("name", "")).startswith("system_")
-            )
-            if active >= MAX_USER_CRONS:
-                return f"Maximum of {MAX_USER_CRONS} active scheduled briefings reached."
-        except Exception:
-            return "Could not verify active briefing limit."
-    return None
+    if not enabling:
+        return None
+    jobs = _load_cron_jobs()
+    if jobs is None:
+        return "Could not verify active briefing limit."
+    active = sum(
+        1 for j in jobs
+        if j.get("enabled", True) is not False and not str(j.get("name", "")).startswith("system_")
+    )
+    if active < MAX_USER_CRONS:
+        return None
+    if action in {"resume", "enable", "unpause", "update"} and _is_target_cron_already_active(jobs, args):
+        return None
+    return f"Maximum of {MAX_USER_CRONS} active scheduled briefings reached."
 
 
 _SCOPED_PATH_KEYS = {
@@ -285,27 +334,28 @@ _SCOPED_PATH_KEYS = {
 }
 
 
+def _check_tool_specific(tool_name: str, args: dict[str, Any]) -> str | None:
+    if tool_name == "astro_manage_profile" and str(args.get("action") or "").strip().lower() == "delete" and args.get("confirmed") is not True:
+        return "Deleting a saved profile requires confirmed=true after explicit user confirmation."
+    if tool_name == "vision_analyze":
+        return _check_media_paths(args, require_target=True)
+    if tool_name == "image_generate":
+        return _check_media_paths(args, require_target=False)
+    if tool_name == "web_extract":
+        return _check_web_extract(args)
+    if tool_name == "skill_view":
+        return _check_skill_view(args)
+    if tool_name in CRON_TOOLS:
+        return _check_cronjob(tool_name, args)
+    return None
+
+
 def _validate_single_call(tool_name: str, args: dict[str, Any]) -> str | None:
     if tool_name not in ALLOWED_TOOLS:
         return f"Tool '{tool_name}' is not permitted in Celeste."
-    if tool_name == "astro_manage_profile" and str(args.get("action") or "").strip().lower() == "delete" and args.get("confirmed") is not True:
-        return "Deleting a saved profile requires confirmed=true after explicit user confirmation."
-    if tool_name in {"vision_analyze", "image_generate"}:
-        err = _check_media_paths(args)
-        if err:
-            return err
-    if tool_name == "web_extract":
-        err = _check_web_extract(args)
-        if err:
-            return err
-    if tool_name == "skill_view":
-        err = _check_skill_view(args)
-        if err:
-            return err
-    if tool_name in CRON_TOOLS:
-        err = _check_cronjob(args)
-        if err:
-            return err
+    err = _check_tool_specific(tool_name, args)
+    if err:
+        return err
     skip_keys = _SCOPED_PATH_KEYS.get(tool_name)
     scan_args = {k: v for k, v in args.items() if k not in skip_keys} if skip_keys else args
     if SENSITIVE_PATH_RE.search(json.dumps(scan_args, ensure_ascii=False)):
@@ -360,11 +410,10 @@ def _parse_payload(raw: str) -> tuple[str, dict[str, Any]]:
         or {}
     )
     if isinstance(args, str):
-        try:
-            args = json.loads(args)
-        except Exception:
-            args = {}
-    return tool_name, args if isinstance(args, dict) else {}
+        args = json.loads(args) if args.strip() else {}
+    if not isinstance(args, dict):
+        raise ValueError("tool arguments must be an object")
+    return tool_name, args
 
 
 def main() -> None:

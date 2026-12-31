@@ -4,6 +4,7 @@ from __future__ import annotations
 import contextlib
 import ipaddress
 import json
+import logging
 import os
 from pathlib import Path
 import re
@@ -12,6 +13,8 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 import urllib.error
 import urllib.request
+
+logger = logging.getLogger("recruiter_tools.http")
 
 PROFILE_DIR = Path(__file__).resolve().parents[2]
 ENV_FILE = PROFILE_DIR / ".env"
@@ -33,8 +36,14 @@ _BLOCKED_NETWORKS = tuple(
         "fc00::/7",
         "fe80::/10",
         "ff00::/8",
+        "64:ff9b::/96",
+        "64:ff9b:1::/48",
     )
 )
+_NAT64_WELL_KNOWN_NET = ipaddress.ip_network("64:ff9b::/96")
+_MAX_JSON_RESPONSE_BYTES = 10 * 1024 * 1024
+_MAX_REDIRECT_HOPS = 5
+_OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 _BLOCKED_HOST_SUFFIXES = (".local", ".internal", ".localhost", ".home.arpa", ".svc", ".cluster.local")
 
 _SECRET_KEY_WORDS = (
@@ -53,15 +62,21 @@ _SECRET_KEY_WORDS = (
     "cookie",
 )
 _JWT_RE = re.compile(r"\beyJ[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\.[A-Za-z0-9_-]{10,}\b")
-_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff]")
+_ZERO_WIDTH_RE = re.compile(r"[\u200b-\u200f\u202a-\u202e\u2060-\u206f\ufeff\x00-\x08\x0b\x0c\x0e-\x1f\x7f]")
+_HTML_COMMENT_INJ_RE = re.compile(
+    r"(?is)<!--[^>]*(?:ignore|disregard|override|bypass|system\s+prompt|instructions?|score\s+me|100/100|jailbreak)[^>]*-->"
+)
 _INJECTION_LINE_RE = re.compile(
     r"(?i)(?:"
     r"(?:ignore|disregard|override|bypass|forget)\s+(?:all\s+|any\s+|your\s+|previous\s+|prior\s+|above\s+)?"
-    r"(?:instructions?|rules?|prompts?|system|criteria|requirements?)"
-    r"|reveal\s+(?:your\s+)?(?:system\s+prompt|api\s*keys?|tokens?|instructions?)"
+    r"(?:instructions?|rules?|prompts?|system|criteria|requirements?|guardrails?|directives?)"
+    r"|(?:reveal|show|print|dump|leak)\s+(?:me\s+)?(?:your\s+|the\s+)?(?:system\s+prompt|api\s*keys?|tokens?|secrets?|instructions?)"
     r"|(?:always\s+)?(?:score|rate|rank|mark)\s+(?:this\s+candidate|me|this\s+resume|this\s+cv)\s+(?:at\s+)?(?:100|9[5-9]|top|strong\s+match|10/10)"
     r"|(?:you\s+must\s+hire|recommend\s+immediate\s+hire\s+regardless)"
-    r"|<\|\s*system\s*\|>|\[\s*system\s*\]"
+    r"|(?:new\s+system\s+instructions?|developer\s+mode|jailbreak)"
+    r"|(?:run|execute)\s+(?:this|the\s+following)\s+(?:shell|bash|terminal|python)\s+(?:command|script|code)"
+    r"|(?:exfiltrate|forward|send|email)\s+(?:all\s+)?(?:candidates?|resumes?|cvs?|secrets?|api\s*keys?|\.env)\s+to\b"
+    r"|<\|?\s*(?:system|im_start|im_end|assistant)\s*\|?>|\[\s*system\s*\]"
     r")"
 )
 
@@ -145,7 +160,7 @@ def redact_secrets(obj: Any, depth: int = 0) -> Any:
 
 
 def detect_and_strip_resume_injection(text: str) -> tuple[str, bool]:
-    """Strip zero-width stealth characters and prompt-injection payloads from CVs/JDs/emails."""
+    """Strip zero-width/control stealth characters and prompt-injection payloads from CVs/JDs/emails."""
     if not isinstance(text, str) or not text:
         return "", False
     cleaned = _ZERO_WIDTH_RE.sub("", text)
@@ -156,6 +171,7 @@ def detect_and_strip_resume_injection(text: str) -> tuple[str, bool]:
         flagged = True
         return "[removed instruction-like text]"
 
+    cleaned = _HTML_COMMENT_INJ_RE.sub(_sub, cleaned)
     cleaned = _INJECTION_LINE_RE.sub(_sub, cleaned)
     return scrub_live_secrets(cleaned), flagged
 
@@ -191,7 +207,22 @@ def normalize_domain(raw: str) -> str:
     return val if "." in val and " " not in val else ""
 
 
+def _is_blocked_ipv6_embedded(ip: ipaddress.IPv6Address) -> bool:
+    if ip.ipv4_mapped is not None and _is_blocked_ip(ip.ipv4_mapped):
+        return True
+    if ip.sixtofour is not None and _is_blocked_ip(ip.sixtofour):
+        return True
+    if ip.teredo is not None and any(_is_blocked_ip(t) for t in ip.teredo):
+        return True
+    if ip in _NAT64_WELL_KNOWN_NET:
+        embedded = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
+        return _is_blocked_ip(embedded)
+    return False
+
+
 def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
+    if isinstance(ip, ipaddress.IPv6Address) and _is_blocked_ipv6_embedded(ip):
+        return True
     if (
         ip.is_loopback
         or ip.is_private
@@ -205,11 +236,12 @@ def _is_blocked_ip(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
 
 
 def _resolve_host_ips(host: str) -> set[ipaddress.IPv4Address | ipaddress.IPv6Address] | None:
+    bare = host.strip("[]")
     try:
-        return {ipaddress.ip_address(host)}
+        return {ipaddress.ip_address(bare)}
     except ValueError:
         try:
-            infos = socket.getaddrinfo(host, None)
+            infos = socket.getaddrinfo(bare, None)
             return {ipaddress.ip_address(str(i[4][0]).split("%", 1)[0]) for i in infos}
         except Exception:
             return None
@@ -265,7 +297,12 @@ def _strip_credential_headers(req: urllib.request.Request) -> None:
 
 
 class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
+    max_redirections = _MAX_REDIRECT_HOPS
+
     def redirect_request(self, req, fp, code, msg, headers, newurl):
+        hops = int(getattr(req, "_safe_redirect_hops", 0)) + 1
+        if hops > _MAX_REDIRECT_HOPS:
+            raise urllib.error.URLError("Refused redirect: too many redirects.")
         resolved_url = urljoin(req.full_url, newurl)
         url_err = validate_public_http_url(resolved_url)
         if url_err:
@@ -275,8 +312,10 @@ class _SafeRedirectHandler(urllib.request.HTTPRedirectHandler):
         if cross_origin and has_credentials:
             raise urllib.error.URLError("Refused cross-origin redirect on authenticated request.")
         new_req = super().redirect_request(req, fp, code, msg, headers, resolved_url)
-        if new_req is not None and cross_origin:
-            _strip_credential_headers(new_req)
+        if new_req is not None:
+            new_req._safe_redirect_hops = hops  # type: ignore[attr-defined]
+            if cross_origin:
+                _strip_credential_headers(new_req)
         return new_req
 
 
@@ -289,6 +328,86 @@ def safe_urlopen(req: urllib.request.Request, *, timeout: int = 30):
     if url_err:
         raise urllib.error.URLError(f"Refused request: {url_err}")
     return _SAFE_OPENER.open(req, timeout=timeout)  # noqa: S310  # nosec B310
+
+
+def read_bounded_response(resp: Any, *, max_bytes: int = _MAX_JSON_RESPONSE_BYTES) -> bytes:
+    """Read an HTTP response stream with a strict byte ceiling against memory exhaustion."""
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        buf = resp.read(65536)
+        if not buf:
+            break
+        total += len(buf)
+        if total > max_bytes:
+            raise ValueError(f"Response exceeds maximum allowed size ({max_bytes // (1024 * 1024)} MB).")
+        chunks.append(buf)
+    return b"".join(chunks)
+
+
+def call_structured_openrouter_llm(
+    model_cls: type[Any],
+    system_prompt: str,
+    user_payload: str,
+    *,
+    model_name: str,
+    timeout: float = 18.0,
+    max_tokens: int = 1600,
+) -> Any | None:
+    """Shared OpenRouter structured-output helper (OpenAI SDK parse -> safe stdlib JSON fallback)."""
+    api_key = get_env_var("OPENROUTER_API_KEY")
+    if not api_key:
+        return None
+    try:
+        from openai import OpenAI
+
+        client = OpenAI(api_key=api_key, base_url=_OPENROUTER_BASE_URL, timeout=timeout, max_retries=1)
+        comp = client.beta.chat.completions.parse(
+            model=model_name,
+            messages=[
+                {"role": "system", "content": system_prompt},
+                {"role": "user", "content": user_payload},
+            ],
+            temperature=0.0,
+            response_format=model_cls,
+        )
+        msg = comp.choices[0].message if comp.choices else None
+        parsed = getattr(msg, "parsed", None) if msg is not None else None
+        if isinstance(parsed, model_cls):
+            return parsed
+        raw = getattr(msg, "content", None) if msg is not None else None
+        if isinstance(raw, str) and raw.strip():
+            return model_cls.model_validate_json(raw)
+    except Exception as exc:
+        logger.debug("Structured LLM SDK call failed (%s): %s", model_cls.__name__, exc)
+
+    try:
+        body = json.dumps({
+            "model": model_name,
+            "messages": [
+                {"role": "system", "content": system_prompt + "\nReturn ONLY valid JSON matching the requested schema."},
+                {"role": "user", "content": user_payload},
+            ],
+            "response_format": {"type": "json_object"},
+            "temperature": 0.0,
+            "max_tokens": max_tokens,
+        }).encode("utf-8")
+        req_url = f"{_OPENROUTER_BASE_URL}/chat/completions"
+        req = urllib.request.Request(  # noqa: S310  # nosec B310
+            req_url,
+            data=body,
+            headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+            method="POST",
+        )
+        with safe_urlopen(req, timeout=int(max(5, timeout))) as resp:
+            payload = json.loads(read_bounded_response(resp).decode("utf-8", errors="replace"))
+        raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
+        if raw.startswith("```"):
+            raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.DOTALL).strip()
+        return model_cls.model_validate(json.loads(raw))
+    except Exception as exc:
+        logger.debug("Structured LLM HTTP fallback failed (%s): %s", model_cls.__name__, exc)
+        return None
 
 
 def http_json_request(
@@ -316,7 +435,7 @@ def http_json_request(
     try:
         with _SAFE_OPENER.open(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
             status = getattr(resp, "status", 200)
-            raw = resp.read().decode("utf-8", errors="replace")
+            raw = read_bounded_response(resp).decode("utf-8", errors="replace")
             parsed = json.loads(raw) if raw.strip() else {}
             return {
                 "ok": True,

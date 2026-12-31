@@ -34,9 +34,12 @@ def format_elapsed(seconds: float) -> str:
 def _format_heartbeat_text(base_phase: str, elapsed_s: float, *, lang: str | None = None) -> str:
     default_stem = _i18n.t("heartbeat_default_stem", lang=lang)
     stem = (base_phase or default_stem).rstrip(".… ").strip() or default_stem
-    if elapsed_s < 60.0:
-        return _i18n.t("heartbeat_short", lang=lang, stem=stem)
-    return _i18n.t("heartbeat_long", lang=lang, stem=stem, elapsed=format_elapsed(elapsed_s))
+    text = (
+        _i18n.t("heartbeat_short", lang=lang, stem=stem)
+        if elapsed_s < 60.0
+        else _i18n.t("heartbeat_long", lang=lang, stem=stem, elapsed=format_elapsed(elapsed_s))
+    )
+    return text if text.startswith("⏳") else f"⏳ {text}"
 
 
 def mark_tool_started(chat_id: str) -> None:
@@ -190,6 +193,24 @@ async def _send_initial_status(bot: Any, chat_id: str, target_id: Any, generatio
     return msg_id
 
 
+def _is_status_timed_out(chat_id: str, now: float, started_at: float) -> bool:
+    elapsed = now - started_at
+    idle_s = now - runtime.STATUS_LAST_ACTIVITY.get(chat_id, started_at)
+    in_flight = runtime.IN_FLIGHT_TOOLS.get(chat_id, 0)
+    return (
+        elapsed >= STATUS_MAX_TOTAL_S
+        or (in_flight <= 0 and idle_s >= STATUS_IDLE_HOLD_S)
+        or (in_flight > 0 and idle_s >= STATUS_TOOL_STALL_S)
+    )
+
+
+async def _send_typing_tick(bot: Any, target_id: Any) -> None:
+    send_action = getattr(bot, "send_chat_action", None)
+    if callable(send_action):
+        with contextlib.suppress(Exception):
+            await send_action(chat_id=target_id, action="typing")
+
+
 async def _poll_status_fallbacks(
     bot: Any,
     chat_id: str,
@@ -206,24 +227,14 @@ async def _poll_status_fallbacks(
         if not _status_still_active(chat_id, generation):
             return
         now = time.monotonic()
-        elapsed = now - started_at
-        last_act = runtime.STATUS_LAST_ACTIVITY.get(chat_id, started_at)
-        idle_s = now - last_act
-        in_flight = runtime.IN_FLIGHT_TOOLS.get(chat_id, 0)
-        if (
-            elapsed >= STATUS_MAX_TOTAL_S
-            or (in_flight <= 0 and idle_s >= STATUS_IDLE_HOLD_S)
-            or (in_flight > 0 and idle_s >= STATUS_TOOL_STALL_S)
-        ):
+        if _is_status_timed_out(chat_id, now, started_at):
             return
-        send_action = getattr(bot, "send_chat_action", None)
-        if callable(send_action):
-            with contextlib.suppress(Exception):
-                await send_action(chat_id=target_id, action="typing")
+        await _send_typing_tick(bot, target_id)
+        if not msg_id:
+            continue
         steps = _i18n.get_fallback_steps()
         can_step = (
-            msg_id
-            and chat_id not in runtime.CURRENT_TOOL_LABEL
+            chat_id not in runtime.CURRENT_TOOL_LABEL
             and fallback_idx < len(steps)
             and now - last_fallback_edit >= STATUS_EDIT_INTERVAL_S
         )
@@ -232,9 +243,9 @@ async def _poll_status_fallbacks(
             fallback_idx += 1
             last_fallback_edit = now
             last_heartbeat_edit = now
-        elif msg_id and elapsed >= STATUS_HEARTBEAT_S and (now - last_heartbeat_edit) >= STATUS_HEARTBEAT_S:
+        elif (now - started_at) >= STATUS_HEARTBEAT_S and (now - last_heartbeat_edit) >= STATUS_HEARTBEAT_S:
             base_label = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[min(fallback_idx - 1, len(steps) - 1)]
-            await _edit_status(bot, target_id, msg_id, _format_heartbeat_text(base_label, elapsed))
+            await _edit_status(bot, target_id, msg_id, _format_heartbeat_text(base_label, now - started_at))
             last_heartbeat_edit = now
 
 

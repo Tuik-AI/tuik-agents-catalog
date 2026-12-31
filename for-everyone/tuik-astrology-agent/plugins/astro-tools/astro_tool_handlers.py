@@ -23,6 +23,29 @@ def _err(message: str) -> str:
     return json.dumps({"error": message}, ensure_ascii=False)
 
 
+def _chart_from_saved_profile(prof: dict[str, Any], house_system: str = "") -> dict[str, Any]:
+    b_city = prof.get("birth_city") or "London"
+    b_country = prof.get("birth_country") or "United Kingdom"
+    lat = prof.get("birth_lat")
+    lon = prof.get("birth_lon")
+    tz = prof.get("birth_tz") or "UTC"
+    if lat is None or lon is None:
+        loc = ephem.resolve_location(b_city, b_country)
+        lat, lon, tz = loc["lat"], loc["lon"], loc["tz"]
+    return ephem.compute_chart(
+        name=prof["name"],
+        birth_date=prof["birth_date"],
+        birth_time=prof.get("birth_time") or "",
+        time_known=bool(prof.get("birth_time_known")),
+        lat=float(lat),
+        lon=float(lon),
+        tz_name=tz,
+        city=b_city,
+        country=b_country,
+        house_system=str(house_system or prof.get("house_system") or "P"),
+    )
+
+
 def _chart_from_profile_or_args(
     args: dict[str, Any],
     *,
@@ -34,27 +57,7 @@ def _chart_from_profile_or_args(
     person_ref = str(args.get(person_key) or "").strip()
     prof = store.get_profile(person_ref) if person_ref else None
     if prof and prof.get("birth_date"):
-        b_city = prof.get("birth_city") or "London"
-        b_country = prof.get("birth_country") or "United Kingdom"
-        lat = prof.get("birth_lat")
-        lon = prof.get("birth_lon")
-        tz = prof.get("birth_tz") or "UTC"
-        if lat is None or lon is None:
-            loc = ephem.resolve_location(b_city, b_country)
-            lat, lon, tz = loc["lat"], loc["lon"], loc["tz"]
-        chart = ephem.compute_chart(
-            name=prof["name"],
-            birth_date=prof["birth_date"],
-            birth_time=prof.get("birth_time") or "",
-            time_known=bool(prof.get("birth_time_known")),
-            lat=float(lat),
-            lon=float(lon),
-            tz_name=tz,
-            city=b_city,
-            country=b_country,
-            house_system=str(args.get("house_system") or prof.get("house_system") or "P"),
-        )
-        return chart, prof, None
+        return _chart_from_saved_profile(prof, str(args.get("house_system") or "")), prof, None
 
     bdate = str(args.get(date_key) or "").strip()
     if not bdate:
@@ -66,13 +69,10 @@ def _chart_from_profile_or_args(
         return None, None, "Please provide a saved profile name with a birth date, or a birth date (YYYY-MM-DD)."
 
     btime = str(args.get(time_key) or "").strip()
-    time_known = bool(args["birth_time_known"]) if "birth_time_known" in args and args["birth_time_known"] is not None else bool(btime)
-    bcity = str(args.get(city_key) or "London").strip()
-    bcountry = str(args.get("birth_country") or "").strip()
-    loc = ephem.resolve_location(bcity, bcountry)
-    name = str(args.get("name") or person_ref or "Reading").strip()
+    time_known = bool(args["birth_time_known"]) if args.get("birth_time_known") is not None else bool(btime)
+    loc = ephem.resolve_location(str(args.get(city_key) or "London").strip(), str(args.get("birth_country") or "").strip())
     chart = ephem.compute_chart(
-        name=name,
+        name=str(args.get("name") or person_ref or "Reading").strip(),
         birth_date=bdate,
         birth_time=btime,
         time_known=time_known,
@@ -86,79 +86,70 @@ def _chart_from_profile_or_args(
     return chart, prof, None
 
 
+def _populate_profile_locations(data: dict[str, Any]) -> None:
+    if data.get("birth_city"):
+        loc = ephem.resolve_location(str(data["birth_city"]), str(data.get("birth_country") or ""))
+        for dst, src in (("birth_city", "city"), ("birth_country", "country"), ("birth_lat", "lat"), ("birth_lon", "lon"), ("birth_tz", "tz")):
+            data[dst] = loc[src]
+    if data.get("current_city"):
+        cur = ephem.resolve_location(str(data["current_city"]), str(data.get("current_country") or ""))
+        for dst, src in (("current_city", "city"), ("current_country", "country"), ("current_lat", "lat"), ("current_lon", "lon"), ("current_tz", "tz")):
+            data[dst] = cur[src]
+    elif data.get("birth_lat") is not None:
+        existing_prof = store.get_profile(str(data["name"]))
+        if not existing_prof or not existing_prof.get("current_city"):
+            for key in ("city", "country", "lat", "lon", "tz"):
+                data[f"current_{key}"] = data[f"birth_{key}"]
+
+
+def _save_profile_action(args: dict[str, Any]) -> str:
+    data = dict(args)
+    data.pop("action", None)
+    if not data.get("name"):
+        existing = store.get_profile("me") if data.get("is_owner") else None
+        if not existing:
+            return _err("Provide the person's name to save this profile.")
+        data["name"] = existing["name"]
+    if data.get("sun_sign_hint"):
+        norm = normalize_sign(str(data["sun_sign_hint"]))
+        if norm:
+            data["sun_sign_hint"] = norm["en"]
+    _populate_profile_locations(data)
+    saved = store.upsert_profile(data)
+    if saved.get("birth_date"):
+        try:
+            ch, _, _ = _chart_from_profile_or_args({"person": saved["name"]})
+            if ch:
+                sun_sign = next((p["sign"] for p in ch["planets"] if p["name"] == "Sun"), "")
+                if sun_sign and sun_sign != saved.get("sun_sign_hint"):
+                    saved = store.upsert_profile({"name": saved["name"], "sun_sign_hint": sun_sign})
+                return _ok({"saved": True, "profile": saved, "big_three": ch["big_three"]})
+        except Exception as exc:
+            logger.debug("Could not auto-derive sun_sign_hint for %r: %s", saved.get("name"), exc)
+    return _ok({"saved": True, "profile": saved})
+
+
+def _delete_profile_action(args: dict[str, Any]) -> str:
+    if args.get("confirmed") is not True:
+        return _err("Ask the user to explicitly confirm first, then call delete again with confirmed=true.")
+    target = str(args.get("name") or "").strip()
+    if not target:
+        return _err("Provide the profile name to delete.")
+    return _ok({"deleted": store.delete_profile(target), "name": target})
+
+
 def handle_manage_profile(args: dict[str, Any], **_kwargs: Any) -> str:
     action = str(args.get("action") or "list").strip().lower()
     if action == "list":
         profs = store.list_profiles()
         return _ok({"count": len(profs), "profiles": profs})
-
     if action == "get":
         prof = store.get_profile(str(args.get("name") or "me"))
-        if not prof:
-            return _ok({"found": False, "message": "Profile not found in directory."})
-        return _ok({"found": True, "profile": prof})
-
+        return _ok({"found": True, "profile": prof}) if prof else _ok({"found": False, "message": "Profile not found in directory."})
     if action == "delete":
-        if args.get("confirmed") is not True:
-            return _err("Ask the user to explicitly confirm first, then call delete again with confirmed=true.")
-        target = str(args.get("name") or "").strip()
-        if not target:
-            return _err("Provide the profile name to delete.")
-        removed = store.delete_profile(target)
-        return _ok({"deleted": removed, "name": target})
-
+        return _delete_profile_action(args)
     if action == "save":
-        data = dict(args)
-        data.pop("action", None)
-        if not data.get("name"):
-            existing = store.get_profile("me") if data.get("is_owner") else None
-            if existing:
-                data["name"] = existing["name"]
-            else:
-                return _err("Provide the person's name to save this profile.")
-
-        if data.get("sun_sign_hint"):
-            norm = normalize_sign(str(data["sun_sign_hint"]))
-            if norm:
-                data["sun_sign_hint"] = norm["en"]
-
-        if data.get("birth_city"):
-            loc = ephem.resolve_location(str(data["birth_city"]), str(data.get("birth_country") or ""))
-            data["birth_city"] = loc["city"]
-            data["birth_country"] = loc["country"]
-            data["birth_lat"] = loc["lat"]
-            data["birth_lon"] = loc["lon"]
-            data["birth_tz"] = loc["tz"]
-
-        if data.get("current_city"):
-            cur_loc = ephem.resolve_location(str(data["current_city"]), str(data.get("current_country") or ""))
-            data["current_city"] = cur_loc["city"]
-            data["current_country"] = cur_loc["country"]
-            data["current_lat"] = cur_loc["lat"]
-            data["current_lon"] = cur_loc["lon"]
-            data["current_tz"] = cur_loc["tz"]
-        elif data.get("birth_lat") is not None and not data.get("current_city"):
-            existing_prof = store.get_profile(str(data["name"]))
-            if not existing_prof or not existing_prof.get("current_city"):
-                data["current_city"] = data["birth_city"]
-                data["current_country"] = data["birth_country"]
-                data["current_lat"] = data["birth_lat"]
-                data["current_lon"] = data["birth_lon"]
-                data["current_tz"] = data["birth_tz"]
-
-        saved = store.upsert_profile(data)
-        if saved.get("birth_date"):
-            try:
-                ch, _, _ = _chart_from_profile_or_args({"person": saved["name"]})
-                if ch:
-                    sun_sign = next((p["sign"] for p in ch["planets"] if p["name"] == "Sun"), "")
-                    if sun_sign and sun_sign != saved.get("sun_sign_hint"):
-                        saved = store.upsert_profile({"name": saved["name"], "sun_sign_hint": sun_sign})
-                    return _ok({"saved": True, "profile": saved, "big_three": ch["big_three"]})
-            except Exception as exc:
-                logger.debug("Could not auto-derive sun_sign_hint for %r: %s", saved.get("name"), exc)
-        return _ok({"saved": True, "profile": saved})
-
+        return _save_profile_action(args)
     return _err(f"Invalid action: {action}")
 
 
@@ -188,6 +179,25 @@ def handle_sky_and_transits(args: dict[str, Any], **_kwargs: Any) -> str:
     return _ok(ephem.compute_transits(chart, target_date=target_date, days_ahead=days_ahead, tz_name=use_tz))
 
 
+def _resolve_relocation(args: dict[str, Any], prof: dict[str, Any] | None, fallback_tz: str) -> tuple[str, str, float | None, float | None, str]:
+    override_city = bool(args.get("relocation_city"))
+    rel_city = str(args.get("relocation_city") or (prof or {}).get("current_city") or "").strip()
+    rel_country = str(args.get("relocation_country") or (prof or {}).get("current_country") or "").strip()
+    rel_lat = None if override_city else (prof or {}).get("current_lat")
+    rel_lon = None if override_city else (prof or {}).get("current_lon")
+    rel_tz = "" if override_city else str((prof or {}).get("current_tz") or "")
+    if rel_city and (rel_lat is None or rel_lon is None):
+        loc = ephem.resolve_location(rel_city, rel_country)
+        return loc["city"], loc["country"], float(loc["lat"]), float(loc["lon"]), loc["tz"]
+    return (
+        rel_city,
+        rel_country,
+        float(rel_lat) if rel_lat is not None else None,
+        float(rel_lon) if rel_lon is not None else None,
+        rel_tz or fallback_tz,
+    )
+
+
 def handle_yearly_forecast(args: dict[str, Any], **_kwargs: Any) -> str:
     raw_year = args.get("target_year")
     target_year = int(raw_year) if raw_year else ephem.default_forecast_year()
@@ -195,24 +205,15 @@ def handle_yearly_forecast(args: dict[str, Any], **_kwargs: Any) -> str:
     if err or chart is None:
         return _err(err or "Birth data is needed to calculate the yearly forecast.")
 
-    rel_city = str(args.get("relocation_city") or (prof or {}).get("current_city") or "").strip()
-    rel_country = str(args.get("relocation_country") or (prof or {}).get("current_country") or "").strip()
-    rel_lat = (prof or {}).get("current_lat") if prof and not args.get("relocation_city") else None
-    rel_lon = (prof or {}).get("current_lon") if prof and not args.get("relocation_city") else None
-    rel_tz = (prof or {}).get("current_tz") if prof and not args.get("relocation_city") else ""
-
-    if rel_city and (rel_lat is None or rel_lon is None):
-        loc = ephem.resolve_location(rel_city, rel_country)
-        rel_city, rel_country, rel_lat, rel_lon, rel_tz = loc["city"], loc["country"], loc["lat"], loc["lon"], loc["tz"]
-
+    rel_city, rel_country, rel_lat, rel_lon, rel_tz = _resolve_relocation(args, prof, chart["tz"])
     res = ephem.compute_yearly_forecast(
         chart,
         target_year=target_year,
         relocation_city=rel_city,
         relocation_country=rel_country,
-        relocation_lat=float(rel_lat) if rel_lat is not None else None,
-        relocation_lon=float(rel_lon) if rel_lon is not None else None,
-        relocation_tz=rel_tz or chart["tz"],
+        relocation_lat=rel_lat,
+        relocation_lon=rel_lon,
+        relocation_tz=rel_tz,
     )
     res_out = dict(res)
     sr = res_out.pop("solar_return_chart", {})
@@ -310,66 +311,72 @@ def handle_live_sources(args: dict[str, Any], **_kwargs: Any) -> str:
     return _err(f"Invalid mode: {mode}")
 
 
+def _render_solar_return_wheel(args: dict[str, Any], chart_a: dict[str, Any], prof_a: dict[str, Any] | None) -> str:
+    raw_year = args.get("target_year")
+    yr = int(raw_year) if raw_year else ephem.default_forecast_year()
+    rel_city = (prof_a or {}).get("current_city") or chart_a["city"]
+    rel_country = (prof_a or {}).get("current_country") or chart_a["country"]
+    rel_lat = float((prof_a or {}).get("current_lat") or chart_a["lat"])
+    rel_lon = float((prof_a or {}).get("current_lon") or chart_a["lon"])
+    rel_tz = (prof_a or {}).get("current_tz") or chart_a["tz"]
+    yr_data = ephem.compute_yearly_forecast(
+        chart_a,
+        target_year=yr,
+        relocation_city=rel_city,
+        relocation_country=rel_country,
+        relocation_lat=rel_lat,
+        relocation_lon=rel_lon,
+        relocation_tz=rel_tz,
+    )
+    sr_clean_dt = str(yr_data["solar_return_local_moment"]).split(" (", 1)[0].replace(" ", "  ·  ")
+    path = wheel.render_chart_wheel(
+        yr_data["solar_return_chart"],
+        title=f"Solar Return {yr} · {chart_a['name']}",
+        subtitle=f"{sr_clean_dt}  ·  {rel_city}",
+    )
+    return _ok({"image_path": path, "media_line": f"MEDIA:{path}", "chart_type": "solar_return", "year": yr})
+
+
+def _render_transit_wheel(args: dict[str, Any], chart_a: dict[str, Any], prof_a: dict[str, Any] | None) -> str:
+    sky = ephem.compute_sky_now(
+        date_str=str(args.get("target_date") or "").strip(),
+        tz_name=(prof_a or {}).get("current_tz") or chart_a["tz"],
+    )
+    sky_clean_dt = str(sky["local_datetime"]).split(" (", 1)[0]
+    path = wheel.render_chart_wheel(
+        chart_a,
+        chart_outer={"name": "Transits", "planets": sky["planets"]},
+        title=f"Transits · {chart_a['name']}",
+        subtitle=f"Inner: Natal Chart  ·  Outer (blue): Sky on {sky_clean_dt}",
+    )
+    return _ok({"image_path": path, "media_line": f"MEDIA:{path}", "chart_type": "transit"})
+
+
+def _render_synastry_wheel(args: dict[str, Any], chart_a: dict[str, Any]) -> str:
+    chart_b, _, err_b = _chart_from_profile_or_args(args, person_key="person_b")
+    if err_b or chart_b is None:
+        return _err(f"Second person: {err_b}")
+    path = wheel.render_chart_wheel(
+        chart_a,
+        chart_outer=chart_b,
+        title=f"Synastry · {chart_a['name']} & {chart_b['name']}",
+        subtitle=f"Inner: {chart_a['name']}  ·  Outer (blue): {chart_b['name']}",
+    )
+    return _ok({"image_path": path, "media_line": f"MEDIA:{path}", "chart_type": "synastry"})
+
+
 def handle_render_wheel(args: dict[str, Any], **_kwargs: Any) -> str:
     ctype = str(args.get("chart_type") or "natal").strip().lower()
     chart_a, prof_a, err_a = _chart_from_profile_or_args(args)
     if err_a or chart_a is None:
         return _err(err_a or "Insufficient data to draw the astrology chart wheel.")
-
     if ctype == "natal":
         path = wheel.render_chart_wheel(chart_a, title=f"Natal Chart · {chart_a['name']}")
         return _ok({"image_path": path, "media_line": f"MEDIA:{path}", "chart_type": "natal"})
-
     if ctype == "solar_return":
-        raw_year = args.get("target_year")
-        yr = int(raw_year) if raw_year else ephem.default_forecast_year()
-        rel_city = (prof_a or {}).get("current_city") or chart_a["city"]
-        rel_country = (prof_a or {}).get("current_country") or chart_a["country"]
-        rel_lat = (prof_a or {}).get("current_lat") or chart_a["lat"]
-        rel_lon = (prof_a or {}).get("current_lon") or chart_a["lon"]
-        rel_tz = (prof_a or {}).get("current_tz") or chart_a["tz"]
-        yr_data = ephem.compute_yearly_forecast(
-            chart_a,
-            target_year=yr,
-            relocation_city=rel_city,
-            relocation_country=rel_country,
-            relocation_lat=float(rel_lat),
-            relocation_lon=float(rel_lon),
-            relocation_tz=rel_tz,
-        )
-        sr_chart = yr_data["solar_return_chart"]
-        sr_clean_dt = str(yr_data["solar_return_local_moment"]).split(" (", 1)[0].replace(" ", "  ·  ")
-        path = wheel.render_chart_wheel(
-            sr_chart,
-            title=f"Solar Return {yr} · {chart_a['name']}",
-            subtitle=f"{sr_clean_dt}  ·  {rel_city}",
-        )
-        return _ok({"image_path": path, "media_line": f"MEDIA:{path}", "chart_type": "solar_return", "year": yr})
-
+        return _render_solar_return_wheel(args, chart_a, prof_a)
     if ctype == "transit":
-        tdate = str(args.get("target_date") or "").strip()
-        tz_name = (prof_a or {}).get("current_tz") or chart_a["tz"]
-        sky = ephem.compute_sky_now(date_str=tdate, tz_name=tz_name)
-        outer = {"name": "Transits", "planets": sky["planets"]}
-        sky_clean_dt = str(sky["local_datetime"]).split(" (", 1)[0]
-        path = wheel.render_chart_wheel(
-            chart_a,
-            chart_outer=outer,
-            title=f"Transits · {chart_a['name']}",
-            subtitle=f"Inner: Natal Chart  ·  Outer (blue): Sky on {sky_clean_dt}",
-        )
-        return _ok({"image_path": path, "media_line": f"MEDIA:{path}", "chart_type": "transit"})
-
+        return _render_transit_wheel(args, chart_a, prof_a)
     if ctype == "synastry":
-        chart_b, _, err_b = _chart_from_profile_or_args(args, person_key="person_b")
-        if err_b or chart_b is None:
-            return _err(f"Second person: {err_b}")
-        path = wheel.render_chart_wheel(
-            chart_a,
-            chart_outer=chart_b,
-            title=f"Synastry · {chart_a['name']} & {chart_b['name']}",
-            subtitle=f"Inner: {chart_a['name']}  ·  Outer (blue): {chart_b['name']}",
-        )
-        return _ok({"image_path": path, "media_line": f"MEDIA:{path}", "chart_type": "synastry"})
-
+        return _render_synastry_wheel(args, chart_a)
     return _err(f"Unknown chart type: {ctype}")

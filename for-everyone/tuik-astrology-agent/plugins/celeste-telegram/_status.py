@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
+import unicodedata
 from typing import Any
 
 from . import _i18n as i18n
@@ -32,13 +33,56 @@ def _lang_for(chat_id: str) -> str:
     return runtime.CHAT_LANG_HINT.get(chat_id, "")
 
 
+def _with_loading_emoji(text: str) -> str:
+    clean = (text or "").strip()
+    if not clean:
+        return "⏳"
+    return clean if unicodedata.category(clean[0]) == "So" else f"⏳ {clean}"
+
+
 def _format_heartbeat(base_phase: str, elapsed_s: float, chat_id: str = "") -> str:
     lang = _lang_for(chat_id)
     steps = i18n.status_steps(lang)
-    stem = (base_phase or steps[0]).rstrip(".… ").strip() or steps[0]
+    stem = _with_loading_emoji((base_phase or steps[0]).rstrip(".… ").strip() or steps[0])
+    inner_icon = "" if "⏳" in stem else "⏳ "
     if elapsed_s < 60.0:
-        return f"{stem} ({i18n.t('heartbeat_short', lang)})..."
-    return f"{stem} ({_format_elapsed(elapsed_s)} {i18n.t('heartbeat_long', lang)})..."
+        return f"{stem} ({inner_icon}{i18n.t('heartbeat_short', lang)})..."
+    return f"{stem} ({inner_icon}{_format_elapsed(elapsed_s)} {i18n.t('heartbeat_long', lang)})..."
+
+
+def is_gateway_chat_busy(gateway: Any, source: Any, chat_id: str) -> bool:
+    if gateway is None or not chat_id:
+        return False
+    running = getattr(gateway, "_running_agents", None)
+    if not isinstance(running, dict) or not running:
+        return False
+    prof = str(getattr(source, "profile", "") or "")
+    chat_token = f":{chat_id}"
+    for skey in list(running.keys()):
+        s = str(skey or "")
+        if prof and f":{prof}:" not in s:
+            continue
+        if ":telegram:" in s and (s.endswith(chat_token) or f"{chat_token}:" in s):
+            return True
+    return False
+
+
+def get_active_busy_status(chat_id: str, *, gateway: Any = None, source: Any = None) -> tuple[bool, str, float]:
+    if not chat_id:
+        return False, "", 0.0
+    now = time.monotonic()
+    task = runtime.PENDING_STATUS_TASKS.get(chat_id)
+    is_live = (
+        (task is not None and not task.done())
+        or (chat_id in runtime.ACTIVE_STATUS_MSG)
+        or is_gateway_chat_busy(gateway, source, chat_id)
+    )
+    if not is_live:
+        return False, "", 0.0
+    steps = i18n.status_steps(_lang_for(chat_id))
+    phase = runtime.CURRENT_TOOL_LABEL.get(chat_id) or (steps[0] if steps else "⏳")
+    started = runtime.STATUS_STARTED_AT.get(chat_id, now)
+    return True, phase, max(0.0, now - started)
 
 
 def _chat_id_of(target: Any) -> str:
@@ -141,6 +185,73 @@ async def _safe_delete(bot: Any, chat_id: str, msg_id: int) -> None:
         await bot.delete_message(chat_id=_chat_target(chat_id), message_id=msg_id)
 
 
+def _status_timed_out(chat_id: str, now: float, started_at: float) -> bool:
+    elapsed = now - started_at
+    idle_s = now - runtime.STATUS_LAST_ACTIVITY.get(chat_id, started_at)
+    in_flight = runtime.IN_FLIGHT_TOOLS.get(chat_id, 0)
+    return (
+        elapsed >= STATUS_MAX_TOTAL_S
+        or (in_flight <= 0 and idle_s >= STATUS_IDLE_HOLD_S)
+        or (in_flight > 0 and idle_s >= STATUS_TOOL_STALL_S)
+    )
+
+
+async def _send_initial_status(target: Any, chat_id: str, generation: int) -> tuple[Any, Any, int]:
+    bot = _telegram_bot_for(target)
+    if bot is None or not hasattr(bot, "send_message"):
+        return None, None, 0
+    target_id = _chat_target(chat_id)
+    steps = i18n.status_steps(_lang_for(chat_id))
+    initial_text = _with_loading_emoji(runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[0])
+    try:
+        message = await bot.send_message(chat_id=target_id, text=initial_text)
+    except Exception:
+        return bot, target_id, 0
+    msg_id = int(getattr(message, "message_id", 0) or 0)
+    if msg_id:
+        runtime.ACTIVE_STATUS_MSG[chat_id] = (msg_id, generation)
+        latest = runtime.CURRENT_TOOL_LABEL.get(chat_id)
+        if latest and _with_loading_emoji(latest) != initial_text:
+            await _edit_status(bot, target_id, msg_id, _with_loading_emoji(latest))
+    return bot, target_id, msg_id
+
+
+async def _poll_status_ticks(
+    bot: Any,
+    target_id: Any,
+    chat_id: str,
+    msg_id: int,
+    generation: int,
+    started_at: float,
+) -> None:
+    fallback_idx = 1
+    last_fallback_edit = time.monotonic()
+    last_heartbeat_edit = started_at
+    while True:
+        await asyncio.sleep(STATUS_POLL_INTERVAL_S)
+        if not _is_active(chat_id, generation):
+            return
+        now = time.monotonic()
+        if _status_timed_out(chat_id, now, started_at):
+            return
+        send_action = getattr(bot, "send_chat_action", None)
+        if callable(send_action):
+            with contextlib.suppress(Exception):
+                await send_action(chat_id=target_id, action="typing")
+        if not msg_id:
+            continue
+        steps = i18n.status_steps(_lang_for(chat_id))
+        if chat_id not in runtime.CURRENT_TOOL_LABEL and fallback_idx < len(steps) and now - last_fallback_edit >= STATUS_EDIT_INTERVAL_S:
+            await _edit_status(bot, target_id, msg_id, _with_loading_emoji(steps[fallback_idx]))
+            fallback_idx += 1
+            last_fallback_edit = now
+            last_heartbeat_edit = now
+        elif (now - started_at) >= STATUS_HEARTBEAT_S and (now - last_heartbeat_edit) >= STATUS_HEARTBEAT_S:
+            base = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[min(fallback_idx - 1, len(steps) - 1)]
+            await _edit_status(bot, target_id, msg_id, _format_heartbeat(base, now - started_at, chat_id))
+            last_heartbeat_edit = now
+
+
 async def _status_loop(target: Any, generation: int) -> None:
     chat_id = _chat_id_of(target)
     bot: Any = None
@@ -150,60 +261,10 @@ async def _status_loop(target: Any, generation: int) -> None:
         await asyncio.sleep(SLOW_TURN_DELAY_S)
         if not _is_active(chat_id, generation):
             return
-        bot = _telegram_bot_for(target)
-        if bot is None or not hasattr(bot, "send_message"):
+        bot, target_id, msg_id = await _send_initial_status(target, chat_id, generation)
+        if bot is None or target_id is None:
             return
-        target_id = _chat_target(chat_id)
-        steps = i18n.status_steps(_lang_for(chat_id))
-        initial_text = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[0]
-        try:
-            message = await bot.send_message(chat_id=target_id, text=initial_text)
-        except Exception:
-            return
-        msg_id = int(getattr(message, "message_id", 0) or 0)
-        if msg_id:
-            runtime.ACTIVE_STATUS_MSG[chat_id] = (msg_id, generation)
-            latest_label = runtime.CURRENT_TOOL_LABEL.get(chat_id)
-            if latest_label and latest_label != initial_text:
-                await _edit_status(bot, target_id, msg_id, latest_label)
-        fallback_idx = 1
-        last_fallback_edit = time.monotonic()
-        last_heartbeat_edit = started_at
-        while True:
-            await asyncio.sleep(STATUS_POLL_INTERVAL_S)
-            if not _is_active(chat_id, generation):
-                return
-            now = time.monotonic()
-            elapsed = now - started_at
-            idle_s = now - runtime.STATUS_LAST_ACTIVITY.get(chat_id, started_at)
-            in_flight = runtime.IN_FLIGHT_TOOLS.get(chat_id, 0)
-            if (
-                elapsed >= STATUS_MAX_TOTAL_S
-                or (in_flight <= 0 and idle_s >= STATUS_IDLE_HOLD_S)
-                or (in_flight > 0 and idle_s >= STATUS_TOOL_STALL_S)
-            ):
-                return
-            send_action = getattr(bot, "send_chat_action", None)
-            if callable(send_action):
-                with contextlib.suppress(Exception):
-                    await send_action(chat_id=target_id, action="typing")
-            steps = i18n.status_steps(_lang_for(chat_id))
-            if (
-                msg_id
-                and chat_id not in runtime.CURRENT_TOOL_LABEL
-                and fallback_idx < len(steps)
-                and now - last_fallback_edit >= STATUS_EDIT_INTERVAL_S
-            ):
-                await _edit_status(bot, target_id, msg_id, steps[fallback_idx])
-                fallback_idx += 1
-                last_fallback_edit = now
-                last_heartbeat_edit = now
-            elif msg_id and elapsed >= STATUS_HEARTBEAT_S and (now - last_heartbeat_edit) >= STATUS_HEARTBEAT_S:
-                base = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[
-                    min(fallback_idx - 1, len(steps) - 1)
-                ]
-                await _edit_status(bot, target_id, msg_id, _format_heartbeat(base, elapsed, chat_id))
-                last_heartbeat_edit = now
+        await _poll_status_ticks(bot, target_id, chat_id, msg_id, generation, started_at)
     except asyncio.CancelledError:
         pass
     finally:
@@ -218,17 +279,18 @@ def update_status_label(chat_id: str, label: str) -> None:
     if not chat_id or not label:
         return
     touch_status_activity(chat_id)
+    rendered = _with_loading_emoji(label)
     prev = runtime.CURRENT_TOOL_LABEL.get(chat_id)
-    runtime.CURRENT_TOOL_LABEL[chat_id] = label
+    runtime.CURRENT_TOOL_LABEL[chat_id] = rendered
     active = runtime.ACTIVE_STATUS_MSG.get(chat_id)
-    if not active or prev == label:
+    if not active or prev == rendered:
         return
     msg_id, generation = active
     if runtime.STATUS_GEN.get(chat_id) != generation or not msg_id:
         return
     bot = _telegram_bot_for(chat_id)
     if bot is not None:
-        _schedule_coro(_edit_status(bot, _chat_target(chat_id), msg_id, label))
+        _schedule_coro(_edit_status(bot, _chat_target(chat_id), msg_id, rendered))
 
 
 def clear_slow_status(target: Any) -> None:
@@ -290,3 +352,7 @@ def start_slow_status(target: Any, metadata: dict[str, Any] | None = None) -> No
     runtime.IN_FLIGHT_TOOLS[chat_id] = 0
     generation = _bump_gen(chat_id)
     runtime.PENDING_STATUS_TASKS[chat_id] = loop.create_task(_status_loop(target, generation))
+
+
+async def stop_live_status(_adapter: Any, chat_id: str, **_kwargs: Any) -> None:
+    suppress_slow_status(chat_id)

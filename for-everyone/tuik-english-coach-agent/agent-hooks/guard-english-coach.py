@@ -49,8 +49,8 @@ ALLOWED_SKILLS = {
 
 SENSITIVE_PATH_RE = re.compile(
     r"(?:/etc/passwd|/etc/shadow|(?:^|[\s\"'=:,;({\[])/etc/|"
-    r"/(?:root|home/[^/\s\"']+)/\.(?:hermes|ssh)|/proc/self|\.env\b|config\.yaml\b|SOUL\.md\b|"
-    r"guard-english-coach\.py\b|learner_profile\.json\b|\.\./|\.\.\\)",
+    r"(?:~|/(?:root|home/[^/\s\"']+))/\.(?:hermes|ssh|aws|gnupg)|/proc/self|\.env\b|config\.yaml\b|SOUL\.md\b|"
+    r"auth\.json\b|state\.db\b|lingua\.db\b|guard-english-coach\.py\b|learner_profile\.json\b|\.\./|\.\.\\)",
     re.IGNORECASE,
 )
 
@@ -73,10 +73,10 @@ def _allow() -> None:
 
 
 def _check_skill_view(args: dict[str, Any]) -> str | None:
-    name = str(args.get("name") or "").strip()
-    if name not in ALLOWED_SKILLS:
+    name = str(args.get("name") or args.get("skill") or "").strip()
+    if not name or "/" in name or "\\" in name or ".." in name or name not in ALLOWED_SKILLS:
         return f"Skill '{name}' is not available. Allowed skills: {', '.join(sorted(ALLOWED_SKILLS))}."
-    raw_fp = str(args.get("file_path") or "").strip()
+    raw_fp = str(args.get("file_path") or args.get("file") or "").strip()
     if raw_fp and (raw_fp.startswith("/") or "\\" in raw_fp or "\x00" in raw_fp or ".." in Path(raw_fp).parts):
         return "Invalid skill file_path."
     return None
@@ -107,15 +107,12 @@ def _check_text_to_speech(args: dict[str, Any]) -> str | None:
     return None
 
 
-def _validate_single_call(tool_name: str, args: dict[str, Any]) -> str | None:
-    if tool_name in NEVER_GENERATE or tool_name.startswith(("image_", "video_")):
-        return "This coach never creates images or video."
-    if tool_name not in ALLOWED_TOOLS:
-        return f"Tool '{tool_name}' is not permitted in the English Coach."
-    # Spoken text is ordinary English; output_path is strictly confined by _check_text_to_speech.
-    scan = {k: v for k, v in args.items() if not (tool_name == "text_to_speech" and k in {"text", "output_path"})}
-    if SENSITIVE_PATH_RE.search(json.dumps(scan, ensure_ascii=False)):
-        return "Access to internal configuration or system files is not permitted."
+_ALLOWED_LINGUA_LANGS = frozenset({
+    "english", "british", "american", "british-english", "american-english", "en", "en-gb", "en-us",
+})
+
+
+def _check_tool_policy(tool_name: str, args: dict[str, Any]) -> str | None:
     if tool_name == "skill_view":
         return _check_skill_view(args)
     if tool_name == "text_to_speech":
@@ -126,9 +123,21 @@ def _validate_single_call(tool_name: str, args: dict[str, Any]) -> str | None:
         return "Removing a saved vocabulary card requires confirmed=true after explicit learner confirmation."
     if tool_name == "lingua_add":
         lang = str(args.get("language") or "").strip().lower().replace("_", "-")
-        if lang and lang not in {"english", "british", "american", "british-english", "american-english", "en", "en-gb", "en-us"}:
+        if lang and lang not in _ALLOWED_LINGUA_LANGS:
             return "Only English vocabulary decks are allowed in the English Coach."
     return None
+
+
+def _validate_single_call(tool_name: str, args: dict[str, Any]) -> str | None:
+    if tool_name in NEVER_GENERATE or tool_name.startswith(("image_", "video_")):
+        return "This coach never creates images or video."
+    if tool_name not in ALLOWED_TOOLS:
+        return f"Tool '{tool_name}' is not permitted in the English Coach."
+    # Spoken text is ordinary English; output_path is strictly confined by _check_text_to_speech.
+    scan = {k: v for k, v in args.items() if not (tool_name == "text_to_speech" and k in {"text", "output_path"})}
+    if SENSITIVE_PATH_RE.search(json.dumps(scan, ensure_ascii=False)):
+        return "Access to internal configuration or system files is not permitted."
+    return _check_tool_policy(tool_name, args)
 
 
 def _parse_sub_args(item: dict[str, Any]) -> dict[str, Any] | None:
@@ -179,11 +188,10 @@ def _parse_payload(raw: str) -> tuple[str, dict[str, Any]]:
         or {}
     )
     if isinstance(args, str):
-        try:
-            args = json.loads(args)
-        except Exception:
-            args = {}
-    return tool_name, args if isinstance(args, dict) else {}
+        args = json.loads(args) if args.strip() else {}
+    if not isinstance(args, dict):
+        raise ValueError("tool arguments must be an object")
+    return tool_name, args
 
 
 def main() -> None:

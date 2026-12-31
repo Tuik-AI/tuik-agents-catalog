@@ -131,6 +131,25 @@ async def _handle_reminder_callback(
     return False
 
 
+async def _handle_instant_card_cb(query: Any, adapter: Any, chat_id: str, data: str, lang: str) -> bool:
+    if data == "cel:signs":
+        await _answer_callback(query, i18n.t("btn_signs", lang))
+        text, rows = _cards.format_signs_picker_card(lang=lang)
+    elif data.startswith("cel:signs:"):
+        await _answer_callback(query)
+        text, rows = _cards.format_signs_picker_card(lang=lang, element=data[len("cel:signs:"):])
+    elif data == "cel:profiles":
+        await _answer_callback(query, i18n.t("btn_profiles", lang))
+        text, rows = _cards.format_profiles_card(lang=lang)
+    elif data == "cel:reminders":
+        await _answer_callback(query, i18n.t("btn_reminders", lang))
+        text, rows = _cards.format_reminders_card(lang=lang)
+    else:
+        return False
+    await _send_instant_card(adapter, chat_id, text, rows)
+    return True
+
+
 async def handle_callback_query(update: Any, adapter: Any) -> bool:
     from ._telegram_io import (
         _SimpleSource,
@@ -142,47 +161,19 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
     )
 
     query = getattr(update, "callback_query", None)
-    if query is None:
-        return False
-    data = str(getattr(query, "data", "") or "")
-    if not data.startswith(("cel:", "rem_")):
+    data = str(getattr(query, "data", "") or "") if query is not None else ""
+    if query is None or not data.startswith(("cel:", "rem_")):
         return False
 
-    message = getattr(query, "message", None)
-    chat = getattr(message, "chat", None)
+    chat = getattr(getattr(query, "message", None), "chat", None)
     chat_id = str(getattr(chat, "id", "") or "")
     lang = _callback_lang(update, chat_id)
-
     if not is_authorized_callback(update, adapter):
         await _answer_callback(query, i18n.t("cb_unauthorized", lang))
         return True
 
-    chat_type = str(getattr(chat, "type", "") or "private").lower()
-    user_id = callback_sender_id(update)
-
-    # Instant cards (0 LLM calls, instant response)
-    if data == "cel:signs":
-        await _answer_callback(query, i18n.t("btn_signs", lang))
-        text, rows = _cards.format_signs_picker_card(lang=lang)
-        await _send_instant_card(adapter, chat_id, text, rows)
+    if await _handle_instant_card_cb(query, adapter, chat_id, data, lang):
         return True
-    if data.startswith("cel:signs:"):
-        element = data[len("cel:signs:"):]
-        await _answer_callback(query)
-        text, rows = _cards.format_signs_picker_card(lang=lang, element=element)
-        await _send_instant_card(adapter, chat_id, text, rows)
-        return True
-    if data == "cel:profiles":
-        await _answer_callback(query, i18n.t("btn_profiles", lang))
-        text, rows = _cards.format_profiles_card(lang=lang)
-        await _send_instant_card(adapter, chat_id, text, rows)
-        return True
-    if data == "cel:reminders":
-        await _answer_callback(query, i18n.t("btn_reminders", lang))
-        text, rows = _cards.format_reminders_card(lang=lang)
-        await _send_instant_card(adapter, chat_id, text, rows)
-        return True
-
     if data.startswith("rem_") and await _handle_reminder_callback(query, adapter, chat_id, data, lang):
         return True
 
@@ -191,6 +182,8 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
         await _answer_callback(query, i18n.t("cb_done", lang))
         return True
 
+    chat_type = str(getattr(chat, "type", "") or "private").lower()
+    user_id = callback_sender_id(update)
     await asyncio.gather(_answer_callback(query, i18n.t("cb_on_it", lang)), _send_typing_now(adapter, chat_id))
 
     source = runtime.LAST_SOURCES.get(chat_id) or _SimpleSource(
@@ -205,8 +198,7 @@ async def handle_callback_query(update: Any, adapter: Any) -> bool:
     clear_slow_status(source)
     start_slow_status(source)
 
-    delivered = await inject_followup_message(adapter, source, prompt, user_id=user_id, chat_type=chat_type)
-    if not delivered:
+    if not await inject_followup_message(adapter, source, prompt, user_id=user_id, chat_type=chat_type):
         await _notify_undelivered(adapter, chat_id, lang)
     return True
 

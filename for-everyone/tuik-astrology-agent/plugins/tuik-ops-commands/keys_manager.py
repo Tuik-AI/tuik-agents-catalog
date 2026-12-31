@@ -15,6 +15,7 @@ loader so the new key takes effect immediately with zero restart.
 from __future__ import annotations
 
 import contextlib
+import fcntl
 import hashlib
 import html
 import importlib
@@ -66,6 +67,7 @@ _i18n = _load_sibling_module("_i18n")
 _profile_hooks = _load_sibling_module("_profile_hooks", optional=True)
 
 PENDING_KEY_TTL_S = 300.0
+MAX_PENDING_KEYS = 512
 MIN_KEY_LEN = 12
 MAX_KEY_LEN = 400
 MAX_CARD_BUTTONS = 4
@@ -399,6 +401,8 @@ def _prune_pending() -> None:
 
 def set_pending_key(platform: str, chat_id: str, user_id: str, provider_key: str) -> None:
     _prune_pending()
+    while len(_PENDING_KEYS) >= MAX_PENDING_KEYS:
+        _PENDING_KEYS.pop(next(iter(_PENDING_KEYS)), None)
     _PENDING_KEYS[(platform, str(chat_id), str(user_id))] = (provider_key, time.monotonic() + PENDING_KEY_TTL_S)
 
 
@@ -444,6 +448,24 @@ def detect_unambiguous_prefix(
     return matched
 
 
+def _extract_secret_candidates(text: str, provider_key: str) -> list[str]:
+    no_urls = _URL_RE.sub(" ", text)
+    return [
+        tok
+        for m in _GENERIC_SECRET_RE.finditer(no_urls)
+        if _looks_like_secret_token(tok := normalize_key_value(provider_key, m.group(1)))
+    ]
+
+
+def _resolve_command_provider(tokens: list[str]) -> tuple[KeyProviderSpec | None, list[str]]:
+    spec = resolve_provider(tokens[0])
+    if spec is None and len(tokens) >= 2:
+        spec = resolve_provider(f"{tokens[0]}{tokens[1]}")
+        if spec is not None:
+            return spec, [spec.key, *tokens[2:]]
+    return spec, tokens
+
+
 def parse_keys_command(
     raw_args: str,
     *,
@@ -456,15 +478,12 @@ def parse_keys_command(
         return {"action": "menu"}
 
     tokens = args.split()
-    first_low = tokens[0].lower()
-
-    # Strictly forbid removing / clearing keys
-    if _REMOVE_WORD_RE.fullmatch(first_low) or (len(tokens) >= 2 and _REMOVE_WORD_RE.fullmatch(tokens[1].lower())):
+    if _REMOVE_WORD_RE.fullmatch(tokens[0].lower()) or (
+        len(tokens) >= 2 and _REMOVE_WORD_RE.fullmatch(tokens[1].lower())
+    ):
         return {"action": "refuse_remove"}
 
     allowed = _resolve_allowed_set(profile_home, allowed_providers)
-
-    # Allow `/keys <unambiguous_key>` without naming the provider (only if provider is allowed)
     if len(tokens) == 1:
         any_pref = _match_any_prefix(tokens[0])
         if any_pref is not None:
@@ -473,21 +492,13 @@ def parse_keys_command(
                 return {"action": "disallowed", "provider": prov_key, "raw": PROVIDER_BY_KEY[prov_key].label}
             return {"action": "save", "provider": prov_key, "value": secret}
 
-    spec = resolve_provider(tokens[0])
-    if spec is None and len(tokens) >= 2:
-        # Try 2-word provider alias like "open router <key>"
-        spec = resolve_provider(f"{tokens[0]}{tokens[1]}")
-        if spec is not None:
-            tokens = [spec.key, *tokens[2:]]
+    spec, tokens = _resolve_command_provider(tokens)
     if spec is None:
         return {"action": "unknown", "raw": tokens[0][:40]}
-
     if spec.key not in allowed:
         return {"action": "disallowed", "provider": spec.key, "raw": spec.label}
-
     if len(tokens) == 1:
         return {"action": "prompt", "provider": spec.key}
-
     raw_val = tokens[1]
     if raw_val.strip("\"'`") == "":
         return {"action": "refuse_remove"}
@@ -506,26 +517,18 @@ def detect_direct_key_paste(
         return None
     allowed = _resolve_allowed_set(profile_home, allowed_providers)
 
-    if _REMOVE_WORD_RE.search(raw) and not detect_unambiguous_prefix(raw, allowed_providers=allowed):
-        return None
-
-    # 1. Unambiguous key prefixes (only for allowed providers)
     prefixed = detect_unambiguous_prefix(raw, allowed_providers=allowed)
     if prefixed is not None:
         return prefixed
+    if _REMOVE_WORD_RE.search(raw):
+        return None
 
-    # 2. Provider name + secret-looking token (only for allowed providers)
     no_urls = _URL_RE.sub(" ", raw)
     matched_providers = [pk for pk, rx in _PROVIDER_NAME_PATTERNS if pk in allowed and rx.search(no_urls)]
     if len(matched_providers) != 1:
         return None
     prov_key = matched_providers[0]
-
-    candidates = [
-        tok
-        for m in _GENERIC_SECRET_RE.finditer(no_urls)
-        if _looks_like_secret_token(tok := normalize_key_value(prov_key, m.group(1)))
-    ]
+    candidates = _extract_secret_candidates(raw, prov_key)
     if len(candidates) == 1:
         return prov_key, candidates[0]
     if prov_key == "zernio":
@@ -544,10 +547,8 @@ def parse_pending_key_reply(
 ) -> dict[str, Any]:
     """Parse the user's next message while waiting for a specific allowed provider's key."""
     raw = (text or "").strip()
-    if not raw:
-        return {"action": "pass_through"}
     allowed = _resolve_allowed_set(profile_home, allowed_providers)
-    if pending_provider not in allowed:
+    if not raw or pending_provider not in allowed:
         return {"action": "pass_through"}
 
     low = raw.lower().strip(" .!?")
@@ -556,35 +557,33 @@ def parse_pending_key_reply(
     if _REMOVE_WORD_RE.search(low) and not _GENERIC_SECRET_RE.search(_URL_RE.sub(" ", raw)):
         return {"action": "refuse_remove"}
 
-    # If user pasted an unambiguous key, accept only if that provider is allowed on this agent
     any_pref = _match_any_prefix(raw)
     if any_pref is not None:
         if any_pref[0] not in allowed:
             return {"action": "disallowed", "provider": any_pref[0], "raw": PROVIDER_BY_KEY[any_pref[0]].label}
         return {"action": "save", "provider": any_pref[0], "value": any_pref[1]}
 
-    # Single bare token pasted directly
     parts = raw.split()
     if len(parts) == 1:
         cand = normalize_key_value(pending_provider, parts[0])
-        if is_valid_key_shape(cand):
-            return {"action": "save", "provider": pending_provider, "value": cand}
-        return {"action": "pass_through"}
+        return {"action": "save", "provider": pending_provider, "value": cand} if is_valid_key_shape(cand) else {"action": "pass_through"}
 
-    # Short sentence containing a pasted token (e.g. "here it is: sk_...")
     if len(raw) <= 500:
-        no_urls = _URL_RE.sub(" ", raw)
-        cands = [
-            tok
-            for m in _GENERIC_SECRET_RE.finditer(no_urls)
-            if _looks_like_secret_token(tok := normalize_key_value(pending_provider, m.group(1)))
-        ]
+        cands = _extract_secret_candidates(raw, pending_provider)
         if len(cands) == 1:
             return {"action": "save", "provider": pending_provider, "value": cands[0]}
     return {"action": "pass_through"}
 
 
 # ── Live HTTPS Provider Validation (Zero Paid Spend) ──────────────────────────────────────────
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req: Any, fp: Any, code: int, msg: str, headers: Any, newurl: str) -> None:
+        return None
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
 
 
 def _https_probe(
@@ -601,12 +600,116 @@ def _https_probe(
     data = json.dumps(body).encode("utf-8") if body is not None else None
     req = urllib.request.Request(url, data=data, headers=headers, method=method)  # noqa: S310  # nosec B310
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
+        with _NO_REDIRECT_OPENER.open(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
             return int(resp.status), ""
     except urllib.error.HTTPError as exc:
         return int(exc.code), str(exc.reason or "")
     except Exception as exc:
         return None, type(exc).__name__
+
+
+_COMPOSIO_MCP_BODY: dict[str, Any] = {
+    "jsonrpc": "2.0",
+    "id": 1,
+    "method": "initialize",
+    "params": {
+        "protocolVersion": "2024-11-05",
+        "capabilities": {},
+        "clientInfo": {"name": "tuik-key-check", "version": "1.0"},
+    },
+}
+
+
+def _classify_probe(
+    code: int | None,
+    valid_codes: tuple[int, ...],
+    reject_key: str,
+    *,
+    lang: str | None,
+    fallback_lang: str | None,
+) -> tuple[str, str]:
+    if code in valid_codes:
+        return "valid", ""
+    if code in (401, 403):
+        return "invalid", _i18n.t(reject_key, lang=lang, fallback_lang=fallback_lang)
+    return "unverified", ""
+
+
+def _probe_composio_mcp(val: str) -> int | None:
+    code, _ = _https_probe(
+        "https://connect.composio.dev/mcp",
+        headers={
+            "Authorization": f"Bearer {val}",
+            "Content-Type": "application/json",
+            "Accept": "application/json, text/event-stream",
+        },
+        method="POST",
+        body=_COMPOSIO_MCP_BODY,
+    )
+    return code
+
+
+def _validate_composio(val: str, *, lang: str | None, fallback_lang: str | None) -> tuple[str, str]:
+    if val.startswith("ck_"):
+        return _classify_probe(_probe_composio_mcp(val), (200,), "val_composio_connect_rejected", lang=lang, fallback_lang=fallback_lang)
+    code_v3, _ = _https_probe(
+        "https://backend.composio.dev/api/v3/toolkits?limit=1",
+        headers={"x-api-key": val, "Accept": "application/json"},
+    )
+    if code_v3 == 200:
+        return "valid", ""
+    if code_v3 in (401, 403):
+        return _classify_probe(_probe_composio_mcp(val), (200,), "val_composio_rejected", lang=lang, fallback_lang=fallback_lang)
+    return "unverified", ""
+
+
+def _validate_openrouter(val: str, *, lang: str | None, fallback_lang: str | None) -> tuple[str, str]:
+    code, _ = _https_probe(
+        "https://openrouter.ai/api/v1/auth/key",
+        headers={"Authorization": f"Bearer {val}", "Accept": "application/json"},
+    )
+    return _classify_probe(code, (200,), "val_or_rejected", lang=lang, fallback_lang=fallback_lang)
+
+
+def _validate_zernio(val: str, *, lang: str | None, fallback_lang: str | None) -> tuple[str, str]:
+    code, _ = _https_probe(
+        "https://zernio.com/api/v1/profiles",
+        headers={"Authorization": f"Bearer {val}", "Accept": "application/json"},
+    )
+    return _classify_probe(code, (200,), "val_zernio_rejected", lang=lang, fallback_lang=fallback_lang)
+
+
+def _validate_treg(val: str, *, lang: str | None, fallback_lang: str | None) -> tuple[str, str]:
+    code, _ = _https_probe(
+        "https://treg.to/call/__ping_check__",
+        headers={"X-Treg-Token": val, "Content-Type": "application/json"},
+        method="POST",
+        body={},
+    )
+    return _classify_probe(code, (200, 400, 404, 422), "val_treg_rejected", lang=lang, fallback_lang=fallback_lang)
+
+
+def _validate_context_dev(val: str, *, lang: str | None, fallback_lang: str | None) -> tuple[str, str]:
+    code, _ = _https_probe(
+        "https://api.context.dev/v1/brand/retrieve",
+        headers={
+            "X-API-Key": val,
+            "Authorization": f"Bearer {val}",
+            "Content-Type": "application/json",
+        },
+        method="POST",
+        body={},
+    )
+    return _classify_probe(code, (200, 400, 422), "val_context_rejected", lang=lang, fallback_lang=fallback_lang)
+
+
+_PROVIDER_VALIDATORS: dict[str, Any] = {
+    "openrouter": _validate_openrouter,
+    "zernio": _validate_zernio,
+    "composio": _validate_composio,
+    "treg": _validate_treg,
+    "context_dev": _validate_context_dev,
+}
 
 
 def validate_provider_key(
@@ -626,126 +729,16 @@ def validate_provider_key(
     val = normalize_key_value(provider_key, raw_value)
     if not is_valid_key_shape(val):
         return "invalid", _i18n.t("val_bad_shape", lang=lang, fallback_lang=fallback_lang)
-
-    if provider_key == "openrouter":
-        code, _ = _https_probe(
-            "https://openrouter.ai/api/v1/auth/key",
-            headers={"Authorization": f"Bearer {val}", "Accept": "application/json"},
-        )
-        if code == 200:
-            return "valid", ""
-        if code in (401, 403):
-            return "invalid", _i18n.t("val_or_rejected", lang=lang, fallback_lang=fallback_lang)
-        return "unverified", ""
-
-    if provider_key == "zernio":
-        code, _ = _https_probe(
-            "https://zernio.com/api/v1/profiles",
-            headers={"Authorization": f"Bearer {val}", "Accept": "application/json"},
-        )
-        if code == 200:
-            return "valid", ""
-        if code in (401, 403):
-            return "invalid", _i18n.t("val_zernio_rejected", lang=lang, fallback_lang=fallback_lang)
-        return "unverified", ""
-
-    if provider_key == "composio":
-        mcp_body = {
-            "jsonrpc": "2.0",
-            "id": 1,
-            "method": "initialize",
-            "params": {
-                "protocolVersion": "2024-11-05",
-                "capabilities": {},
-                "clientInfo": {"name": "tuik-key-check", "version": "1.0"},
-            },
-        }
-        if val.startswith("ck_"):
-            code, _ = _https_probe(
-                "https://connect.composio.dev/mcp",
-                headers={
-                    "Authorization": f"Bearer {val}",
-                    "Content-Type": "application/json",
-                    "Accept": "application/json, text/event-stream",
-                },
-                method="POST",
-                body=mcp_body,
-            )
-            if code == 200:
-                return "valid", ""
-            if code in (401, 403):
-                return "invalid", _i18n.t("val_composio_connect_rejected", lang=lang, fallback_lang=fallback_lang)
-            return "unverified", ""
-
-        code_v3, _ = _https_probe(
-            "https://backend.composio.dev/api/v3/toolkits?limit=1",
-            headers={"x-api-key": val, "Accept": "application/json"},
-        )
-        if code_v3 == 200:
-            return "valid", ""
-        if code_v3 in (401, 403):
-            code_mcp, _ = _https_probe(
-                "https://connect.composio.dev/mcp",
-                headers={
-                    "Authorization": f"Bearer {val}",
-                    "Content-Type": "application/json",
-                    "Accept": "application/json, text/event-stream",
-                },
-                method="POST",
-                body=mcp_body,
-            )
-            if code_mcp == 200:
-                return "valid", ""
-            if code_mcp in (401, 403):
-                return "invalid", _i18n.t("val_composio_rejected", lang=lang, fallback_lang=fallback_lang)
-            return "unverified", ""
-        return "unverified", ""
-
-    if provider_key == "treg":
-        code, _ = _https_probe(
-            "https://treg.to/call/__ping_check__",
-            headers={"X-Treg-Token": val, "Content-Type": "application/json"},
-            method="POST",
-            body={},
-        )
-        if code in (200, 400, 404, 422):
-            return "valid", ""
-        if code in (401, 403):
-            return "invalid", _i18n.t("val_treg_rejected", lang=lang, fallback_lang=fallback_lang)
-        return "unverified", ""
-
-    if provider_key == "context_dev":
-        code, _ = _https_probe(
-            "https://api.context.dev/v1/brand/retrieve",
-            headers={
-                "X-API-Key": val,
-                "Authorization": f"Bearer {val}",
-                "Content-Type": "application/json",
-            },
-            method="POST",
-            body={},
-        )
-        if code in (200, 400, 422):
-            return "valid", ""
-        if code in (401, 403):
-            return "invalid", _i18n.t("val_context_rejected", lang=lang, fallback_lang=fallback_lang)
-        return "unverified", ""
-
-    return "invalid", _i18n.t("val_unsupported", lang=lang, fallback_lang=fallback_lang)
+    validator = _PROVIDER_VALIDATORS.get(provider_key)
+    if validator is None:
+        return "invalid", _i18n.t("val_unsupported", lang=lang, fallback_lang=fallback_lang)
+    return validator(val, lang=lang, fallback_lang=fallback_lang)
 
 
 # ── Atomic .env Upsert (Add / Update ONLY: Never Removes) ─────────────────────────────────────
 
 
-def _upsert_env_file(env_path: Path, env_var: str, value: str) -> bool:
-    """Atomically add or update `env_var=value` in `env_path` (0o600). Returns True if key already existed."""
-    if not value:
-        raise ValueError("Refusing to write an empty key value.")
-    env_path.parent.mkdir(parents=True, exist_ok=True)
-    lines: list[str] = []
-    if env_path.exists():
-        lines = env_path.read_text(encoding="utf-8", errors="ignore").splitlines()
-
+def _rewrite_env_lines(lines: list[str], env_var: str, value: str) -> tuple[list[str], bool]:
     existed = False
     replaced = False
     new_lines: list[str] = []
@@ -764,18 +757,44 @@ def _upsert_env_file(env_path: Path, env_var: str, value: str) -> bool:
         new_lines.append(ln)
     if not replaced:
         new_lines.append(new_entry)
+    return new_lines, existed
 
-    payload = "\n".join(new_lines).rstrip("\n") + "\n"
-    fd, tmp_name = tempfile.mkstemp(prefix=".env.tmp.", dir=str(env_path.parent))
+
+def _upsert_env_file(env_path: Path, env_var: str, value: str) -> bool:
+    """Atomically add or update `env_var=value` in `env_path` (0o600, flock + fsync). Returns True if key already existed."""
+    if not value or any(ch in value for ch in ("\r", "\n", "\x00")):
+        raise ValueError("Refusing to write an empty or malformed key value.")
+    env_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path = env_path.parent / ".env.lock"
+    lock_fd = os.open(str(lock_path), os.O_CREAT | os.O_RDWR, 0o600)
     try:
-        os.fchmod(fd, 0o600)
-        with os.fdopen(fd, "w", encoding="utf-8") as fh:
-            fh.write(payload)
-        os.replace(tmp_name, env_path)
-    except Exception:
         with contextlib.suppress(OSError):
-            os.unlink(tmp_name)
-        raise
+            os.fchmod(lock_fd, 0o600)
+        fcntl.flock(lock_fd, fcntl.LOCK_EX)
+        lines: list[str] = (
+            env_path.read_text(encoding="utf-8", errors="ignore").splitlines()
+            if env_path.exists()
+            else []
+        )
+        new_lines, existed = _rewrite_env_lines(lines, env_var, value)
+        payload = "\n".join(new_lines).rstrip("\n") + "\n"
+        fd, tmp_name = tempfile.mkstemp(prefix=".env.tmp.", dir=str(env_path.parent))
+        try:
+            os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                fh.write(payload)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp_name, env_path)
+        except Exception:
+            with contextlib.suppress(OSError):
+                os.unlink(tmp_name)
+            raise
+    finally:
+        with contextlib.suppress(OSError):
+            fcntl.flock(lock_fd, fcntl.LOCK_UN)
+        with contextlib.suppress(OSError):
+            os.close(lock_fd)
 
     with contextlib.suppress(Exception):
         from hermes_cli.profile_env import invalidate_env_file_cache

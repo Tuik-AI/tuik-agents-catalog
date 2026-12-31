@@ -1,8 +1,11 @@
-"""Curated 4-language Telegram cards, paginated element/sign picker, briefings manager, and Decision API buttons."""
+"""Curated multilingual Telegram cards, paginated element/sign picker, briefings manager, and Decision API buttons."""
 
 from __future__ import annotations
 
+import contextlib
 import json
+import os
+import tempfile
 from typing import Any
 
 from . import _constants  # noqa: F401
@@ -166,6 +169,21 @@ def find_user_reminder(job_id: str) -> dict[str, Any] | None:
     return None
 
 
+def _atomic_write_json(path: Any, data: dict[str, Any]) -> None:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    fd, tmp_name = tempfile.mkstemp(prefix=".jobs.", suffix=".tmp", dir=str(path.parent))
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as fh:
+            json.dump(data, fh, ensure_ascii=False, indent=2)
+            fh.write("\n")
+        os.replace(tmp_name, path)
+    except Exception:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp_name)
+        raise
+
+
 def mutate_user_reminder(op: str, job_id: str, lang: str = "") -> tuple[bool, str]:
     loc = i18n.resolve_lang(lang)
     if not CRON_JOBS_FILE.is_file():
@@ -179,15 +197,13 @@ def mutate_user_reminder(op: str, job_id: str, lang: str = "") -> tuple[bool, st
     changed = False
     new_jobs: list[dict[str, Any]] = []
     for job in jobs:
-        if str(job.get("id") or "") == job_id:
+        is_user_job = isinstance(job, dict) and not str(job.get("name", "")).startswith("system_")
+        if is_user_job and str(job.get("id") or "") == job_id:
             if op == "remove":
                 changed = True
                 continue
-            if op == "pause":
-                job["enabled"] = False
-                changed = True
-            elif op == "resume":
-                job["enabled"] = True
+            if op in {"pause", "resume"}:
+                job["enabled"] = op == "resume"
                 changed = True
         new_jobs.append(job)
 
@@ -195,7 +211,7 @@ def mutate_user_reminder(op: str, job_id: str, lang: str = "") -> tuple[bool, st
         return False, i18n.t("rem_not_found", loc)
     try:
         data["jobs"] = new_jobs
-        CRON_JOBS_FILE.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+        _atomic_write_json(CRON_JOBS_FILE, data)
     except OSError:
         return False, i18n.t("rem_save_err", loc)
     key_map = {"pause": "rem_paused", "resume": "rem_resumed", "remove": "rem_deleted"}

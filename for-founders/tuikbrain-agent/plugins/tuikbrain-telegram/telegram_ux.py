@@ -560,7 +560,7 @@ def _wrap_adapter_methods(adapter: Any) -> None:
         pending_actions = (
             []
             if (is_cron or remaining_pairs <= 0)
-            else _remove_approval().consume_unattached_external_actions(PROFILE_DIR, limit=remaining_pairs)
+            else _remove_approval().consume_unattached_external_actions(PROFILE_DIR, chat_id=cid, limit=remaining_pairs)
         )
         if pending_removals or pending_actions:
             sent = await _call_orig_send(orig_send, chat_id, text, reply_to=reply_to, metadata=metadata) if text else None

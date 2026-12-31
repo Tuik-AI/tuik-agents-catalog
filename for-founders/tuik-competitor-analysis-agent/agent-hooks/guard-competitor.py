@@ -74,8 +74,10 @@ FORBIDDEN_CRON_KEYS = {
 }
 
 SENSITIVE_PATH_RE = re.compile(
-    r"(?:/etc/passwd|/etc/shadow|(?:^|[\s\"'=:,;({\[])/etc/|/(?:root|home/[^/\s]+)/\.(?:hermes|ssh)|"
+    r"(?:/etc/passwd|/etc/shadow|(?:^|[\s\"'=:,;({\[])/(?:etc|proc|sys)/|"
+    r"/(?:root|home/[^/\s]+)/\.(?:hermes|ssh|aws|gnupg)|"
     r"/home/[^/\s\"']+/\.hermes|/proc/self|\.env\b|config\.yaml\b|SOUL\.md\b|"
+    r"auth\.json\b|state\.db\b|jobs\.json\b|"
     r"guard-competitor\.py\b|brands_state\.json\b|pending_removals\.json\b|\.\./|\.\.\\)",
     re.IGNORECASE,
 )
@@ -84,7 +86,8 @@ SENSITIVE_PATH_RE = re.compile(
 # while keeping all host paths, internal profile files, and traversal strictly blocked.
 SEARCH_TOOLS = {"web_search", "session_search", "competitor_discover"}
 SEARCH_SENSITIVE_PATH_RE = re.compile(
-    r"(?:/etc/passwd|/etc/shadow|(?:^|[\s\"'=:,;({\[])/etc/|/(?:root|home/[^/\s]+)/\.(?:hermes|ssh)|"
+    r"(?:/etc/passwd|/etc/shadow|(?:^|[\s\"'=:,;({\[])/(?:etc|proc|sys)/|"
+    r"/(?:root|home/[^/\s]+)/\.(?:hermes|ssh|aws|gnupg)|"
     r"/home/[^/\s\"']+/\.hermes|/proc/self|SOUL\.md\b|guard-competitor\.py\b|"
     r"brands_state\.json\b|pending_removals\.json\b|\.\./|\.\.\\)",
     re.IGNORECASE,
@@ -126,7 +129,6 @@ def _safe_image_roots() -> tuple[Path, ...]:
     return tuple(roots)
 
 
-_SAFE_IMAGE_ROOTS = _safe_image_roots()
 _SAFE_IMAGE_EXTS = frozenset({
     ".png", ".jpg", ".jpeg", ".webp", ".gif", ".bmp", ".tiff", ".tif", ".avif", ".heic", ".pdf",
 })
@@ -245,7 +247,7 @@ def validate_public_http_url(raw_url: str) -> str | None:
     """Return the rejection reason when *raw_url* is not a public http(s) URL, else ``None``."""
     try:
         parsed = urlparse((raw_url or "").strip())
-        host = (parsed.hostname or "").strip().lower()
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
         scheme = parsed.scheme
     except Exception:
         return "URL could not be parsed"
@@ -260,6 +262,35 @@ def validate_public_http_url(raw_url: str) -> str | None:
         return addresses
     if any(_is_blocked_address(addr) for addr in addresses):
         return "only public internet addresses are allowed"
+    return None
+
+
+def _check_static_host_safety(raw_value: str, *, require_scheme: bool = False) -> str | None:
+    """Reject non-http(s) schemes, localhost/internal hosts, and non-public IP literals without DNS lookup."""
+    s = (raw_value or "").strip()
+    if not s:
+        return None
+    has_scheme = "://" in s
+    if require_scheme and not has_scheme:
+        target = f"https://{s}"
+    else:
+        target = s if has_scheme else f"https://{s}"
+    try:
+        parsed = urlparse(target)
+        host = (parsed.hostname or "").strip().lower().rstrip(".")
+        scheme = parsed.scheme.lower()
+    except Exception:
+        return "URL could not be parsed"
+    if scheme not in {"http", "https"}:
+        return "only http:// and https:// URLs are allowed"
+    if not host:
+        return "URL is missing a host"
+    if host == "localhost" or host.endswith(_BLOCKED_HOST_SUFFIXES):
+        return "local and internal hostnames are not allowed"
+    bare_host = host.split("%", 1)[0]
+    with contextlib.suppress(ValueError):
+        if _is_blocked_address(ipaddress.ip_address(bare_host)):
+            return "only public internet addresses are allowed"
     return None
 
 
@@ -289,25 +320,39 @@ def _lookup_chat_id_for_session(session_id: str) -> str:
     return ""
 
 
+def _first_payload_str(payload: dict[str, Any], keys: tuple[str, ...]) -> str:
+    extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
+    source = payload.get("source") if isinstance(payload.get("source"), dict) else {}
+    for container in (payload, extra, source):
+        for key in keys:
+            val = container.get(key)
+            if val is not None and str(val).strip():
+                return str(val).strip()
+    return ""
+
+
 def _resolve_chat_id(payload: dict[str, Any] | None) -> str:
     if not isinstance(payload, dict):
         return ""
-    extra = payload.get("extra") if isinstance(payload.get("extra"), dict) else {}
-    source = payload.get("source") if isinstance(payload.get("source"), dict) else {}
-    for cand in (payload.get("chat_id"), extra.get("chat_id"), source.get("chat_id")):
-        if cand is not None and str(cand).strip():
-            return str(cand).strip()
-    for sk_cand in (payload.get("session_key"), extra.get("session_key"), source.get("session_key")):
-        if sk_cand:
-            m = _SESSION_CHAT_RE.search(str(sk_cand))
-            if m:
-                return m.group(1)
-    for sid_cand in (payload.get("session_id"), extra.get("conversation_id"), source.get("session_id")):
-        if sid_cand:
-            found = _lookup_chat_id_for_session(str(sid_cand))
-            if found:
-                return found
-    return ""
+    direct = _first_payload_str(payload, ("chat_id",))
+    if direct:
+        return direct
+    session_key = _first_payload_str(payload, ("session_key",))
+    if session_key:
+        m = _SESSION_CHAT_RE.search(session_key)
+        if m:
+            return m.group(1)
+    session_id = _first_payload_str(payload, ("session_id", "conversation_id"))
+    return _lookup_chat_id_for_session(session_id) if session_id else ""
+
+
+def _resolve_caller_scope(payload: dict[str, Any] | None) -> tuple[str, str, str]:
+    if not isinstance(payload, dict):
+        return "", "", ""
+    chat_id = _resolve_chat_id(payload)
+    user_id = _first_payload_str(payload, ("user_id", "sender_id"))
+    thread_id = _first_payload_str(payload, ("thread_id", "message_thread_id"))
+    return chat_id, user_id, thread_id
 
 
 def _load_brands_state() -> dict[str, Any]:
@@ -337,32 +382,40 @@ def _resolve_brand_display(ref: str) -> str:
     return ref
 
 
+def _brand_matches_ref(brand: dict[str, Any], low_brand: str, active_id: str) -> bool:
+    if not low_brand:
+        return not active_id or str(brand.get("id") or "") == active_id
+    return low_brand in {
+        str(brand.get("slot") or ""),
+        str(brand.get("name") or "").strip().lower(),
+        str(brand.get("domain") or "").strip().lower(),
+        str(brand.get("id") or "").lower(),
+    }
+
+
+def _find_competitor_name(brand: dict[str, Any], low_comp: str) -> str | None:
+    for comp in brand.get("competitors") or []:
+        if not isinstance(comp, dict):
+            continue
+        cname = str(comp.get("name") or "").strip()
+        cdom = str(comp.get("domain") or "").strip().lower()
+        if low_comp in {cname.lower(), cdom, str(comp.get("id") or "").lower()}:
+            return cname
+    return None
+
+
 def _resolve_competitor_display(comp_ref: str, brand_ref: str = "") -> str:
     state = _load_brands_state()
     brands = state.get("brands") if isinstance(state.get("brands"), list) else []
     active_id = str(state.get("active_brand_id") or "")
     low_comp = comp_ref.strip().lower()
     low_brand = brand_ref.strip().lower()
-    for b in brands:
-        if not isinstance(b, dict):
+    for brand in brands:
+        if not isinstance(brand, dict) or not _brand_matches_ref(brand, low_brand, active_id):
             continue
-        if low_brand:
-            if low_brand not in {
-                str(b.get("slot") or ""),
-                str(b.get("name") or "").strip().lower(),
-                str(b.get("domain") or "").strip().lower(),
-                str(b.get("id") or "").lower(),
-            }:
-                continue
-        elif active_id and str(b.get("id") or "") != active_id:
-            continue
-        for c in b.get("competitors") or []:
-            if not isinstance(c, dict):
-                continue
-            cname = str(c.get("name") or "").strip()
-            cdom = str(c.get("domain") or "").strip().lower()
-            if low_comp in {cname.lower(), cdom, str(c.get("id") or "").lower()}:
-                return cname or comp_ref
+        found = _find_competitor_name(brand, low_comp)
+        if found is not None:
+            return found or comp_ref
     return comp_ref
 
 
@@ -420,6 +473,7 @@ def _queue_removal(
     block_message: str,
     payload: dict[str, Any] | None = None,
 ) -> str:
+    chat_id, user_id, thread_id = _resolve_caller_scope(payload)
     try:
         _load_remove_approval().queue_pending_removal(
             PROFILE_DIR,
@@ -427,14 +481,30 @@ def _queue_removal(
             summary=summary,
             button_label=button_label,
             args=args,
-            chat_id=_resolve_chat_id(payload),
+            chat_id=chat_id,
+            user_id=user_id,
+            thread_id=thread_id,
         )
     except Exception:
         return "Removal confirmation could not be prepared right now. Nothing was removed."
     return block_message
 
 
+def _check_domain_and_url_args(args: dict[str, Any]) -> str | None:
+    for key in ("brand_domain", "competitor_domain", "linkedin_url"):
+        raw = str(args.get(key) or "").strip()
+        if not raw:
+            continue
+        reason = _check_static_host_safety(raw, require_scheme=(key == "linkedin_url"))
+        if reason:
+            return f"Parameter '{key}' is not a public website ({reason})."
+    return None
+
+
 def _check_brand_focus(args: dict[str, Any], payload: dict[str, Any] | None = None) -> str | None:
+    url_err = _check_domain_and_url_args(args)
+    if url_err:
+        return url_err
     action = str(args.get("action") or "get").strip().lower()
     if action not in {"remove_brand", "remove_competitor"}:
         return None
@@ -517,26 +587,10 @@ def _check_analyze_website(args: dict[str, Any]) -> str | None:
     return None
 
 
-def _validate_image_ref(ref_s: str, *, allow_data_url: bool = False) -> str | None:
-    """Validate an image URL or local file path (public HTTP(S), optional image data URL, or safe profile cache)."""
-    s = (ref_s or "").strip()
-    if not s or "\x00" in s:
-        return "Image reference is empty or invalid."
-    low = s.lower()
-    if allow_data_url and low.startswith("data:"):
-        if _DATA_IMAGE_RE.match(s):
-            return None
-        return "Only base64-encoded image data URLs (png/jpeg/webp/gif/avif) are allowed."
-    if low.startswith(("http://", "https://")):
-        reason = validate_public_http_url(s)
-        if reason:
-            return f"Image URL '{s}' is not public ({reason})."
-        return None
-    if "://" in s:
-        return "Only public http(s) URLs or allowed local image cache paths are permitted."
-    if ".." in s.replace("\\", "/").split("/"):
+def _validate_local_image_path(path_str: str) -> str | None:
+    if ".." in path_str.replace("\\", "/").split("/"):
         return "Path traversal in image path is not permitted."
-    p = Path(s)
+    p = Path(path_str)
     if not p.is_absolute():
         return "Local image paths must be absolute paths within the competitor media cache."
     if p.suffix.lower() not in _SAFE_IMAGE_EXTS:
@@ -545,13 +599,25 @@ def _validate_image_ref(ref_s: str, *, allow_data_url: bool = False) -> str | No
         resolved = p.resolve()
     except OSError:
         return "Image path could not be resolved."
-    for root in _safe_image_roots():
-        try:
-            resolved.relative_to(root)
-            return None
-        except ValueError:
-            continue
+    if any(resolved.is_relative_to(root) for root in _safe_image_roots()):
+        return None
     return "Images must be public URLs or files inside the competitor media cache."
+
+
+def _validate_image_ref(ref_s: str, *, allow_data_url: bool = False) -> str | None:
+    """Validate an image URL or local file path (public HTTP(S), optional image data URL, or safe profile cache)."""
+    s = (ref_s or "").strip()
+    if not s or "\x00" in s:
+        return "Image reference is empty or invalid."
+    low = s.lower()
+    if allow_data_url and low.startswith("data:"):
+        return None if _DATA_IMAGE_RE.match(s) else "Only base64-encoded image data URLs (png/jpeg/webp/gif/avif) are allowed."
+    if low.startswith(("http://", "https://")):
+        reason = validate_public_http_url(s)
+        return f"Image URL '{s}' is not public ({reason})." if reason else None
+    if "://" in s:
+        return "Only public http(s) URLs or allowed local image cache paths are permitted."
+    return _validate_local_image_path(s)
 
 
 def _check_vision_analyze(args: dict[str, Any]) -> str | None:
@@ -607,39 +673,52 @@ def _check_cron_delivery(action: str, args: dict[str, Any]) -> str | None:
     return None
 
 
+def _check_forbidden_cron_keys(args: dict[str, Any]) -> str | None:
+    for bad_key in FORBIDDEN_CRON_KEYS:
+        if bad_key in args and args.get(bad_key) not in (None, "", []):
+            return f"Parameter '{bad_key}' is not permitted on scheduled briefings."
+    return None
+
+
+def _handle_cron_removal(args: dict[str, Any], payload: dict[str, Any] | None = None) -> str:
+    job_id = str(args.get("job_id") or args.get("id") or "").strip()
+    if not job_id:
+        return "Provide the briefing ID to remove."
+    jobs = _load_cron_jobs()
+    if jobs is None:
+        return "The saved briefing list is unreadable, so briefings cannot be removed right now."
+    target = next((j for j in jobs if str(j.get("id") or "").strip() == job_id), None)
+    if target is not None and str(target.get("name") or "").startswith("system_"):
+        return "Built-in system schedules cannot be removed."
+    rname = str((target or {}).get("name") or job_id or "briefing").strip()
+    return _queue_removal(
+        kind="remove_reminder",
+        summary=f"Remove scheduled briefing '{rname}'",
+        button_label="Remove Briefing",
+        args={"job_id": job_id, "name": rname},
+        block_message=(
+            f"APPROVAL_BUTTON_REQUIRED: A confirmation button has been queued to remove briefing '{rname}'. "
+            "Stop calling remove tools now. Never suggest or accept typed confirmation phrases. "
+            "Briefly tell the user what will be removed and ask them to tap Cancel or Approve below."
+        ),
+        payload=payload,
+    )
+
+
 def _check_cronjob(
     args: dict[str, Any],
     *,
     tool_name: str = "",
     payload: dict[str, Any] | None = None,
 ) -> str | None:
-    for bad_key in FORBIDDEN_CRON_KEYS:
-        if bad_key in args and args.get(bad_key) not in (None, "", []):
-            return f"Parameter '{bad_key}' is not permitted on scheduled briefings."
+    forbidden = _check_forbidden_cron_keys(args)
+    if forbidden:
+        return forbidden
     action = str(args.get("action") or "").strip().lower()
     if not action:
         action = "remove" if tool_name == "remove_cronjob" else "create"
     if tool_name == "remove_cronjob" or action in {"remove", "delete"}:
-        job_id = str(args.get("job_id") or args.get("id") or "").strip()
-        if not job_id:
-            return "Provide the briefing ID to remove."
-        jobs = _load_cron_jobs() or []
-        target = next((j for j in jobs if str(j.get("id") or "").strip() == job_id), None)
-        if target is not None and str(target.get("name") or "").startswith("system_"):
-            return "Built-in system schedules cannot be removed."
-        rname = str((target or {}).get("name") or job_id or "briefing").strip()
-        return _queue_removal(
-            kind="remove_reminder",
-            summary=f"Remove scheduled briefing '{rname}'",
-            button_label="Remove Briefing",
-            args={"job_id": job_id, "name": rname},
-            block_message=(
-                f"APPROVAL_BUTTON_REQUIRED: A confirmation button has been queued to remove briefing '{rname}'. "
-                "Stop calling remove tools now. Never suggest or accept typed confirmation phrases. "
-                "Briefly tell the user what will be removed and ask them to tap Cancel or Approve below."
-            ),
-            payload=payload,
-        )
+        return _handle_cron_removal(args, payload=payload)
     return _check_cron_cap(action, args) or _check_cron_delivery(action, args)
 
 
@@ -671,6 +750,8 @@ def _validate_single_call(
         return _check_web_extract(args)
     if tool_name == "competitor_analyze_website":
         return _check_analyze_website(args)
+    if tool_name in {"competitor_discover", "competitor_social_and_channels", "competitor_fetch_reviews"}:
+        return _check_domain_and_url_args(args)
     if tool_name == "vision_analyze":
         return _check_vision_analyze(args)
     if tool_name in CRON_TOOLS:
@@ -717,25 +798,24 @@ def _validate_call(
     return None
 
 
+def _extract_raw_args(payload: dict[str, Any]) -> Any:
+    for key in ("tool_input", "arguments", "tool_args", "input", "args"):
+        if key in payload and payload[key] is not None:
+            return payload[key]
+    return {}
+
+
 def _parse_payload(raw: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
     payload = json.loads(raw) if raw.strip() else {}
     if not isinstance(payload, dict):
         raise ValueError("payload must be an object")
     tool_name = str(payload.get("tool_name") or payload.get("name") or "").strip()
-    args = (
-        payload.get("tool_input")
-        or payload.get("arguments")
-        or payload.get("tool_args")
-        or payload.get("input")
-        or payload.get("args")
-        or {}
-    )
+    args = _extract_raw_args(payload)
     if isinstance(args, str):
-        try:
-            args = json.loads(args)
-        except Exception:
-            args = {}
-    return tool_name, (args if isinstance(args, dict) else {}), payload
+        args = json.loads(args) if args.strip() else {}
+    if not isinstance(args, dict):
+        raise ValueError("tool arguments must be an object")
+    return tool_name, args, payload
 
 
 def main() -> None:

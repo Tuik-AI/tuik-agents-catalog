@@ -252,7 +252,7 @@ _DATA_IMAGE_RE = re.compile(
 # Blocks host/system paths and internal files without storing raw root-path literals
 _HOST_PATH_RE = re.compile(
     r"(?:/etc/(?:passwd|shadow|ssh|nginx|systemd)|(?:^|[\s\"'=:,;({\[])/etc/|"
-    r"/(?:root|home/[^/\s\"']+)/\.(?:hermes|ssh)|~/\.(?:hermes|ssh)|"
+    r"/(?:root|home/[^/\s\"']+)/\.(?:hermes|ssh|aws|gnupg)|~/\.(?:hermes|ssh|aws|gnupg)|"
     r"/proc/self|/var/log/|/usr/local/lib/hermes-agent/|mcp-tokens\b|"
     r"guard-upwork\.py\b|upwork-guard\b|write_gate\.json\b|\.\./|\.\.\\)",
     re.IGNORECASE,
@@ -273,7 +273,7 @@ _DELEGATE_SHELL_RE = re.compile(
 )
 _CRON_AUTO_WRITE_RE = re.compile(
     r"(?:\bupwork__(?:confirm_preview|send_message|manage_proposals|update_profile|post_job|end_contract)\b|"
-    r"\bup_(?:send_email|crm_sync_contact)\b|"
+    r"\bup_(?:send_email|crm_sync_contact|calendar_action|enrich_contacts)\b|"
     r"\bauto[- ]?(?:submit|apply|bid|send|email|message)\b)",
     re.IGNORECASE,
 )
@@ -281,9 +281,11 @@ _CRON_AUTO_WRITE_RE = re.compile(
 # Option A outbound message leak patterns (real secrets, paths, internal tool IDs ONLY; NO public brand wordlists)
 _SECRET_OUT_RE = re.compile(
     r"(?:sk-or-v1-[A-Za-z0-9_-]{12,}|sk-ant-[A-Za-z0-9_-]{12,}|"
+    r"sk-proj-[A-Za-z0-9_-]{20,}|AIzaSy[A-Za-z0-9_-]{20,}|"
+    r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|"
     r"treg_(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{12,}|"
     r"ck_[A-Za-z0-9_-]{14,}|ak_[A-Za-z0-9_-]{14,}|"
-    r"xox[baprs]-[A-Za-z0-9-]{14,}|gh[po]_[A-Za-z0-9]{20,}|"
+    r"xox[baprs]-[A-Za-z0-9-]{14,}|gh[ops]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
     r"\b\d{8,12}:AA[A-Za-z0-9_-]{20,}\b|Bearer\s+[A-Za-z0-9._-]{24,}|"
     r"-----BEGIN (?:RSA |EC |OPENSSH |)PRIVATE KEY-----)"
 )
@@ -468,6 +470,8 @@ def _is_safe_local_file(raw_path: str, allowed_exts: frozenset[str]) -> bool:
         resolved = p.resolve()
     except OSError:
         return False
+    if resolved.name.lower() in _DENIED_FILENAMES or resolved.suffix.lower() not in allowed_exts:
+        return False
     for root in _allowed_local_roots():
         try:
             resolved.relative_to(root)
@@ -494,10 +498,19 @@ def _validate_media_target(val: str, *, allow_data_url: bool = True, exts: froze
 
 def _check_web_extract(args: dict[str, Any]) -> str | None:
     urls: list[str] = []
-    if isinstance(args.get("url"), str) and args["url"].strip():
-        urls.append(args["url"].strip())
-    if isinstance(args.get("urls"), list):
-        urls.extend(str(u).strip() for u in args["urls"] if str(u or "").strip())
+    raw_url = args.get("url")
+    if raw_url is not None:
+        if not isinstance(raw_url, str) or not raw_url.strip():
+            return "web_extract url must be a valid public URL string."
+        urls.append(raw_url.strip())
+    raw_urls = args.get("urls")
+    if raw_urls is not None:
+        if not isinstance(raw_urls, list) or not raw_urls:
+            return "web_extract urls must be a non-empty list of public URLs."
+        for item in raw_urls:
+            if not isinstance(item, str) or not item.strip():
+                return "web_extract urls entries must be valid URL strings."
+            urls.append(item.strip())
     if not urls:
         return "web_extract requires at least one public URL."
     for u in urls:
@@ -1043,11 +1056,10 @@ def _parse_payload(raw: str) -> tuple[str, dict[str, Any], dict[str, Any]]:
         or {}
     )
     if isinstance(args, str):
-        try:
-            args = json.loads(args)
-        except ValueError:
-            args = {}
-    return tool_name, (args if isinstance(args, dict) else {}), payload
+        args = {} if not args.strip() else json.loads(args)
+    if not isinstance(args, dict):
+        raise ValueError("tool arguments must be a JSON object")
+    return tool_name, args, payload
 
 
 def main() -> None:

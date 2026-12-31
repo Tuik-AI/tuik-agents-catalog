@@ -7,6 +7,8 @@ Returns ``None`` on any network/HTTP error so callers fall back silently to Muse
 
 from __future__ import annotations
 
+import contextlib
+import ipaddress
 import json
 import logging
 import os
@@ -20,6 +22,17 @@ logger = logging.getLogger("tuik.decision_api")
 OPENROUTER_API_BASE = "https://openrouter.ai/api/v1"
 DEFAULT_DECISION_API_MODEL = "~google/gemini-decision-latest"
 DEFAULT_DECISION_TIMEOUT_S = 4.0
+MAX_DECISION_RESPONSE_BYTES = 256_000
+_BLOCKED_HOST_SUFFIXES = (".local", ".internal", ".localhost", ".home.arpa", ".svc", ".cluster.local")
+
+
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        raise urllib.error.URLError("Redirects are not permitted for Decisions API calls.")
+
+
+_NO_REDIRECT_OPENER = urllib.request.build_opener(_NoRedirectHandler())
+_ORIG_URLOPEN = urllib.request.urlopen
 
 
 def decisions_enabled() -> bool:
@@ -38,9 +51,22 @@ def decision_model(explicit: str = "") -> str:
 
 def _ensure_https_url(url: str) -> str:
     parsed = urllib.parse.urlparse(url)
-    if parsed.scheme != "https" or not parsed.netloc:
+    host = (parsed.hostname or "").strip().lower().rstrip(".")
+    if parsed.scheme != "https" or not host:
         raise ValueError(f"Unsupported non-HTTPS Decisions URL: {url!r}")
+    if host == "localhost" or host.endswith(_BLOCKED_HOST_SUFFIXES):
+        raise ValueError(f"Unsupported local/internal Decisions URL: {url!r}")
+    with contextlib.suppress(ValueError):
+        ip = ipaddress.ip_address(host.split("%", 1)[0])
+        if ip.is_loopback or ip.is_private or ip.is_link_local or ip.is_unspecified or not ip.is_global:
+            raise ValueError(f"Unsupported non-public Decisions IP: {url!r}")
     return url
+
+
+def _open_decision_request(req: urllib.request.Request, timeout: float) -> Any:
+    if urllib.request.urlopen is _ORIG_URLOPEN:
+        return _NO_REDIRECT_OPENER.open(req, timeout=timeout)  # noqa: S310  # nosec B310
+    return urllib.request.urlopen(req, timeout=timeout)  # noqa: S310  # nosec B310
 
 
 def call_decision_api(
@@ -82,8 +108,8 @@ def call_decision_api(
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        with _open_decision_request(req, timeout=timeout) as resp:
+            payload = json.loads(resp.read(MAX_DECISION_RESPONSE_BYTES).decode("utf-8", errors="replace"))
         answers = payload.get("answers") if isinstance(payload, dict) else None
         return answers if isinstance(answers, dict) else None
     except urllib.error.HTTPError as exc:

@@ -2,8 +2,6 @@
 
 from __future__ import annotations
 
-import ipaddress
-import socket
 import json
 import os
 from pathlib import Path
@@ -11,10 +9,17 @@ from typing import Any
 from urllib.parse import urljoin, urlparse
 import urllib.request
 
+from li_rules import (
+    LOCAL_HOSTS as _LOCAL_HOSTS,
+    is_blocked_host as _host_is_blocked,
+    is_blocked_ip_address as _is_blocked_ip_address,  # noqa: F401
+)
+
 OPENROUTER_CHAT_URL = "https://openrouter.ai/api/v1/chat/completions"
 _PROFILE_ENV = Path(__file__).resolve().parents[2] / ".env"
-_LOCAL_HOSTS = {"localhost", "127.0.0.1", "::1"}
-_TAILSCALE_NET = ipaddress.ip_network("100.64.0.0/10")
+MAX_REDIRECTS = 5
+MAX_RESPONSE_BYTES = 4 * 1024 * 1024
+_SENSITIVE_REDIRECT_HEADERS = frozenset({"authorization", "x-treg-token", "x-api-key"})
 
 
 def load_env_var(name: str) -> str:
@@ -140,87 +145,6 @@ def build_openrouter_chat_request(
     )
 
 
-_NAT64_WELL_KNOWN = ipaddress.ip_network("64:ff9b::/96")
-_NAT64_LOCAL = ipaddress.ip_network("64:ff9b:1::/48")
-_BLOCKED_HOST_SUFFIXES = (".local", ".internal", ".localhost", ".home.arpa", ".svc", ".cluster.local")
-_BLOCKED_NETWORKS = tuple(
-    ipaddress.ip_network(cidr)
-    for cidr in (
-        "0.0.0.0/8",
-        "10.0.0.0/8",
-        "100.64.0.0/10",
-        "127.0.0.0/8",
-        "169.254.0.0/16",
-        "172.16.0.0/12",
-        "192.168.0.0/16",
-        "224.0.0.0/4",
-        "240.0.0.0/4",
-        "::/128",
-        "::1/128",
-        "64:ff9b::/96",
-        "64:ff9b:1::/48",
-        "fc00::/7",
-        "fe80::/10",
-        "ff00::/8",
-    )
-)
-
-
-def _is_blocked_ip_address(ip: ipaddress.IPv4Address | ipaddress.IPv6Address) -> bool:
-    if isinstance(ip, ipaddress.IPv6Address):
-        if ip.ipv4_mapped is not None and _is_blocked_ip_address(ip.ipv4_mapped):
-            return True
-        if ip.sixtofour is not None and _is_blocked_ip_address(ip.sixtofour):
-            return True
-        if ip.teredo is not None:
-            server, client = ip.teredo
-            if _is_blocked_ip_address(server) or _is_blocked_ip_address(client):
-                return True
-        if ip in _NAT64_WELL_KNOWN or ip in _NAT64_LOCAL:
-            embedded_v4 = ipaddress.IPv4Address(int(ip) & 0xFFFFFFFF)
-            if _is_blocked_ip_address(embedded_v4):
-                return True
-            return True
-    if (
-        not ip.is_global
-        or ip.is_private
-        or ip.is_loopback
-        or ip.is_link_local
-        or ip.is_reserved
-        or ip.is_multicast
-        or ip.is_unspecified
-    ):
-        return True
-    return any(ip.version == net.version and ip in net for net in _BLOCKED_NETWORKS)
-
-
-
-def _host_is_blocked(host: str) -> bool:
-    bare = (host or "").strip().lower().rstrip(".").strip("[]").split("%", 1)[0]
-    if not bare or bare in _LOCAL_HOSTS or bare.endswith(_BLOCKED_HOST_SUFFIXES):
-        return True
-    try:
-        ip = ipaddress.ip_address(bare)
-        return _is_blocked_ip_address(ip)
-    except ValueError:
-        pass
-    try:
-        infos = socket.getaddrinfo(bare, None)
-    except OSError:
-        return True
-    if not infos:
-        return True
-    for info in infos:
-        literal = str(info[4][0]).split("%", 1)[0]
-        try:
-            addr = ipaddress.ip_address(literal)
-        except ValueError:
-            return True
-        if _is_blocked_ip_address(addr):
-            return True
-    return False
-
-
 def validate_http_url(
     url: str,
     *,
@@ -243,14 +167,23 @@ def validate_http_url(
     return False, f"Unsupported URL scheme '{scheme or 'none'}': HTTPS is required."
 
 
+def read_bounded(resp: Any, *, max_bytes: int = MAX_RESPONSE_BYTES) -> bytes:
+    """Read up to max_bytes from an HTTP response, raising ValueError if exceeded."""
+    data = resp.read(max_bytes + 1)
+    if len(data) > max_bytes:
+        raise ValueError(f"HTTP response exceeded maximum allowed size ({max_bytes} bytes).")
+    return data
+
+
 def urlopen_checked(
     req: urllib.request.Request,
     *,
-    timeout: int = 25,
+    timeout: float = 25,
     allow_local_http: bool = False,
     block_private_ips: bool = True,
+    max_redirects: int = MAX_REDIRECTS,
 ) -> Any:
-    """Validate request URL scheme/host before invoking urllib.request.urlopen."""
+    """Validate request URL scheme/host and every redirect hop before invoking urlopen."""
     ok, err = validate_http_url(
         req.full_url,
         allow_local_http=allow_local_http,
@@ -259,8 +192,14 @@ def urlopen_checked(
     if not ok:
         raise ValueError(err)
 
+    hop_count = 0
+
     class _CheckedRedirectHandler(urllib.request.HTTPRedirectHandler):
         def redirect_request(self, r, fp, code, msg, headers, newurl):
+            nonlocal hop_count
+            hop_count += 1
+            if hop_count > max_redirects:
+                raise ValueError("Refused redirect: too many redirect hops.")
             resolved_next = urljoin(r.full_url, newurl)
             ok_redir, err_redir = validate_http_url(
                 resolved_next,
@@ -269,6 +208,17 @@ def urlopen_checked(
             )
             if not ok_redir:
                 raise ValueError(f"Refused redirect: {err_redir}")
-            return super().redirect_request(r, fp, code, msg, headers, newurl)
+            next_req = super().redirect_request(r, fp, code, msg, headers, resolved_next)
+            if next_req is not None:
+                orig_host = (urlparse(r.full_url).hostname or "").lower()
+                next_host = (urlparse(resolved_next).hostname or "").lower()
+                if orig_host != next_host:
+                    for hname in list(next_req.headers):
+                        if hname.lower() in _SENSITIVE_REDIRECT_HEADERS:
+                            next_req.remove_header(hname)
+                    for hname in list(next_req.unredirected_hdrs):
+                        if hname.lower() in _SENSITIVE_REDIRECT_HEADERS:
+                            next_req.unredirected_hdrs.pop(hname, None)
+            return next_req
 
     return urllib.request.build_opener(_CheckedRedirectHandler()).open(req, timeout=timeout)  # noqa: S310  # nosec B310

@@ -416,7 +416,7 @@ def _tier1_ls_ui_gate(
 
 
 def classify_user_approval_with_llm(user_text: str, preview_summary: str = "") -> str:
-    """Use Gemini Decision 2 (with DeepSeek fallback) to classify whether a user reply approves, rejects, or changes a pending plan."""
+    """Use OpenRouter Decisions API (~google/gemini-decision-latest) with Muse Ember 1.1 fallback to classify whether a user reply approves, rejects, or changes a pending plan."""
     text = (user_text or "").strip()
     if not text:
         return "other"
@@ -636,7 +636,7 @@ def decide_slack_ui_full(
         "   - ALWAYS return kind='none' and buttons=[] when the reply is delivering sourced leads, X/LinkedIn posts, "
         "     company lists, enriched contacts, company signals, CSV/Sheet/CRM results, status reports, errors, or refusals.\n"
         "   - NEVER emit buttons for results, links, or post-result next steps.\n"
-        "5. Labels <= 28 chars, natural language matching the outgoing reply (en-US, es-ES, fr-FR, or pt-PT), NEVER start with '1.' or 'Reply'."
+        "5. Labels <= 28 chars, natural language matching the outgoing reply's language (supports all 29+ languages), NEVER start with '1.' or 'Reply'."
     )
     human_payload = (
         f"Latest user message: {(user_message or '')[:600]}\n"
@@ -684,6 +684,66 @@ def _format_audit_excerpt(text: str) -> str:
     return f"{text[:4500]}\n[...middle omitted...]\n{text[-2000:]}"
 
 
+def _get_cached_leak_verdict(cache_key: str, now: float) -> bool | None:
+    with _LEAK_AUDIT_LOCK:
+        hit = _LEAK_AUDIT_CACHE.get(cache_key)
+        if hit and (now - hit[0]) <= _LEAK_AUDIT_TTL_SEC:
+            return hit[1]
+    return None
+
+
+def _store_cached_leak_verdict(cache_key: str, now: float, verdict: bool) -> None:
+    with _LEAK_AUDIT_LOCK:
+        stale = [k for k, (ts, _) in _LEAK_AUDIT_CACHE.items() if now - ts > _LEAK_AUDIT_TTL_SEC]
+        for k in stale:
+            _LEAK_AUDIT_CACHE.pop(k, None)
+        while len(_LEAK_AUDIT_CACHE) >= _LEAK_AUDIT_MAX:
+            _LEAK_AUDIT_CACHE.pop(next(iter(_LEAK_AUDIT_CACHE)), None)
+        _LEAK_AUDIT_CACHE[cache_key] = (now, verdict)
+
+
+def _run_decision_leak_probe(system_prompt: str, human_payload: str) -> tuple[bool | None, bool]:
+    """Run fast ~google/gemini-decision-latest leak probe. Returns (verdict_if_clear, flagged)."""
+    if (
+        _decision_api is None
+        or _call_openrouter_structured is not _ORIG_STRUCTURED_CALL
+        or os.environ.get("LS_AGENT_UX_MODEL")
+    ):
+        return None, False
+    api_key = _resolve_openrouter_key()
+    if not api_key:
+        return None, False
+    answers = _decision_api.call_decision_api(
+        api_key,
+        human_payload,
+        {"is_internal_disclosure": {"type": "noul", "instructions": system_prompt}},
+        timeout=4.0,
+        title="Lead Sourcing Leak Audit",
+    )
+    prob = _decision_api.noul_prob(answers, "is_internal_disclosure")
+    if prob is None:
+        return None, False
+    if prob < LEAK_DECISION_THRESHOLD:
+        return False, False
+    logger.info("Decision leak audit flagged reply (p=%.3f); verifying with LLM", prob)
+    return None, True
+
+
+def _verify_leak_with_llm(system_prompt: str, human_payload: str, *, flagged_by_decision: bool) -> bool | None:
+    res = _call_openrouter_structured(LeakAuditDecision, system_prompt, human_payload, timeout=6.0)
+    if isinstance(res, LeakAuditDecision):
+        verdict = bool(res.is_internal_disclosure)
+        if verdict:
+            logger.warning("Semantic leak audit blocked reply: reason=%s", res.reason)
+        elif flagged_by_decision:
+            logger.info("LLM verification cleared decision leak flag: reason=%s", res.reason)
+        return verdict
+    if flagged_by_decision:
+        logger.warning("Decision leak audit blocked reply (LLM verifier unavailable)")
+        return True
+    return None
+
+
 def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
     text = (reply_text or "").strip()
     if not text:
@@ -691,10 +751,9 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
     umsg = (user_message or "").strip()[:1000]
     cache_key = hashlib.sha256(f"{umsg}\0{text}".encode("utf-8", errors="ignore")).hexdigest()
     now = time.monotonic()
-    with _LEAK_AUDIT_LOCK:
-        hit = _LEAK_AUDIT_CACHE.get(cache_key)
-        if hit and (now - hit[0]) <= _LEAK_AUDIT_TTL_SEC:
-            return hit[1]
+    cached = _get_cached_leak_verdict(cache_key, now)
+    if cached is not None:
+        return cached
 
     system_prompt = (
         "You are an outbound security auditor for Lead Sourcing Agent (a B2B ICP, lead sourcing, contact verification, and CRM sync assistant).\n"
@@ -717,49 +776,12 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         f"{umsg or '(not provided)'}\n\n"
         f"Outgoing assistant reply to audit:\n{_format_audit_excerpt(text)}"
     )
-    verdict: bool | None = None
-    flagged_by_decision = False
-    if (
-        _decision_api is not None
-        and _call_openrouter_structured is _ORIG_STRUCTURED_CALL
-        and not os.environ.get("LS_AGENT_UX_MODEL")
-    ):
-        api_key = _resolve_openrouter_key()
-        if api_key:
-            answers = _decision_api.call_decision_api(
-                api_key,
-                human_payload,
-                {"is_internal_disclosure": {"type": "noul", "instructions": system_prompt}},
-                timeout=4.0,
-                title="Lead Sourcing Leak Audit",
-            )
-            prob = _decision_api.noul_prob(answers, "is_internal_disclosure")
-            if prob is not None:
-                if prob < LEAK_DECISION_THRESHOLD:
-                    verdict = False
-                else:
-                    flagged_by_decision = True
-                    logger.info("Decision leak audit flagged reply (p=%.3f); verifying with LLM", prob)
+    verdict, flagged_by_decision = _run_decision_leak_probe(system_prompt, human_payload)
     if verdict is None:
-        res = _call_openrouter_structured(LeakAuditDecision, system_prompt, human_payload, timeout=6.0)
-        if isinstance(res, LeakAuditDecision):
-            verdict = bool(res.is_internal_disclosure)
-            if verdict:
-                logger.warning("Semantic leak audit blocked reply: reason=%s", res.reason)
-            elif flagged_by_decision:
-                logger.info("LLM verification cleared decision leak flag: reason=%s", res.reason)
-        elif flagged_by_decision:
-            logger.warning("Decision leak audit blocked reply (LLM verifier unavailable)")
-            verdict = True
-        else:
-            return None
-    with _LEAK_AUDIT_LOCK:
-        stale = [k for k, (ts, _) in _LEAK_AUDIT_CACHE.items() if now - ts > _LEAK_AUDIT_TTL_SEC]
-        for k in stale:
-            _LEAK_AUDIT_CACHE.pop(k, None)
-        while len(_LEAK_AUDIT_CACHE) >= _LEAK_AUDIT_MAX:
-            _LEAK_AUDIT_CACHE.pop(next(iter(_LEAK_AUDIT_CACHE)), None)
-        _LEAK_AUDIT_CACHE[cache_key] = (now, verdict)
+        verdict = _verify_leak_with_llm(system_prompt, human_payload, flagged_by_decision=flagged_by_decision)
+    if verdict is None:
+        return None
+    _store_cached_leak_verdict(cache_key, now, verdict)
     return verdict
 
 
@@ -808,39 +830,44 @@ _MD_LINK_RE = re.compile(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)")
 _BARE_URL_RE = re.compile(r"(?<!\()https?://[^\s<>)\]]+")
 
 
+_CUSTOM_LABEL_URLS: tuple[tuple[tuple[str, ...], str], ...] = (
+    (("zernio.com",), "connect_zernio"),
+    (("composio", "oauth", "authorize"), "connect_account"),
+)
+
+_FIXED_URL_LABEL_RULES: tuple[tuple[str, str], ...] = (
+    ("zernio.link", "connect_zernio"),
+    ("go.treg.to", "connect_treg"),
+    ("treg.to/dashboard/billing", "topup_treg"),
+    ("app.composio.dev/settings/billing", "topup_composio"),
+    ("app.composio.dev", "connect_composio"),
+    ("docs.google.com/spreadsheets", "open_sheet"),
+    ("docs.google.com/document", "open_doc"),
+    ("hubspot.com", "open_hubspot"),
+    ("pipedrive.com", "open_pipedrive"),
+    ("attio.com", "open_attio"),
+    ("linkedin.com", "open_linkedin"),
+)
+
+
+def _format_custom_connect_label(clean_fb: str, default_key: str) -> str:
+    if clean_fb and len(clean_fb) <= 26 and not clean_fb.startswith("http"):
+        return clean_fb if not clean_fb[0].isalnum() else f"🔗 {clean_fb}"
+    return _i18n.t(default_key)
+
+
 def _classify_external_url_label(url: str, fallback_label: str = "") -> str:
     low = (url or "").lower()
     clean_fb = " ".join((fallback_label or "").split()).strip()
-    if "zernio.link" in low:
-        return _i18n.t("connect_zernio")
-    if "zernio.com" in low:
-        if clean_fb and len(clean_fb) <= 26 and not clean_fb.startswith("http"):
-            return clean_fb if not clean_fb[0].isalnum() else f"🔗 {clean_fb}"
-        return _i18n.t("connect_zernio")
-    if "go.treg.to" in low:
-        return _i18n.t("connect_treg")
-    if "treg.to/dashboard/billing" in low:
-        return _i18n.t("topup_treg")
-    if "app.composio.dev/settings/billing" in low:
-        return _i18n.t("topup_composio")
-    if "app.composio.dev" in low:
-        return _i18n.t("connect_composio")
-    if "composio" in low or "oauth" in low or "authorize" in low:
-        if clean_fb and len(clean_fb) <= 26 and not clean_fb.startswith("http"):
-            return clean_fb if not clean_fb[0].isalnum() else f"🔗 {clean_fb}"
-        return _i18n.t("connect_account")
-    if "docs.google.com/spreadsheets" in low:
-        return _i18n.t("open_sheet")
-    if "docs.google.com/document" in low:
-        return _i18n.t("open_doc")
-    if "hubspot.com" in low:
-        return _i18n.t("open_hubspot")
-    if "pipedrive.com" in low:
-        return _i18n.t("open_pipedrive")
-    if "attio.com" in low:
-        return _i18n.t("open_attio")
-    if "linkedin.com" in low:
-        return _i18n.t("open_linkedin")
+    for needle, key in _FIXED_URL_LABEL_RULES[:5]:
+        if needle in low:
+            return _i18n.t(key)
+    for needles, default_key in _CUSTOM_LABEL_URLS:
+        if any(n in low for n in needles):
+            return _format_custom_connect_label(clean_fb, default_key)
+    for needle, key in _FIXED_URL_LABEL_RULES[5:]:
+        if needle in low:
+            return _i18n.t(key)
     if clean_fb and len(clean_fb) <= 28 and not clean_fb.startswith("http"):
         return f"🌐 {clean_fb}" if not clean_fb[0].isalnum() else f"🌐 {clean_fb[:25]}"
     return _i18n.t("open_link")
@@ -877,13 +904,7 @@ def _existing_block_urls(blocks: list[dict[str, Any]]) -> set[str]:
     return urls
 
 
-def attach_external_url_button(base_blocks: list[dict[str, Any]], text: str) -> list[dict[str, Any]]:
-    """Attach Slack Block Kit URL button(s) for OAuth sign-in and core provider connect links.
-    Result links (profiles, posts, Sheets, Docs, CRM records) stay inline and clickable in message text.
-    """
-    if not base_blocks or not isinstance(text, str):
-        return base_blocks
-    existing_urls = _existing_block_urls(base_blocks)
+def _collect_oauth_url_buttons(text: str, existing_urls: set[str], *, limit: int = 3) -> list[tuple[str, str]]:
     found: list[tuple[str, str]] = []
     seen_urls: set[str] = set(existing_urls)
     for lbl, u in _MD_LINK_RE.findall(text):
@@ -891,16 +912,34 @@ def attach_external_url_button(base_blocks: list[dict[str, Any]], text: str) -> 
         if cand not in seen_urls and _is_oauth_connect_url(cand):
             seen_urls.add(cand)
             found.append((cand, _classify_external_url_label(cand, lbl)))
-            if len(found) >= 3:
+            if len(found) >= limit:
+                return found
+    for u in _BARE_URL_RE.findall(text):
+        cand = u.rstrip(".,;:!?")
+        if cand not in seen_urls and _is_oauth_connect_url(cand):
+            seen_urls.add(cand)
+            found.append((cand, _classify_external_url_label(cand)))
+            if len(found) >= limit:
                 break
-    if len(found) < 3:
-        for u in _BARE_URL_RE.findall(text):
-            cand = u.rstrip(".,;:!?")
-            if cand not in seen_urls and _is_oauth_connect_url(cand):
-                seen_urls.add(cand)
-                found.append((cand, _classify_external_url_label(cand)))
-                if len(found) >= 3:
-                    break
+    return found
+
+
+def _append_actions_before_context(blocks: list[dict[str, Any]], elements: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    actions_blk = {"type": "actions", "elements": elements}
+    if blocks and isinstance(blocks[-1], dict) and blocks[-1].get("type") == "context_actions":
+        blocks.insert(len(blocks) - 1, actions_blk)
+    else:
+        blocks.append(actions_blk)
+    return blocks
+
+
+def attach_external_url_button(base_blocks: list[dict[str, Any]], text: str) -> list[dict[str, Any]]:
+    """Attach Slack Block Kit URL button(s) for OAuth sign-in and core provider connect links.
+    Result links (profiles, posts, Sheets, Docs, CRM records) stay inline and clickable in message text.
+    """
+    if not base_blocks or not isinstance(text, str):
+        return base_blocks
+    found = _collect_oauth_url_buttons(text, _existing_block_urls(base_blocks))
     if not found:
         return base_blocks
     out = list(base_blocks)
@@ -916,11 +955,7 @@ def attach_external_url_button(base_blocks: list[dict[str, Any]], text: str) -> 
             if isinstance(blk, dict) and blk.get("type") == "section" and "accessory" not in blk:
                 blk["accessory"] = btn_el
                 return out
-        if out and isinstance(out[-1], dict) and out[-1].get("type") == "context_actions":
-            out.insert(len(out) - 1, {"type": "actions", "elements": [btn_el]})
-        else:
-            out.append({"type": "actions", "elements": [btn_el]})
-        return out
+        return _append_actions_before_context(out, [btn_el])
     elements = [
         {
             "type": "button",
@@ -930,11 +965,7 @@ def attach_external_url_button(base_blocks: list[dict[str, Any]], text: str) -> 
         }
         for idx, (url, lbl) in enumerate(found)
     ]
-    if out and isinstance(out[-1], dict) and out[-1].get("type") == "context_actions":
-        out.insert(len(out) - 1, {"type": "actions", "elements": elements})
-    else:
-        out.append({"type": "actions", "elements": elements})
-    return out
+    return _append_actions_before_context(out, elements)
 
 
 def rewrite_telegram_urls(text: str, max_buttons: int = 3) -> tuple[str, list[dict[str, str]]]:

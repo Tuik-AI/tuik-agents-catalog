@@ -25,6 +25,7 @@ from typing import Any
 from . import _cards
 from . import _i18n as i18n
 from . import _runtime as runtime
+from . import _status as _status_mod  # noqa: F401
 from ._callbacks import (
     handle_callback_query as handle_callback_query,
     install_callback_handler as install_callback_handler,
@@ -38,6 +39,7 @@ from ._cards import (
 from ._status import (
     TOOL_PHASE_LABELS,
     clear_slow_status,
+    get_active_busy_status,
     mark_tool_finished,
     mark_tool_started,
     record_gateway_loop,
@@ -58,6 +60,7 @@ from ._telegram_io import (
 )
 from ._text import (
     HELP_TEXT as HELP_TEXT,
+    SECRET_RE,
     STOP_TEXT as STOP_TEXT,
     build_new_session_text,
     is_stt_transcript_echo as is_stt_transcript_echo,
@@ -487,27 +490,26 @@ def _register_session_aliases(chat_id: str, skey: str, source: Any, gateway: Any
                 runtime.ACTIVE_CHAT_BY_SESSION[sid] = chat_id
 
 
-def _lookup_chat_id_for_session_id(session_id: str) -> str:
-    sid = str(session_id or "").strip()
-    if not sid:
-        return ""
+def _lookup_chat_id_in_store(sid: str) -> str:
     gw = runtime.LAST_GATEWAY
     ss = getattr(gw, "session_store", None) if gw is not None else None
     lookup = getattr(ss, "lookup_by_session_id", None) if ss is not None else None
-    if callable(lookup):
-        with contextlib.suppress(Exception):
-            entry = lookup(sid)
-            if entry is not None:
-                origin_chat = str(getattr(getattr(entry, "origin", None), "chat_id", "") or "").strip()
-                if origin_chat:
-                    runtime.ACTIVE_CHAT_BY_SESSION[sid] = origin_chat
-                    return origin_chat
-                entry_key = str(getattr(entry, "session_key", "") or "").strip()
-                if entry_key and entry_key in runtime.ACTIVE_CHAT_BY_SESSION:
-                    mapped = runtime.ACTIVE_CHAT_BY_SESSION[entry_key]
-                    runtime.ACTIVE_CHAT_BY_SESSION[sid] = mapped
-                    return mapped
+    if not callable(lookup):
+        return ""
+    with contextlib.suppress(Exception):
+        entry = lookup(sid)
+        if entry is None:
+            return ""
+        origin_chat = str(getattr(getattr(entry, "origin", None), "chat_id", "") or "").strip()
+        if origin_chat:
+            return origin_chat
+        entry_key = str(getattr(entry, "session_key", "") or "").strip()
+        if entry_key:
+            return runtime.ACTIVE_CHAT_BY_SESSION.get(entry_key, "")
+    return ""
 
+
+def _lookup_chat_id_in_state_db(sid: str) -> str:
     state_db = PROFILE_DIR / "state.db"
     if not state_db.exists():
         return ""
@@ -515,18 +517,28 @@ def _lookup_chat_id_for_session_id(session_id: str) -> str:
         con = sqlite3.connect(f"file:{state_db}?mode=ro", uri=True, timeout=0.5)
         try:
             row = con.execute("SELECT chat_id, session_key FROM sessions WHERE id = ? LIMIT 1", (sid,)).fetchone()
-            if row:
-                found_chat = str(row[0] or "").strip()
-                if not found_chat and row[1]:
-                    found_chat = runtime.ACTIVE_CHAT_BY_SESSION.get(str(row[1]), "")
-                    if not found_chat and ":telegram:" in str(row[1]):
-                        found_chat = str(row[1]).rsplit(":", 1)[-1].strip()
-                if found_chat:
-                    runtime.ACTIVE_CHAT_BY_SESSION[sid] = found_chat
-                    return found_chat
+            if not row:
+                return ""
+            found_chat = str(row[0] or "").strip()
+            if not found_chat and row[1]:
+                skey = str(row[1])
+                found_chat = runtime.ACTIVE_CHAT_BY_SESSION.get(skey, "")
+                if not found_chat and ":telegram:" in skey:
+                    found_chat = skey.rsplit(":", 1)[-1].strip()
+            return found_chat
         finally:
             con.close()
     return ""
+
+
+def _lookup_chat_id_for_session_id(session_id: str) -> str:
+    sid = str(session_id or "").strip()
+    if not sid:
+        return ""
+    found = _lookup_chat_id_in_store(sid) or _lookup_chat_id_in_state_db(sid)
+    if found:
+        runtime.ACTIVE_CHAT_BY_SESSION[sid] = found
+    return found
 
 
 def _chat_for_session(session_id: str, session_key: str = "") -> str:
@@ -629,6 +641,11 @@ async def _handle_builtin_command(
     return None
 
 
+def _remember_user_msg(chat_id: str, text: str) -> None:
+    if chat_id and text:
+        runtime.LAST_USER_MSG[chat_id] = SECRET_RE.sub("«redacted-secret»", text)[:1000]
+
+
 async def on_pre_gateway_dispatch(
     gateway: Any = None,
     event: Any = None,
@@ -660,8 +677,10 @@ async def on_pre_gateway_dispatch(
     name = _command_name(event)
     if not name:
         raw_text = str(getattr(event, "text", "") or getattr(event, "content", "") or "").strip()
-        if chat_id and raw_text:
-            runtime.LAST_USER_MSG[chat_id] = raw_text[:1000]
+        busy_now, _, _ = get_active_busy_status(chat_id, gateway=gateway, source=source)
+        if busy_now and raw_text:
+            return None
+        _remember_user_msg(chat_id, raw_text)
         begin_turn(source, gateway=gateway)
         clear_slow_status(source)
         start_slow_status(source, metadata=metadata)
@@ -676,8 +695,7 @@ async def on_pre_gateway_dispatch(
     prompt = rewrite_for_command(name, _command_args(event))
     if prompt is None:
         return None
-    if chat_id:
-        runtime.LAST_USER_MSG[chat_id] = prompt[:1000]
+    _remember_user_msg(chat_id, prompt)
     clear_slow_status(source)
     start_slow_status(source, metadata=metadata)
     return {"action": "rewrite", "text": prompt}
@@ -754,17 +772,26 @@ def _command_handler(name: str):
 
 
 def on_pre_llm_call(session_id: str = "", session_key: str = "", **_kwargs: Any) -> dict[str, str] | None:
-    """Silently reinforce English-only coaching matched to the learner's CEFR level."""
+    """Silently reinforce English coaching matched to the learner's CEFR level and configured locale."""
     skey = str(session_key or "").strip()
     if skey and skey.startswith("agent:") and f":{PROFILE_NAME}:" not in skey:
         return None
+    lang = i18n.resolve_lang()
+    if lang.startswith("en-"):
+        return {
+            "context": (
+                "[SILENT CONTEXT: You are dedicated strictly to coaching English only. "
+                "Keep all greetings, onboarding, corrections, grammar tips, quizzes, vocabulary meanings, "
+                "and spoken replies in clear English matched warmly to the learner's CEFR level "
+                "(very short, gentle, simple everyday English even for A1 beginners). "
+                "Never translate or explain in another language.]"
+            )
+        }
     return {
         "context": (
-            "[SILENT CONTEXT: You are dedicated strictly to coaching English only. "
-            "Keep all greetings, onboarding, corrections, grammar tips, quizzes, vocabulary meanings, "
-            "and spoken replies in clear English matched warmly to the learner's CEFR level "
-            "(very short, gentle, simple everyday English even for A1 beginners). "
-            "Never translate or explain in another language.]"
+            f"[SILENT CONTEXT: Teach British or American English matched warmly to the learner's CEFR level. "
+            f"Keep all practice prompts, examples, target English phrases, and spoken audio replies in English, "
+            f"and give grammar explanations, quick translations, and coaching feedback in {lang} unless the learner asks for full English immersion.]"
         )
     }
 

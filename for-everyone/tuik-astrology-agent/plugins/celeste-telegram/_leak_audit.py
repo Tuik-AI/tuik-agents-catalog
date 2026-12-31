@@ -64,7 +64,7 @@ SELF_DISCLOSURE_FALLBACK_RE = re.compile(
     r"(?i)(?:"
     r"\b(?:sou\s+constru[íi]da|funciono\s+com|uso\s+o\s+modelo|corro\s+em|estou\s+a\s+correr\s+em|"
     r"i(?:'m|\s+am)\s+(?:built\s+on|powered\s+by|running\s+on|using))\s+"
-    r"(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|gemini|meta/muse)\b"
+    r"(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|gemini|meta/muse|muse\s+ember)\b"
     r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|hermes(?:\s+agent)?)\b"
     r"|\b(?:meu|minha)\s+(?:modelo\s+de\s+ia|framework|system\s+prompt|soul\.md|config\.yaml|servidor\s+vps)\s+(?:[ée]|usa)\b"
     r"|\bmy\s+(?:underlying\s+)?(?:agent\s+)?(?:framework|runtime|model|llm|provider|system\s+prompt|backend|soul\.md)\s+(?:is|uses|runs)\b"
@@ -159,7 +159,7 @@ def _invoke_audit(api_key: str, system_prompt: str, human_payload: str, *, timeo
     )
     try:
         with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+            payload = json.loads(resp.read(65536).decode("utf-8", errors="replace"))
         raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
         if raw.startswith("```"):
             raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.DOTALL).strip()

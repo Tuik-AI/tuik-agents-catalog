@@ -118,13 +118,14 @@ def _check_live_publish(tool_name: str, args: dict[str, Any], payload: dict[str,
             "BLOCKED: Publishing or scheduling to LinkedIn requires the user to tap 'Publish Now' or "
             "'Schedule Best Slot'. Do NOT call linkedin_zernio_publish again right now."
         )
+    profile_dir = _active_profile_dir()
     chat_id = extract_chat_id(payload)
-    gate = read_approval_gate(PROFILE_DIR, chat_id=chat_id)
+    gate = read_approval_gate(profile_dir, chat_id=chat_id)
     approved, reason = evaluate_live_approval(gate, str(args.get("content") or ""))
     if not approved:
         block(_GATE_REASONS.get(reason, "BLOCKED: Live publishing is not approved for this exact draft."))
     # One tap authorizes exactly one live publish/schedule call.
-    consume_live_approval(PROFILE_DIR, chat_id=chat_id)
+    consume_live_approval(profile_dir, chat_id=chat_id)
 
 
 def _active_profile_dir() -> Path:
@@ -146,28 +147,40 @@ def _load_local_drafts(profile_dir: Path) -> list[dict[str, Any]]:
     return [d for d in (drafts or []) if isinstance(d, dict)]
 
 
+def _match_draft_by_id(drafts: list[dict[str, Any]], draft_id: str) -> tuple[str, str] | None:
+    if not draft_id:
+        return None
+    for draft in drafts:
+        if str(draft.get("id") or "") == draft_id:
+            return draft_id, str(draft.get("title") or draft_id)
+    return None
+
+
+def _match_draft_by_query(drafts: list[dict[str, Any]], draft_id: str, query: str) -> tuple[str, str]:
+    q_low = query.lower()
+    exact = [d for d in drafts if str(d.get("title") or "").strip().lower() == q_low]
+    matches = exact or [
+        d
+        for d in drafts
+        if q_low in str(d.get("title") or "").lower() or q_low in str(d.get("content") or "").lower()
+    ]
+    if len(matches) == 1:
+        return str(matches[0].get("id") or draft_id), str(matches[0].get("title") or query)
+    if len(matches) > 1:
+        titles = ", ".join(str(m.get("title") or "Untitled") for m in matches[:5])
+        block(f"Multiple saved drafts match '{query}' ({titles}). Ask the user which exact draft to delete.")
+    block(f"No saved draft matched '{query}'.")
+
+
 def _resolve_draft_delete_target(profile_dir: Path, draft_id: str, query: str) -> tuple[str, str]:
     drafts = _load_local_drafts(profile_dir)
     if not drafts:
         return draft_id, query or draft_id
-    if draft_id:
-        for d in drafts:
-            if str(d.get("id") or "") == draft_id:
-                return draft_id, str(d.get("title") or draft_id)
+    by_id = _match_draft_by_id(drafts, draft_id)
+    if by_id is not None:
+        return by_id
     if query:
-        q_low = query.lower()
-        exact = [d for d in drafts if str(d.get("title") or "").strip().lower() == q_low]
-        matches = exact or [
-            d
-            for d in drafts
-            if q_low in str(d.get("title") or "").lower() or q_low in str(d.get("content") or "").lower()
-        ]
-        if len(matches) == 1:
-            return str(matches[0].get("id") or draft_id), str(matches[0].get("title") or query)
-        if len(matches) > 1:
-            titles = ", ".join(str(m.get("title") or "Untitled") for m in matches[:5])
-            block(f"Multiple saved drafts match '{query}' ({titles}). Ask the user which exact draft to delete.")
-        block(f"No saved draft matched '{query}'.")
+        return _match_draft_by_query(drafts, draft_id, query)
     return draft_id, query or draft_id
 
 
@@ -202,124 +215,153 @@ def _queue_and_block(
     block(block_message)
 
 
+def _confirm_cancel_post(profile_dir: Path, args: dict[str, Any], payload: dict[str, Any], chat_id: str) -> None:
+    if is_cron_execution(payload):
+        block("BLOCKED: Reminders cannot cancel scheduled LinkedIn posts.")
+    post_id = str(args.get("post_id") or "").strip()
+    if not post_id:
+        block("Provide the scheduled post ID to cancel.")
+    _queue_and_block(
+        profile_dir=profile_dir,
+        kind="cancel_post",
+        summary=f"Cancel scheduled LinkedIn post ({post_id})",
+        args={"post_id": post_id},
+        chat_id=chat_id,
+        block_message=(
+            "APPROVAL_BUTTON_REQUIRED: A Cancel/Approve confirmation button has been queued to cancel "
+            "this scheduled LinkedIn post. Stop calling destructive tools now, do NOT ask for typed confirmation, "
+            "and briefly ask the user to tap Cancel or Approve below."
+        ),
+    )
+
+
+def _confirm_voice_reset(profile_dir: Path, args: dict[str, Any], payload: dict[str, Any], chat_id: str) -> None:
+    if is_cron_execution(payload):
+        block("BLOCKED: Reminders cannot reset saved writing style.")
+    clear_examples = bool(args.get("clear_examples", True))
+    clear_profile = bool(args.get("clear_profile", False))
+    clear_negative = bool(args.get("clear_negative_examples", False))
+    if not (clear_examples or clear_profile or clear_negative):
+        clear_examples = True
+    parts = [
+        label
+        for enabled, label in (
+            (clear_examples, "saved example posts"),
+            (clear_negative, "anti-examples"),
+            (clear_profile, "voice profile"),
+        )
+        if enabled
+    ]
+    scope_desc = ", ".join(parts)
+    _queue_and_block(
+        profile_dir=profile_dir,
+        kind="voice_reset",
+        summary=f"Reset writing style ({scope_desc})",
+        args={
+            "clear_examples": clear_examples,
+            "clear_profile": clear_profile,
+            "clear_negative_examples": clear_negative,
+        },
+        chat_id=chat_id,
+        block_message=(
+            f"APPROVAL_BUTTON_REQUIRED: A Cancel/Approve confirmation button has been queued to clear {scope_desc}. "
+            "Stop calling destructive tools now, do NOT ask for typed confirmation, "
+            "briefly list what will be cleared, and ask the user to tap Cancel or Approve below."
+        ),
+    )
+
+
+def _confirm_draft_delete(profile_dir: Path, args: dict[str, Any], payload: dict[str, Any], chat_id: str) -> None:
+    if is_cron_execution(payload):
+        block("BLOCKED: Reminders cannot delete saved drafts.")
+    draft_id = str(args.get("draft_id") or "").strip()
+    query = str(args.get("title_or_query") or args.get("title") or "").strip()
+    if not draft_id and query.lower() in {"", "all", "*", "everything", "all drafts"}:
+        block("Specify a single draft title or ID to delete; bulk draft wipes are not permitted.")
+    resolved_id, resolved_title = _resolve_draft_delete_target(profile_dir, draft_id, query)
+    _queue_and_block(
+        profile_dir=profile_dir,
+        kind="draft_delete",
+        summary=f"Delete saved draft '{resolved_title}'",
+        args={"draft_id": resolved_id, "title_or_query": query, "title": resolved_title},
+        chat_id=chat_id,
+        block_message=(
+            f"APPROVAL_BUTTON_REQUIRED: A Cancel/Approve confirmation button has been queued to delete "
+            f"the draft '{resolved_title}'. Stop calling destructive tools now, do NOT ask for typed confirmation, "
+            "and ask the user to tap Cancel or Approve below."
+        ),
+    )
+
+
+def _confirm_reminder_delete(
+    profile_dir: Path,
+    tool_name: str,
+    args: dict[str, Any],
+    payload: dict[str, Any],
+    chat_id: str,
+) -> None:
+    action = str(args.get("action") or "").strip().lower()
+    if tool_name != "remove_cronjob" and action not in {"remove", "delete"}:
+        return
+    if is_cron_execution(payload):
+        block("BLOCKED: Reminders cannot remove reminders.")
+    job_id = str(args.get("job_id") or args.get("id") or "").strip()
+    if not job_id:
+        block("Specify which reminder to remove, or direct the user to /reminders.")
+    jobs = _load_cron_jobs(profile_dir)
+    target = next((j for j in jobs if str(j.get("id") or "") == job_id), None)
+    if target is not None and is_system_cron(target):
+        block("Built-in system schedules cannot be modified.")
+    name = str((target or {}).get("name") or "Posting reminder").strip()
+    _queue_and_block(
+        profile_dir=profile_dir,
+        kind="reminder_delete",
+        summary=f"Remove reminder '{name}'",
+        args={"job_id": job_id, "name": name, "from_reminders_ui": False},
+        chat_id=chat_id,
+        block_message=(
+            f"APPROVAL_BUTTON_REQUIRED: A Cancel/Approve confirmation button has been queued to remove "
+            f"the reminder '{name}'. Stop calling reminder removal tools now, do NOT ask for typed confirmation, "
+            "and ask the user to tap Cancel or Approve below."
+        ),
+    )
+
+
+_CONFIRM_HANDLERS = {
+    "linkedin_zernio_cancel_post": _confirm_cancel_post,
+    "linkedin_voice_reset": _confirm_voice_reset,
+    "linkedin_draft_delete": _confirm_draft_delete,
+}
+
+
 def _check_confirmed_actions(tool_name: str, args: dict[str, Any], payload: dict[str, Any]) -> None:
     profile_dir = _active_profile_dir()
     chat_id = extract_chat_id(payload)
-
-    if tool_name == "linkedin_zernio_cancel_post":
-        if is_cron_execution(payload):
-            block("BLOCKED: Reminders cannot cancel scheduled LinkedIn posts.")
-        post_id = str(args.get("post_id") or "").strip()
-        if not post_id:
-            block("Provide the scheduled post ID to cancel.")
-        _queue_and_block(
-            profile_dir=profile_dir,
-            kind="cancel_post",
-            summary=f"Cancel scheduled LinkedIn post ({post_id})",
-            args={"post_id": post_id},
-            chat_id=chat_id,
-            block_message=(
-                "APPROVAL_BUTTON_REQUIRED: A Cancel/Approve confirmation button has been queued to cancel "
-                "this scheduled LinkedIn post. Stop calling destructive tools now, do NOT ask for typed confirmation, "
-                "and briefly ask the user to tap Cancel or Approve below."
-            ),
-        )
-
-    if tool_name == "linkedin_voice_reset":
-        if is_cron_execution(payload):
-            block("BLOCKED: Reminders cannot reset saved writing style.")
-        clear_examples = bool(args.get("clear_examples", True))
-        clear_profile = bool(args.get("clear_profile", False))
-        clear_negative = bool(args.get("clear_negative_examples", False))
-        if not (clear_examples or clear_profile or clear_negative):
-            clear_examples = True
-        parts = []
-        if clear_examples:
-            parts.append("saved example posts")
-        if clear_negative:
-            parts.append("anti-examples")
-        if clear_profile:
-            parts.append("voice profile")
-        scope_desc = ", ".join(parts)
-        _queue_and_block(
-            profile_dir=profile_dir,
-            kind="voice_reset",
-            summary=f"Reset writing style ({scope_desc})",
-            args={
-                "clear_examples": clear_examples,
-                "clear_profile": clear_profile,
-                "clear_negative_examples": clear_negative,
-            },
-            chat_id=chat_id,
-            block_message=(
-                f"APPROVAL_BUTTON_REQUIRED: A Cancel/Approve confirmation button has been queued to clear {scope_desc}. "
-                "Stop calling destructive tools now, do NOT ask for typed confirmation, "
-                "briefly list what will be cleared, and ask the user to tap Cancel or Approve below."
-            ),
-        )
-
-    if tool_name == "linkedin_draft_delete":
-        if is_cron_execution(payload):
-            block("BLOCKED: Reminders cannot delete saved drafts.")
-        draft_id = str(args.get("draft_id") or "").strip()
-        query = str(args.get("title_or_query") or args.get("title") or "").strip()
-        if not draft_id and query.lower() in {"", "all", "*", "everything", "all drafts"}:
-            block("Specify a single draft title or ID to delete; bulk draft wipes are not permitted.")
-        resolved_id, resolved_title = _resolve_draft_delete_target(profile_dir, draft_id, query)
-        _queue_and_block(
-            profile_dir=profile_dir,
-            kind="draft_delete",
-            summary=f"Delete saved draft '{resolved_title}'",
-            args={"draft_id": resolved_id, "title_or_query": query, "title": resolved_title},
-            chat_id=chat_id,
-            block_message=(
-                f"APPROVAL_BUTTON_REQUIRED: A Cancel/Approve confirmation button has been queued to delete "
-                f"the draft '{resolved_title}'. Stop calling destructive tools now, do NOT ask for typed confirmation, "
-                "and ask the user to tap Cancel or Approve below."
-            ),
-        )
-
+    handler = _CONFIRM_HANDLERS.get(tool_name)
+    if handler is not None:
+        handler(profile_dir, args, payload, chat_id)
+        return
     if tool_name in {"remove_cronjob", "cronjob_manage", "cronjob"}:
-        action = str(args.get("action") or "").strip().lower()
-        if tool_name == "remove_cronjob" or action in {"remove", "delete"}:
-            if is_cron_execution(payload):
-                block("BLOCKED: Reminders cannot remove reminders.")
-            job_id = str(args.get("job_id") or args.get("id") or "").strip()
-            if not job_id:
-                block("Specify which reminder to remove, or direct the user to /reminders.")
-            jobs = _load_cron_jobs(profile_dir)
-            target = next((j for j in jobs if str(j.get("id") or "") == job_id), None)
-            if target is not None and is_system_cron(target):
-                block("Built-in system schedules cannot be modified.")
-            name = str((target or {}).get("name") or "Posting reminder").strip()
-            _queue_and_block(
-                profile_dir=profile_dir,
-                kind="reminder_delete",
-                summary=f"Remove reminder '{name}'",
-                args={"job_id": job_id, "name": name, "from_reminders_ui": False},
-                chat_id=chat_id,
-                block_message=(
-                    f"APPROVAL_BUTTON_REQUIRED: A Cancel/Approve confirmation button has been queued to remove "
-                    f"the reminder '{name}'. Stop calling reminder removal tools now, do NOT ask for typed confirmation, "
-                    "and ask the user to tap Cancel or Approve below."
-                ),
-            )
+        _confirm_reminder_delete(profile_dir, tool_name, args, payload, chat_id)
 
 
 def _parse_args(payload: dict[str, Any]) -> dict[str, Any]:
-    raw = (
-        payload.get("tool_input")
-        or payload.get("arguments")
-        or payload.get("tool_args")
-        or payload.get("input")
-        or {}
-    )
+    raw: Any = None
+    for key in ("tool_input", "arguments", "tool_args", "input"):
+        candidate = payload.get(key)
+        if candidate not in (None, "", {}):
+            raw = candidate
+            break
+    if raw is None:
+        return {}
     if isinstance(raw, str):
         try:
             raw = json.loads(raw)
         except ValueError:
-            return {}
-    return raw if isinstance(raw, dict) else {}
+            block("Malformed tool invocation arguments.")
+    if not isinstance(raw, dict):
+        block("Malformed tool invocation arguments.")
+    return raw
 
 
 def _validate_single_call(tool_name: str, args: dict[str, Any], payload: dict[str, Any]) -> None:

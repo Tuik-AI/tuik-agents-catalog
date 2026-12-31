@@ -19,7 +19,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from http_utils import load_env_var, urlopen_checked
+from http_utils import load_env_var, read_bounded, urlopen_checked
 from url_parser import parse_linkedin_post_url, parse_linkedin_profile_input
 
 TREG_BASE = "https://treg.to/call"
@@ -94,7 +94,7 @@ def _treg_request(
     req = urllib.request.Request(url, data=data, headers=headers, method=method.upper())  # noqa: S310
     try:
         with urlopen_checked(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+            raw = read_bounded(resp).decode("utf-8", errors="replace")
             payload = json.loads(raw) if raw.strip() else {}
             hdrs = {str(k).lower(): str(v) for k, v in (getattr(resp, "headers", None) or {}).items()}
             actual_cost = 0.0
@@ -280,6 +280,8 @@ def fetch_post(url: str) -> dict[str, Any]:
 
     # Waterfall fallback: web search for the post URL snippet
     web_res = _treg_request("treg.web.search", method="POST", body={"q": clean_url, "limit": 3}, max_cost_usd=0.015)
+    if web_res.get("credits_exhausted"):
+        return web_res
     if web_res.get("ok"):
         hits = _extract_list(web_res.get("data"))
         if hits:
@@ -367,6 +369,51 @@ def _trim_profile(out: dict[str, Any], prof: dict[str, str]) -> dict[str, Any]:
     }
 
 
+def _extract_profile_output(res: dict[str, Any]) -> dict[str, Any] | None:
+    if not res.get("ok"):
+        return None
+    data = res.get("data") or {}
+    out = data.get("output") if isinstance(data, dict) else data
+    if isinstance(out, dict) and (out.get("full_name") or out.get("name") or out.get("headline")):
+        return out
+    return None
+
+
+def _profile_from_web_hit(hit: dict[str, Any], prof: dict[str, str]) -> dict[str, Any]:
+    title = str(hit.get("title") or "")
+    name = title.split(" - ", 1)[0].split(" | ", 1)[0].strip()
+    headline = title.split(" - ", 1)[1].split(" | ", 1)[0].strip() if " - " in title else ""
+    return {
+        "name": name,
+        "headline": headline,
+        "about": str(hit.get("snippet") or hit.get("description") or "")[:1000],
+        "location": "",
+        "followers": None,
+        "current_company": "",
+        "experience": [],
+        "linkedin_url": str(hit.get("url") or hit.get("link") or prof["linkedin_url"]),
+    }
+
+
+def _fallback_profile_web_search(prof: dict[str, str]) -> dict[str, Any] | None:
+    handle = prof.get("linkedin_handle") or ""
+    if not handle:
+        return None
+    fb2 = _treg_request(
+        "treg.web.search",
+        method="POST",
+        body={"q": f'site:linkedin.com/in "{handle}"', "limit": 3},
+        max_cost_usd=0.015,
+    )
+    if fb2.get("credits_exhausted"):
+        return fb2
+    if fb2.get("ok"):
+        hits = _extract_list(fb2.get("data"))
+        if hits:
+            return {"ok": True, "source": "treg.web.search", "profile": _profile_from_web_hit(hits[0], prof)}
+    return None
+
+
 def fetch_profile(url_or_handle: str) -> dict[str, Any]:
     prof = parse_linkedin_profile_input(url_or_handle)
     body = _profile_body(prof)
@@ -376,47 +423,20 @@ def fetch_profile(url_or_handle: str) -> dict[str, Any]:
     res = _treg_request("treg.linkedin.user.profile", method="POST", body=body, max_cost_usd=0.02)
     if res.get("credits_exhausted"):
         return res
-    if res.get("ok"):
-        data = res.get("data") or {}
-        out = data.get("output") if isinstance(data, dict) else data
-        if isinstance(out, dict) and (out.get("full_name") or out.get("name") or out.get("headline")):
-            return {"ok": True, "profile": _trim_profile(out, prof)}
+    out = _extract_profile_output(res)
+    if out is not None:
+        return {"ok": True, "profile": _trim_profile(out, prof)}
 
     # Fallback 1: treg.people.enrich:flash
     fb1 = _treg_request("treg.people.enrich:flash", method="POST", body=body, max_cost_usd=0.02)
     if fb1.get("credits_exhausted"):
         return fb1
-    if fb1.get("ok"):
-        d1 = fb1.get("data") or {}
-        o1 = d1.get("output") if isinstance(d1, dict) else d1
-        if isinstance(o1, dict) and (o1.get("full_name") or o1.get("name") or o1.get("headline")):
-            return {"ok": True, "source": "treg.people.enrich:flash", "profile": _trim_profile(o1, prof)}
+    out1 = _extract_profile_output(fb1)
+    if out1 is not None:
+        return {"ok": True, "source": "treg.people.enrich:flash", "profile": _trim_profile(out1, prof)}
 
     # Fallback 2: treg.web.search for the profile handle/URL
-    handle = prof.get("linkedin_handle") or ""
-    if handle:
-        fb2 = _treg_request(
-            "treg.web.search",
-            method="POST",
-            body={"q": f'site:linkedin.com/in "{handle}"', "limit": 3},
-            max_cost_usd=0.015,
-        )
-        if fb2.get("ok"):
-            hits = _extract_list(fb2.get("data"))
-            if hits:
-                h = hits[0]
-                return {
-                    "ok": True,
-                    "source": "treg.web.search",
-                    "profile": {
-                        "name": str(h.get("title") or "").split(" - ", 1)[0].split(" | ", 1)[0].strip(),
-                        "headline": str(h.get("title") or "").split(" - ", 1)[1].split(" | ", 1)[0].strip() if " - " in str(h.get("title") or "") else "",
-                        "about": str(h.get("snippet") or h.get("description") or "")[:1000],
-                        "location": "",
-                        "followers": None,
-                        "current_company": "",
-                        "experience": [],
-                        "linkedin_url": str(h.get("url") or h.get("link") or prof["linkedin_url"]),
-                    },
-                }
+    web_fb = _fallback_profile_web_search(prof)
+    if web_fb is not None:
+        return web_fb
     return res if not res.get("ok") else {"ok": True, "profile": {}}

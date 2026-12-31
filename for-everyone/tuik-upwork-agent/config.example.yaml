@@ -244,6 +244,8 @@ platforms:
         - voice
         - enrich
         - stats
+        - reports
+        - invoices
         - connect
         - reminders
         - credits
@@ -255,7 +257,7 @@ platforms:
         - help
       command_menu:
         priority_mode: replace
-        max_commands: 14
+        max_commands: 15
         priority:
           - start
           - profile
@@ -265,6 +267,7 @@ platforms:
           - voice
           - enrich
           - stats
+          - invoices
           - connect
           - reminders
           - credits

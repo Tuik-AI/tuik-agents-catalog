@@ -21,7 +21,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 
-from http_utils import load_env_var, urlopen_checked
+from http_utils import load_env_var, read_bounded, urlopen_checked
 from li_rules import normalize_mode, strip_quote_block
 import store
 from zernio_media import (
@@ -105,7 +105,7 @@ def _zernio_request(
     req = urllib.request.Request(url, data=data, headers=headers, method=method.upper())  # noqa: S310
     try:
         with urlopen_checked(req, timeout=timeout) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+            raw = read_bounded(resp).decode("utf-8", errors="replace")
             payload = json.loads(raw) if raw.strip() else {}
             return {"ok": True, "status": resp.status, "data": payload}
     except urllib.error.HTTPError as exc:

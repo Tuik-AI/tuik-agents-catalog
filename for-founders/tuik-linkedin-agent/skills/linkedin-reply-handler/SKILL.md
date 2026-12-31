@@ -13,7 +13,7 @@ Sweeps a LinkedIn post's comment thread (via `treg.to`) and drafts short, authen
 3. **Filter low-value noise:** Skip spam, generic 1-word emoji/bot comments, and self-promo links; prioritize substantive questions, ICP prospects, peers, and thoughtful counterpoints.
 4. **Short, Human Voice & Anti-Slop Rules (Strictly 1 Sentence):**
    - Keep replies tight and natural (**strictly 1 crisp spoken sentence of 8–18 words, max 24 words total, 1 paragraph**).
-   - Match the user's real everyday words (`voice-profile.json` + saved examples). Zero `".."` fake double-dot pauses, zero em/en dashes (`—` / `–`), zero semicolons (`;`), zero `"Not X, it's Y"` or `"X, not Y"` antithesis, zero hollow praise (`"Congrats on..."`, `"Thanks so much..."`), and zero fabricated personal claims.
+   - Match the user's real everyday words (saved voice profile + saved examples). Zero `".."` fake double-dot pauses, zero em/en dashes (`—` / `–`), zero semicolons (`;`), zero `"Not X, it's Y"` or `"X, not Y"` antithesis, zero hollow praise (`"Congrats on..."`, `"Thanks so much..."`), and zero fabricated personal claims.
    - LinkedIn downranks repetitive reply templates: vary length, opener, and structure across EVERY reply — never start two replies the same way.
 5. **2-Level Thread Flattening:** Note when replying to a nested reply that LinkedIn flattens threads to 2 levels, so address the commenter naturally by first name.
 6. Run `linkedin_check_post(text=reply, kind="reply")` silently on EVERY drafted reply and fix any `FAIL`s before showing the user — keep internal checks hidden.

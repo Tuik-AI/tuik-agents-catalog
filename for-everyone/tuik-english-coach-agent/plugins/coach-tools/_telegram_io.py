@@ -9,6 +9,7 @@ import os
 from pathlib import Path
 import re
 import sqlite3
+import time
 from typing import Any
 
 from . import _cards
@@ -151,12 +152,15 @@ def begin_turn(source: Any, gateway: Any = None) -> int:
 def mark_plain_send(source: Any, text: str) -> None:
     chat_id = chat_id_for(source)
     if chat_id:
-        runtime.PLAIN_SENDS[chat_id] = {"prefix": (text or "")[:60], "expires": _PLAIN_SEND_TTL_S}
+        runtime.PLAIN_SENDS[chat_id] = {"prefix": (text or "")[:60], "expires": time.monotonic() + _PLAIN_SEND_TTL_S}
 
 
 def _consume_plain_send(chat_id: str, text: str) -> bool:
     pending = runtime.PLAIN_SENDS.get(chat_id)
     if not pending:
+        return False
+    if time.monotonic() > float(pending.get("expires", 0.0)):
+        runtime.PLAIN_SENDS.pop(chat_id, None)
         return False
     if not (text or "").startswith(pending["prefix"]):
         return False
@@ -164,44 +168,28 @@ def _consume_plain_send(chat_id: str, text: str) -> bool:
     return True
 
 
-async def inject_followup_message(
-    adapter: Any,
-    source: Any,
-    prompt: str,
-    *,
-    user_id: str = "",
-    chat_type: str = "",
-) -> bool:
-    chat_id = chat_id_for(source)
-    if not chat_id:
-        return False
-    session_key = session_key_for(source)
-    uid = str(user_id or getattr(source, "user_id", "") or "").strip()
-    raw_ctype = str(chat_type or getattr(source, "chat_type", "") or "private").strip().lower()
-    ctype = "dm" if raw_ctype in {"private", "dm"} else raw_ctype
-
+async def _inject_via_ctx(prompt: str, chat_id: str, session_key: str, uid: str, ctype: str) -> bool:
     ctx_inject = getattr(runtime.CTX, "inject_message", None) if runtime.CTX is not None else None
-    if callable(ctx_inject):
-        origin: dict[str, Any] = {
-            "platform": "telegram",
-            "chat_id": chat_id,
-            "chat_type": ctype or "dm",
-        }
-        if uid:
-            origin["user_id"] = uid
-        for kwargs in (
-            {"role": "user", "session_key": session_key} if session_key else None,
-            {"role": "user", "origin": origin},
-        ):
-            if kwargs is None:
-                continue
-            with contextlib.suppress(Exception):
-                res = ctx_inject(prompt, **kwargs)
-                if inspect.isawaitable(res):
-                    res = await res
-                if res:
-                    return True
+    if not callable(ctx_inject):
+        return False
+    origin: dict[str, Any] = {"platform": "telegram", "chat_id": chat_id, "chat_type": ctype or "dm"}
+    if uid:
+        origin["user_id"] = uid
+    candidates = [
+        {"role": "user", "session_key": session_key},
+        {"role": "user", "origin": origin},
+    ] if session_key else [{"role": "user", "origin": origin}]
+    for kwargs in candidates:
+        with contextlib.suppress(Exception):
+            res = ctx_inject(prompt, **kwargs)
+            if inspect.isawaitable(res):
+                res = await res
+            if res:
+                return True
+    return False
 
+
+async def _inject_via_adapter(adapter: Any, prompt: str, chat_id: str, session_key: str) -> bool:
     fn = getattr(adapter, "inject_message", None)
     if not callable(fn):
         return False
@@ -223,6 +211,26 @@ async def inject_followup_message(
                 return False
         return result is not False
     return False
+
+
+async def inject_followup_message(
+    adapter: Any,
+    source: Any,
+    prompt: str,
+    *,
+    user_id: str = "",
+    chat_type: str = "",
+) -> bool:
+    chat_id = chat_id_for(source)
+    if not chat_id:
+        return False
+    session_key = session_key_for(source)
+    uid = str(user_id or getattr(source, "user_id", "") or "").strip()
+    raw_ctype = str(chat_type or getattr(source, "chat_type", "") or "private").strip().lower()
+    ctype = "dm" if raw_ctype in {"private", "dm"} else raw_ctype
+    if await _inject_via_ctx(prompt, chat_id, session_key, uid, ctype):
+        return True
+    return await _inject_via_adapter(adapter, prompt, chat_id, session_key)
 
 
 def _split_send_args(args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[Any, str, Any, Any, dict[str, Any]]:
@@ -354,6 +362,32 @@ async def _send_interim_sanitized(
     return await orig(chat_id, final_text, **_prepare_passthrough_extra(extra, reply_to, metadata))
 
 
+def _is_reset_banner(final_text: str, i18n: Any) -> bool:
+    low_final = final_text.strip().lower()
+    return _RESET_BANNER_MARKER in low_final or any(low_final.startswith(m) for m in i18n.all_markers_for("new_head"))
+
+
+async def _apply_markup_post_send(
+    adapter: Any,
+    chat_id: Any,
+    chat_id_s: str,
+    result: Any,
+    curated: list[list[dict[str, str]]] | None,
+    *,
+    is_dynamic: bool,
+    turn: int,
+    prev_markup: tuple[int, Any] | None,
+) -> None:
+    same_turn_continuation = bool(is_dynamic and turn > 0 and prev_markup and prev_markup[0] == turn)
+    markup = _compose_markup([list(row) for row in curated] if curated is not None else [])
+    final_msg_id = _final_message_id(result)
+    if same_turn_continuation and prev_markup and prev_markup[1] and prev_markup[1] != final_msg_id:
+        await _clear_previous_markup(adapter, chat_id, prev_markup[1])
+    await _attach_markup(adapter, chat_id, result, markup)
+    if is_dynamic and turn > 0 and final_msg_id and markup is not None:
+        runtime.LAST_MARKUP_MSG[chat_id_s] = (turn, final_msg_id)
+
+
 async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwargs: dict[str, Any]) -> Any:
     record_gateway_loop()
     chat_id, content, reply_to, metadata, extra = _split_send_args(args, kwargs)
@@ -374,21 +408,15 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
     final_text = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
     send_extra = _prepare_passthrough_extra(extra, reply_to, clean_meta)
 
-    low_final = final_text.strip().lower()
-    is_reset_banner = _RESET_BANNER_MARKER in low_final or any(
-        low_final.startswith(m) for m in i18n.all_markers_for("new_head")
-    )
-    if explicit_rows is None and (_consume_plain_send(chat_id_s, content) or is_reset_banner):
+    if explicit_rows is None and (_consume_plain_send(chat_id_s, content) or _is_reset_banner(final_text, i18n)):
         if isinstance(clean_meta, dict):
             send_extra["metadata"] = {k: v for k, v in clean_meta.items() if k != "reply_keyboard"}
         return await orig(chat_id, final_text, **send_extra)
 
     prof = _current_profile_snapshot()
     static_rows = explicit_rows if explicit_rows is not None else _cards.static_rows_for(final_text, profile=prof)
-    source = _SimpleSource(chat_id=chat_id_s, session_id=_session_for_chat(chat_id_s))
-    turn = runtime.TURN_SEQ.get(session_key_for(source), 0)
+    turn = runtime.TURN_SEQ.get(session_key_for(_SimpleSource(chat_id=chat_id_s, session_id=_session_for_chat(chat_id_s))), 0)
     prev_markup = runtime.LAST_MARKUP_MSG.get(chat_id_s)
-    same_turn_continuation = bool(static_rows is None and turn > 0 and prev_markup and prev_markup[0] == turn)
 
     dec_task = (
         asyncio.create_task(asyncio.to_thread(_cards.curated_rows_for, final_text, umsg, profile=prof))
@@ -398,22 +426,13 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
     result = await orig(chat_id, final_text, **send_extra)
     curated = static_rows
     if dec_task is not None:
-        try:
+        with contextlib.suppress(Exception):
             curated = await dec_task
-        except Exception:
-            curated = None
 
-    rows: list[list[dict[str, str]]] = [list(row) for row in curated] if curated is not None else []
-    markup = _compose_markup(rows)
-    final_msg_id = _final_message_id(result)
-
-    if same_turn_continuation and prev_markup and prev_markup[1] and prev_markup[1] != final_msg_id:
-        await _clear_previous_markup(adapter, chat_id, prev_markup[1])
-
-    await _attach_markup(adapter, chat_id, result, markup)
-
-    if static_rows is None and turn > 0 and final_msg_id and markup is not None:
-        runtime.LAST_MARKUP_MSG[chat_id_s] = (turn, final_msg_id)
+    await _apply_markup_post_send(
+        adapter, chat_id, chat_id_s, result, curated,
+        is_dynamic=static_rows is None, turn=turn, prev_markup=prev_markup,
+    )
     return result
 
 

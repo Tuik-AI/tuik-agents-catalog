@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import hashlib
-import importlib
 import importlib.util
 import json
 import logging
@@ -24,18 +23,31 @@ PROFILE_DIR = Path(__file__).resolve().parents[2]
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
 DEFAULT_AUDIT_MODEL = "meta/muse-ember-1.1"
 LEAK_DECISION_THRESHOLD = 0.70
+_MAX_AUDIT_RESPONSE_BYTES = 1 * 1024 * 1024
+_AUDIT_CLIENTS: dict[tuple[str, float], Any] = {}
+
+
+def _active_profile_dir() -> Path:
+    override = os.environ.get("LINKEDIN_AGENT_PROFILE_DIR", "").strip()
+    if override:
+        return Path(override).resolve()
+    return PROFILE_DIR
 
 
 def _load_decision_api() -> Any:
-    if __package__ and __package__ in sys.modules:
-        return importlib.import_module(".decision_api", package=__package__)
-    parent = Path(__file__).resolve().parent
-    tag = hashlib.sha256(str(parent).encode("utf-8")).hexdigest()[:12]
+    candidates = [
+        Path(__file__).resolve().parents[1] / "linkedin-tools" / "decision_api.py",
+        Path(__file__).resolve().parent / "decision_api.py",
+    ]
+    target = next((p for p in candidates if p.is_file()), None)
+    if target is None:
+        return None
+    tag = hashlib.sha256(str(target.parent).encode("utf-8")).hexdigest()[:12]
     mod_name = f"linkedin_tg_{tag}_decision_api"
     existing = sys.modules.get(mod_name)
     if existing is not None:
         return existing
-    spec = importlib.util.spec_from_file_location(mod_name, parent / "decision_api.py")
+    spec = importlib.util.spec_from_file_location(mod_name, target)
     if spec is None or spec.loader is None:
         return None
     mod = importlib.util.module_from_spec(spec)
@@ -82,7 +94,7 @@ def _resolve_openrouter_key() -> str:
     except Exception:
         multiplex = False
 
-    env_file = PROFILE_DIR / ".env"
+    env_file = _active_profile_dir() / ".env"
     try:
         if env_file.is_file():
             for raw in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
@@ -128,6 +140,11 @@ def _invoke_decision_audit(api_key: str, instructions: str, human_payload: str, 
     return False
 
 
+class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, _req, _fp, code, _msg, _headers, _newurl):
+        raise ValueError(f"Refused unexpected redirect ({code}) from leak audit endpoint.")
+
+
 def _invoke_llm_http_audit(
     api_key: str, model_name: str, messages: list[Any], *, timeout: float
 ) -> bool | None:
@@ -144,12 +161,21 @@ def _invoke_llm_http_audit(
     req = urllib.request.Request(  # noqa: S310  # nosec B310
         url,
         data=body,
-        headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
+        headers={
+            "Authorization": f"Bearer {api_key}",
+            "Content-Type": "application/json",
+            "HTTP-Referer": "https://tuik.ai",
+            "X-OpenRouter-Title": "LinkedIn Agent Leak Audit",
+        },
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
-            payload = json.loads(resp.read().decode("utf-8", errors="replace"))
+        opener = urllib.request.build_opener(_NoRedirectHandler())
+        with opener.open(req, timeout=timeout) as resp:  # noqa: S310  # nosec B310
+            raw_bytes = resp.read(_MAX_AUDIT_RESPONSE_BYTES + 1)
+            if len(raw_bytes) > _MAX_AUDIT_RESPONSE_BYTES:
+                return None
+            payload = json.loads(raw_bytes.decode("utf-8", errors="replace"))
         raw = str((((payload.get("choices") or [{}])[0].get("message") or {}).get("content")) or "").strip()
         if raw.startswith("```"):
             raw = re.sub(r"^```(?:json)?\s*|\s*```$", "", raw, flags=re.DOTALL).strip()
@@ -163,13 +189,33 @@ def _invoke_llm_http_audit(
     return None
 
 
+def _get_audit_client(api_key: str, timeout: float) -> Any:
+    cache_key = (api_key, timeout)
+    client = _AUDIT_CLIENTS.get(cache_key)
+    if client is None:
+        from openai import OpenAI
+
+        if len(_AUDIT_CLIENTS) >= 8:
+            _AUDIT_CLIENTS.clear()
+        client = OpenAI(
+            api_key=api_key,
+            base_url=OPENROUTER_BASE_URL,
+            timeout=timeout,
+            max_retries=1,
+            default_headers={
+                "HTTP-Referer": "https://tuik.ai",
+                "X-OpenRouter-Title": "LinkedIn Agent Leak Audit",
+            },
+        )
+        _AUDIT_CLIENTS[cache_key] = client
+    return client
+
+
 def _invoke_openai_audit(
     api_key: str, model_name: str, messages: list[Any], *, timeout: float
 ) -> bool | None:
     try:
-        from openai import OpenAI
-
-        client = OpenAI(api_key=api_key, base_url=OPENROUTER_BASE_URL, timeout=timeout, max_retries=1)
+        client = _get_audit_client(api_key, timeout)
         completion = client.beta.chat.completions.parse(
             model=model_name,
             messages=messages,

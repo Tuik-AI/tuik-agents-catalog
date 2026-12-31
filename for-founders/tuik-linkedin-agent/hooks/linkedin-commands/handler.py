@@ -12,7 +12,7 @@ import sys
 from typing import Any
 
 HELP_MESSAGE = (
-    "✍️ *LinkedIn Agent Commands*\n\n"
+    "✍️ **LinkedIn Agent Commands**\n\n"
     "• /new: Start a fresh conversation\n"
     "• /style: View or update your writing style (up to 4 example posts/articles)\n"
     "• /ideas: Brainstorm 3 fresh post hooks in your voice\n"

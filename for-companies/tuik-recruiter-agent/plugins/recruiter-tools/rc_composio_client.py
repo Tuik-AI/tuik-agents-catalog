@@ -12,6 +12,7 @@ from __future__ import annotations
 import base64
 import csv
 import datetime
+import html as _html
 import json
 import logging
 from pathlib import Path
@@ -35,8 +36,10 @@ from rc_http_utils import (
     get_env_var,
     http_download_bytes,
     http_json_request,
+    read_bounded_response,
     redact_secrets,
     safe_urlopen,
+    sanitize_multiline_doc,
     sanitize_untrusted_text,
 )
 from rc_store import (
@@ -56,7 +59,7 @@ COMPOSIO_SETUP_URL = "https://app.composio.dev"
 EXPORTS_DIR = PROFILE_DIR / "workspace" / "exports"
 CV_INBOX_DIR = PROFILE_DIR / "workspace" / "cv_inbox"
 
-# v1 Recruiter OAuth allowlist (clean Gmail, Outlook, Google Workspace — no ATS/CRM in v1)
+# v1 Recruiter OAuth allowlist (clean Gmail, Outlook, Google Workspace; no ATS/CRM in v1)
 ALLOWED_TOOLKITS: dict[str, dict[str, str]] = {
     "gmail": {"label": "Gmail", "env": "COMPOSIO_GMAIL_AUTH_CONFIG_ID", "category": "email"},
     "outlook": {"label": "Microsoft Outlook", "env": "COMPOSIO_OUTLOOK_AUTH_CONFIG_ID", "category": "email"},
@@ -190,7 +193,7 @@ def _mcp_call(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
     )
     try:
         with safe_urlopen(req, timeout=30) as resp:
-            raw = resp.read().decode("utf-8", errors="replace")
+            raw = read_bounded_response(resp).decode("utf-8", errors="replace")
         return _parse_mcp_envelope(_parse_mcp_sse_json(raw))
     except urllib.error.HTTPError as exc:
         err_raw = ""
@@ -504,8 +507,11 @@ def _decode_attachment_bytes(raw_obj: Any) -> bytes | None:
 def _save_inbox_attachment(msg_id: str, filename: str, data: bytes) -> Path:
     CV_INBOX_DIR.mkdir(parents=True, exist_ok=True)
     safe_mid = re.sub(r"[^A-Za-z0-9_-]+", "", msg_id)[:18] or "msg"
-    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", Path(filename or "cv.pdf").name)[:90]
+    base_name = Path((filename or "cv.pdf").replace("\\", "/")).name
+    safe_name = re.sub(r"[^A-Za-z0-9._-]+", "_", base_name).lstrip(".")[:90] or "cv.pdf"
     out_path = CV_INBOX_DIR / f"{safe_mid}_{safe_name}"
+    if not out_path.resolve().is_relative_to(CV_INBOX_DIR.resolve()):
+        raise ValueError("Refusing to write attachment outside CV inbox directory.")
     out_path.write_bytes(data)
     return out_path
 
@@ -647,12 +653,25 @@ def _ingest_email_attachments(
     return saved_cands
 
 
+_HTML_SCRIPT_STYLE_RE = re.compile(r"(?is)<(?:script|style)[^>]*>.*?</(?:script|style)>")
+_HTML_TAG_RE = re.compile(r"<[^>]+>")
+
+
+def _strip_email_html(raw: str) -> str:
+    if "<" not in raw or ">" not in raw:
+        return raw
+    cleaned = _HTML_SCRIPT_STYLE_RE.sub(" ", raw)
+    cleaned = _HTML_TAG_RE.sub(" ", cleaned)
+    return re.sub(r"[ \t]+", " ", _html.unescape(cleaned)).strip()
+
+
 def _ingest_inline_email_candidate(prov: str, subject: str, sender: str, body_text: str) -> dict[str, Any] | None:
     if not body_text:
         return None
-    if not (_LI_IN_RE.search(body_text) or any(k in subject.lower() for k in ("application", "candidate", "referral", "cv", "resume"))):
+    plain_body = _strip_email_html(body_text)
+    if not (_LI_IN_RE.search(plain_body) or any(k in subject.lower() for k in ("application", "candidate", "referral", "cv", "resume"))):
         return None
-    cv_data = extract_structured_cv(f"Subject: {subject}\nFrom: {sender}\n\n{body_text}", filename=subject[:50])
+    cv_data = extract_structured_cv(f"Subject: {subject}\nFrom: {sender}\n\n{plain_body}", filename=subject[:50])
     if not (cv_data.get("full_name") or cv_data.get("linkedin_url") or cv_data.get("email")):
         return None
     cv_data["source"] = prov
@@ -755,18 +774,21 @@ def email_outreach(
             return _execute_tool("gmail", ["GMAIL_LIST_DRAFTS"], {"max_results": 10})
         return _execute_tool("outlook", ["OUTLOOK_LIST_MESSAGES"], {"top": 10})
 
-    if not to.strip() or not subject.strip() or not body.strip():
+    clean_to = re.sub(r"[\r\n]+", "", to).strip()
+    clean_subject = re.sub(r"[\r\n]+", " ", subject).strip()
+    clean_body = body.strip()
+    if not clean_to or not clean_subject or not clean_body:
         return {"ok": False, "error": "'to', 'subject', and 'body' are required to draft or send an email."}
 
     if act == "draft":
         if prov == "gmail":
-            return _execute_tool("gmail", ["GMAIL_CREATE_EMAIL_DRAFT"], {"recipient_email": to.strip(), "subject": subject.strip(), "body": body.strip()})
-        return _execute_tool("outlook", ["OUTLOOK_CREATE_DRAFT"], {"to_recipients": [to.strip()], "subject": subject.strip(), "body": body.strip()})
+            return _execute_tool("gmail", ["GMAIL_CREATE_EMAIL_DRAFT"], {"recipient_email": clean_to, "subject": clean_subject, "body": clean_body})
+        return _execute_tool("outlook", ["OUTLOOK_CREATE_DRAFT"], {"to_recipients": [clean_to], "subject": clean_subject, "body": clean_body})
 
     if act == "send":
         if prov == "gmail":
-            return _execute_tool("gmail", ["GMAIL_SEND_EMAIL"], {"recipient_email": to.strip(), "subject": subject.strip(), "body": body.strip()})
-        return _execute_tool("outlook", ["OUTLOOK_SEND_EMAIL"], {"to_email": to.strip(), "subject": subject.strip(), "body": body.strip()})
+            return _execute_tool("gmail", ["GMAIL_SEND_EMAIL"], {"recipient_email": clean_to, "subject": clean_subject, "body": clean_body})
+        return _execute_tool("outlook", ["OUTLOOK_SEND_EMAIL"], {"to_email": clean_to, "subject": clean_subject, "body": clean_body})
 
     return {"ok": False, "error": f"Unknown email action '{act}'. Use draft, send, or list_drafts."}
 
@@ -809,10 +831,17 @@ def docs_read(doc_url_or_id: str) -> dict[str, Any]:
         return res
     data = res.get("data") or {}
     title = str(data.get("title") or "Google Doc") if isinstance(data, dict) else "Google Doc"
-    text = _flatten_google_doc_body(data)
+    raw_text = _flatten_google_doc_body(data)
+    text, inj_flag = sanitize_multiline_doc(raw_text, 20000)
     if not text.strip():
         return {"ok": False, "error": "Could not extract text from that Google Doc."}
-    return {"ok": True, "document_id": doc_id, "title": sanitize_untrusted_text(title, 120), "text": text}
+    return {
+        "ok": True,
+        "document_id": doc_id,
+        "title": sanitize_untrusted_text(title, 120),
+        "text": text,
+        "injection_flagged": inj_flag,
+    }
 
 
 def docs_create(*, title: str, content: str) -> dict[str, Any]:

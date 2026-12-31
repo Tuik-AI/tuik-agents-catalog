@@ -37,12 +37,12 @@ Unless the user explicitly asks for the full post immediately or already selecte
 3. **100% Originality (Never Copy Previous Posts):**
    - Never borrow anecdotes, examples, product/model mentions, metaphors, or closing lines from saved voice examples or past drafts unless explicitly asked.
    - **Shorter and original beats longer and padded:** If the real story lands cleanly in ~95–170 words (600–1,000 chars), stop there! Never pad to chase a word target. (Upper range up to ~250 words / 1,400 chars only when the story genuinely needs it, hard limit 3,000 chars.)
-3. **Hook & Re-hook ~8 words max each (guideline, not rigid):**
+4. **Hook & Re-hook ~8 words max each (guideline, not rigid):**
    - Line 1 + blank line + Line 2 pull the reader straight into the story (~140 chars combined on mobile) and earn the `"… see more"` click, never a generic question hook, `"In today's..."`, `"As a [role]..."`, or ALL CAPS.
-4. **Honesty & Grounded Details:**
+5. **Honesty & Grounded Details:**
    - Use real numbers and specific moments when given in the prompt or relevant Story Bank entry.
    - **Never fabricate first-person events or numbers.** If no personal incident is available for a brand-new topic, tell it from verified external reading, frame honestly as observation (*"I keep seeing..."*) or hypothetical (*"Suppose..."* / *"Imagine..."*), or ask the user for one real moment, never recycle an old post's story.
-5. **Layout & 2026 Algorithm Craft:**
+6. **Layout & 2026 Algorithm Craft:**
    - Plain text ONLY (zero markdown `**bold**`, `# headers`, or code blocks inside the post body).
    - Vary sentence length naturally and avoid robotic uniformity.
    - **Zero external links in the post body**: move any link into a separate `First comment:` block.

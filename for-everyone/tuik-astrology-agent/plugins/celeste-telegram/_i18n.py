@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Iterator, Mapping
+import contextlib
 from functools import lru_cache
 import json
 import os
@@ -371,8 +372,27 @@ def normalize_lang(raw: str | None) -> str:
     return _match_locale_alias(raw)
 
 
-def _read_env_lang() -> str:
+def _read_dotenv_lang() -> str:
+    env_file = PROFILE_DIR / ".env"
+    if not env_file.is_file():
+        return ""
     try:
+        for raw in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            k, v = line.split("=", 1)
+            if k.strip() == "TUIK_AGENT_LANG":
+                val = v.strip().strip("'\"")
+                if val:
+                    return val
+    except OSError:
+        pass
+    return ""
+
+
+def _read_env_lang() -> str:
+    with contextlib.suppress(ImportError, OSError, RuntimeError, AttributeError):
         from agent.secret_scope import current_secret_scope, is_multiplex_active
 
         scope = current_secret_scope()
@@ -380,20 +400,7 @@ def _read_env_lang() -> str:
         if scoped:
             return scoped
         if is_multiplex_active():
-            env_file = PROFILE_DIR / ".env"
-            if env_file.is_file():
-                for raw in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
-                    line = raw.strip()
-                    if not line or line.startswith("#") or "=" not in line:
-                        continue
-                    k, v = line.split("=", 1)
-                    if k.strip() == "TUIK_AGENT_LANG":
-                        val = v.strip().strip("'\"")
-                        if val:
-                            return val
-            return ""
-    except OSError:
-        return get_env_var("TUIK_AGENT_LANG") or os.environ.get("TUIK_AGENT_LANG", "").strip()
+            return _read_dotenv_lang()
     return get_env_var("TUIK_AGENT_LANG") or os.environ.get("TUIK_AGENT_LANG", "").strip()
 
 

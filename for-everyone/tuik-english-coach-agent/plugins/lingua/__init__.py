@@ -82,60 +82,72 @@ def _due_nudge(session_id, user_message, is_first_turn=False, **kwargs):
         return None
 
 
+_ALLOWED_CMD_LANGS = frozenset({"english", "british", "american", "en", "en-gb", "en-us"})
+
+
+def _cmd_add(store, rest: str) -> str:
+    fields = [f.strip() for f in rest.split("|")]
+    if len(fields) < 3 or not all(fields[:3]):
+        return "Usage: /lingua add english | <term> | <meaning> [| <example>]"
+    if fields[0].strip().lower() not in _ALLOWED_CMD_LANGS:
+        return "Only English vocabulary cards are supported."
+    card = store.add(fields[1], fields[2], "english", example=fields[3] if len(fields) > 3 else "")
+    verb = "Updated" if card.get("duplicate") else "Added"
+    return f"{verb} card #{card['id']}: {card['term']} = {card['translation']} ({card['language']})"
+
+
+def _cmd_due(store, _rest: str) -> str:
+    counts = store.due_counts()
+    if counts["total"] == 0:
+        return "Nothing due. You are all caught up."
+    cards = store.due(limit=int(_SETTINGS.get("daily_target", 10) or 10), language="english")
+    return f"{counts['total']} card(s) due:\n" + "\n".join(_format_card(c) for c in cards) + "\nAsk me to quiz you, and I will grade each answer."
+
+
+def _cmd_list(store, _rest: str) -> str:
+    cards = store.list_cards(limit=50, language="english")
+    if not cards:
+        return "No saved English cards yet. Ask me to teach you 5 new words to start your deck."
+    return "Your English cards:\n" + "\n".join(_format_card(c) for c in cards)
+
+
+def _cmd_remove(store, rest: str) -> str:
+    if not rest.isdigit():
+        return "Usage: /lingua remove <id>"
+    removed = store.remove(int(rest))
+    return f"No card with id {rest}." if removed is None else f"Removed card #{removed['id']}: {removed['term']}"
+
+
+def _cmd_stats(store, _rest: str) -> str:
+    stats = store.stats()
+    return (
+        f"Vocabulary deck: {stats['total_cards']} cards, "
+        f"{stats['due_now']} due now, {stats['mastered']} mastered, "
+        f"{stats['total_reviews']} reviews done, active "
+        f"{stats['active_days_last_7']} of the last 7 days."
+    )
+
+
+_LINGUA_SUBCOMMANDS = {
+    "help": lambda _store, _rest: _USAGE,
+    "add": _cmd_add,
+    "due": _cmd_due,
+    "list": _cmd_list,
+    "remove": _cmd_remove,
+    "stats": _cmd_stats,
+}
+
+
 def _handle_lingua_command(raw_args: str, **kwargs) -> str:
     """Slash command: /lingua add|due|list|remove|stats (English vocabulary only)."""
     try:
-        store = tools.get_store()
         parts = (raw_args or "").strip().split(None, 1)
         if not parts:
             return _USAGE
-        action = parts[0].lower()
-        rest = parts[1].strip() if len(parts) > 1 else ""
-
-        if action == "help":
+        handler = _LINGUA_SUBCOMMANDS.get(parts[0].lower())
+        if handler is None:
             return _USAGE
-        if action == "add":
-            fields = [f.strip() for f in rest.split("|")]
-            if len(fields) < 3 or not all(fields[:3]):
-                return "Usage: /lingua add english | <term> | <meaning> [| <example>]"
-            lang = fields[0].strip().lower()
-            if lang not in {"english", "british", "american", "en", "en-gb", "en-us"}:
-                return "Only English vocabulary cards are supported."
-            card = store.add(
-                fields[1], fields[2], "english",
-                example=fields[3] if len(fields) > 3 else "",
-            )
-            verb = "Updated" if card.get("duplicate") else "Added"
-            return f"{verb} card #{card['id']}: {card['term']} = {card['translation']} ({card['language']})"
-        if action == "due":
-            counts = store.due_counts()
-            if counts["total"] == 0:
-                return "Nothing due. You are all caught up."
-            cards = store.due(limit=int(_SETTINGS.get("daily_target", 10) or 10), language="english")
-            return (f"{counts['total']} card(s) due:\n"
-                    + "\n".join(_format_card(c) for c in cards)
-                    + "\nAsk me to quiz you, and I will grade each answer.")
-        if action == "list":
-            cards = store.list_cards(limit=50, language="english")
-            if not cards:
-                return "No saved English cards yet. Ask me to teach you 5 new words to start your deck."
-            return "Your English cards:\n" + "\n".join(_format_card(c) for c in cards)
-        if action == "remove":
-            if not rest.isdigit():
-                return "Usage: /lingua remove <id>"
-            removed = store.remove(int(rest))
-            if removed is None:
-                return f"No card with id {rest}."
-            return f"Removed card #{removed['id']}: {removed['term']}"
-        if action == "stats":
-            stats = store.stats()
-            return (
-                f"Vocabulary deck: {stats['total_cards']} cards, "
-                f"{stats['due_now']} due now, {stats['mastered']} mastered, "
-                f"{stats['total_reviews']} reviews done, active "
-                f"{stats['active_days_last_7']} of the last 7 days."
-            )
-        return _USAGE
+        return handler(tools.get_store(), parts[1].strip() if len(parts) > 1 else "")
     except Exception:
         logger.debug("Lingua command failed", exc_info=True)
         return "Could not complete that vocabulary command right now. Please try again."

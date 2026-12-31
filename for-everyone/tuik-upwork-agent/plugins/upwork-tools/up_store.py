@@ -46,9 +46,30 @@ def get_db_path(db_path: str | Path | None = None) -> Path:
     return DEFAULT_DB_PATH
 
 
+_SCHEMA_TABLES = frozenset({
+    "user_profile_snapshots",
+    "voice_profile",
+    "competitors",
+    "jobs_watchlist",
+    "proposals_log",
+    "contacts",
+    "analytics_snapshots",
+    "transactions_log",
+    "page_audit",
+    "activity_status",
+    "enrichment_cache",
+    "spend_ledger",
+})
+_IDENT_RE = re.compile(r"^[a-z_][a-z0-9_]*$")
+
+
 def _ensure_columns(conn: sqlite3.Connection, table: str, columns: dict[str, str]) -> None:
+    if table not in _SCHEMA_TABLES:
+        raise ValueError(f"Unsupported schema table: {table}")
     existing = {str(r["name"]) for r in conn.execute(f"PRAGMA table_info({table})").fetchall()}
     for col_name, col_ddl in columns.items():
+        if not _IDENT_RE.match(col_name):
+            raise ValueError(f"Unsupported column name: {col_name}")
         if col_name not in existing:
             conn.execute(f"ALTER TABLE {table} ADD COLUMN {col_name} {col_ddl}")
 
@@ -923,20 +944,25 @@ def make_contact_key(
     return f"ct:{int(time.time() * 1000)}"
 
 
-def upsert_contact(contact: dict[str, Any], *, db_path: str | Path | None = None) -> dict[str, Any]:
-    now = utc_iso()
+_CONTACT_MERGE_FIELDS: tuple[str, ...] = (
+    "name",
+    "company",
+    "upwork_room_id",
+    "linkedin_url",
+    "work_email",
+    "email_status",
+    "phone",
+    "company_domain",
+    "company_summary",
+)
+
+
+def _normalize_contact_payload(contact: dict[str, Any]) -> dict[str, Any]:
     name = sanitize_untrusted_text(contact.get("name") or contact.get("full_name") or "", max_len=120)
     company = sanitize_untrusted_text(contact.get("company") or contact.get("company_name") or "", max_len=120)
     room_id = str(contact.get("upwork_room_id") or contact.get("room_id") or "").strip()[:120]
-    source = sanitize_untrusted_text(contact.get("source") or "upwork_chat", max_len=60)
     linkedin_url = str(contact.get("linkedin_url") or "").strip()[:300]
     work_email = str(contact.get("work_email") or contact.get("email") or "").strip().lower()[:160]
-    email_status = str(contact.get("email_status") or "").strip().lower()[:40]
-    phone = str(contact.get("phone") or "").strip()[:60]
-    company_domain = normalize_domain(str(contact.get("company_domain") or contact.get("domain") or ""))
-    company_summary = sanitize_untrusted_text(contact.get("company_summary") or "", max_len=500)
-    crm_synced = contact.get("crm_synced") if isinstance(contact.get("crm_synced"), dict) else {}
-
     ckey = str(contact.get("contact_key") or "").strip() or make_contact_key(
         name=name,
         company=company,
@@ -944,28 +970,41 @@ def upsert_contact(contact: dict[str, Any], *, db_path: str | Path | None = None
         linkedin_url=linkedin_url,
         upwork_room_id=room_id,
     )
+    return {
+        "contact_key": ckey,
+        "name": name,
+        "company": company,
+        "upwork_room_id": room_id,
+        "source": sanitize_untrusted_text(contact.get("source") or "upwork_chat", max_len=60),
+        "linkedin_url": linkedin_url,
+        "work_email": work_email,
+        "email_status": str(contact.get("email_status") or "").strip().lower()[:40],
+        "phone": str(contact.get("phone") or "").strip()[:60],
+        "company_domain": normalize_domain(str(contact.get("company_domain") or contact.get("domain") or "")),
+        "company_summary": sanitize_untrusted_text(contact.get("company_summary") or "", max_len=500),
+        "crm_synced": contact.get("crm_synced") if isinstance(contact.get("crm_synced"), dict) else {},
+    }
+
+
+def upsert_contact(contact: dict[str, Any], *, db_path: str | Path | None = None) -> dict[str, Any]:
+    now = utc_iso()
+    norm = _normalize_contact_payload(contact)
+    ckey = norm["contact_key"]
 
     with get_connection(db_path) as conn:
         existing = conn.execute("SELECT * FROM contacts WHERE contact_key = ?", (ckey,)).fetchone()
         if existing:
             prev_crm = _safe_json_loads(existing["crm_synced_json"], {})
-            prev_crm.update(crm_synced)
-            merged = {
+            prev_crm.update(norm["crm_synced"])
+            merged: dict[str, Any] = {
                 "contact_key": ckey,
-                "name": name or existing["name"] or "",
-                "company": company or existing["company"] or "",
-                "upwork_room_id": room_id or existing["upwork_room_id"] or "",
-                "source": existing["source"] or source,
-                "linkedin_url": linkedin_url or existing["linkedin_url"] or "",
-                "work_email": work_email or existing["work_email"] or "",
-                "email_status": email_status or existing["email_status"] or "",
-                "phone": phone or existing["phone"] or "",
-                "company_domain": company_domain or existing["company_domain"] or "",
-                "company_summary": company_summary or existing["company_summary"] or "",
+                "source": existing["source"] or norm["source"],
                 "crm_synced": prev_crm,
                 "first_seen_at": existing["first_seen_at"] or now,
                 "updated_at": now,
             }
+            for field in _CONTACT_MERGE_FIELDS:
+                merged[field] = norm[field] or existing[field] or ""
             conn.execute(
                 """
                 UPDATE contacts SET
@@ -1003,38 +1042,23 @@ def upsert_contact(contact: dict[str, Any], *, db_path: str | Path | None = None
             """,
             (
                 ckey,
-                name,
-                company,
-                room_id,
-                source,
-                linkedin_url,
-                work_email,
-                email_status,
-                phone,
-                company_domain,
-                company_summary,
-                json.dumps(crm_synced, ensure_ascii=False),
+                norm["name"],
+                norm["company"],
+                norm["upwork_room_id"],
+                norm["source"],
+                norm["linkedin_url"],
+                norm["work_email"],
+                norm["email_status"],
+                norm["phone"],
+                norm["company_domain"],
+                norm["company_summary"],
+                json.dumps(norm["crm_synced"], ensure_ascii=False),
                 now,
                 now,
             ),
         )
         conn.commit()
-    return {
-        "contact_key": ckey,
-        "name": name,
-        "company": company,
-        "upwork_room_id": room_id,
-        "source": source,
-        "linkedin_url": linkedin_url,
-        "work_email": work_email,
-        "email_status": email_status,
-        "phone": phone,
-        "company_domain": company_domain,
-        "company_summary": company_summary,
-        "crm_synced": crm_synced,
-        "first_seen_at": now,
-        "updated_at": now,
-    }
+    return {**norm, "first_seen_at": now, "updated_at": now}
 
 
 def list_contacts(
@@ -1293,6 +1317,74 @@ def upsert_transactions(txs: list[dict[str, Any]], *, db_path: str | Path | None
     return saved
 
 
+_LIST_TX_SQL_ASC = """
+SELECT * FROM transactions_log
+WHERE (? = '' OR tx_date >= ?)
+  AND (? = '' OR tx_date <= ?)
+  AND (? = '' OR LOWER(client_name) LIKE ?)
+  AND (
+      ? = ''
+      OR (? = '__invoices__' AND tx_type IN ('hourly', 'fixed', 'bonus'))
+      OR (? != '__invoices__' AND LOWER(tx_type) = ?)
+  )
+ORDER BY tx_date ASC, tx_id ASC
+LIMIT ?
+"""
+
+_LIST_TX_SQL_DESC = """
+SELECT * FROM transactions_log
+WHERE (? = '' OR tx_date >= ?)
+  AND (? = '' OR tx_date <= ?)
+  AND (? = '' OR LOWER(client_name) LIKE ?)
+  AND (
+      ? = ''
+      OR (? = '__invoices__' AND tx_type IN ('hourly', 'fixed', 'bonus'))
+      OR (? != '__invoices__' AND LOWER(tx_type) = ?)
+  )
+ORDER BY tx_date DESC, tx_id DESC
+LIMIT ?
+"""
+
+_TX_TYPE_FILTER_ALIASES: dict[str, str] = {
+    "invoice": "__invoices__",
+    "invoices": "__invoices__",
+    "earnings": "__invoices__",
+    "income": "__invoices__",
+    "fees": "fee",
+    "service_fee": "fee",
+    "payout": "withdrawal",
+    "payouts": "withdrawal",
+    "withdrawals": "withdrawal",
+}
+
+
+def _row_to_transaction(r: sqlite3.Row) -> dict[str, Any]:
+    col_keys = set(r.keys())
+    raw_obj = _safe_json_loads(r["raw_json"], {}) if "raw_json" in col_keys else {}
+    desc = (
+        (r["description"] if "description" in col_keys else "")
+        or raw_obj.get("description")
+        or raw_obj.get("memo")
+        or raw_obj.get("title")
+        or ""
+    )
+    return {
+        "tx_id": r["tx_id"],
+        "tx_date": r["tx_date"] or "",
+        "tx_type": r["tx_type"] or "",
+        "client_name": r["client_name"] or "",
+        "contract_type": r["contract_type"] or "",
+        "gross_amount": float(r["gross_amount"] or 0.0),
+        "fee_amount": float(r["fee_amount"] or 0.0),
+        "net_amount": float(r["net_amount"] or 0.0),
+        "connects_delta": int(r["connects_delta"] or 0),
+        "hours": float(r["hours"] or 0.0),
+        "invoice_ref": str((r["invoice_ref"] if "invoice_ref" in col_keys else "") or ""),
+        "status": str((r["status"] if "status" in col_keys else "") or "paid"),
+        "description": str(desc),
+    }
+
+
 def list_transactions(
     limit: int = 2000,
     *,
@@ -1303,67 +1395,19 @@ def list_transactions(
     order_desc: bool = False,
     db_path: str | Path | None = None,
 ) -> list[dict[str, Any]]:
-    clauses: list[str] = []
-    params: list[Any] = []
-    if start_date.strip():
-        clauses.append("tx_date >= ?")
-        params.append(start_date.strip()[:10])
-    if end_date.strip():
-        clauses.append("tx_date <= ?")
-        params.append(end_date.strip()[:10])
-    if client.strip():
-        clauses.append("LOWER(client_name) LIKE ?")
-        params.append(f"%{client.strip().lower()}%")
-    if tx_type.strip():
-        t_clean = tx_type.strip().lower()
-        if t_clean in {"invoice", "invoices", "earnings", "income"}:
-            clauses.append("tx_type IN ('hourly', 'fixed', 'bonus')")
-        elif t_clean in {"fees", "service_fee"}:
-            clauses.append("tx_type = 'fee'")
-        elif t_clean in {"payout", "payouts", "withdrawals"}:
-            clauses.append("tx_type = 'withdrawal'")
-        else:
-            clauses.append("LOWER(tx_type) = ?")
-            params.append(t_clean)
+    s_date = start_date.strip()[:10]
+    e_date = end_date.strip()[:10]
+    client_low = client.strip().lower()
+    client_like = f"%{client_low}%" if client_low else ""
+    t_raw = tx_type.strip().lower()
+    t_norm = _TX_TYPE_FILTER_ALIASES.get(t_raw, t_raw)
+    cap = max(1, min(10000, int(limit or 2000)))
 
-    where_sql = f"WHERE {' AND '.join(clauses)}" if clauses else ""
-    order_sql = "ORDER BY tx_date DESC, tx_id DESC" if order_desc else "ORDER BY tx_date ASC, tx_id ASC"
-    params.append(max(1, min(10000, int(limit or 2000))))
-
+    sql = _LIST_TX_SQL_DESC if order_desc else _LIST_TX_SQL_ASC
+    params = (s_date, s_date, e_date, e_date, client_low, client_like, t_norm, t_norm, t_norm, t_norm, cap)
     with get_connection(db_path) as conn:
-        rows = conn.execute(
-            f"SELECT * FROM transactions_log {where_sql} {order_sql} LIMIT ?",
-            tuple(params),
-        ).fetchall()
-    out: list[dict[str, Any]] = []
-    for r in rows:
-        col_keys = set(r.keys())
-        raw_obj = _safe_json_loads(r["raw_json"], {}) if "raw_json" in col_keys else {}
-        desc = (
-            (r["description"] if "description" in col_keys else "")
-            or raw_obj.get("description")
-            or raw_obj.get("memo")
-            or raw_obj.get("title")
-            or ""
-        )
-        inv_ref = (r["invoice_ref"] if "invoice_ref" in col_keys else "") or ""
-        st = (r["status"] if "status" in col_keys else "") or "paid"
-        out.append({
-            "tx_id": r["tx_id"],
-            "tx_date": r["tx_date"] or "",
-            "tx_type": r["tx_type"] or "",
-            "client_name": r["client_name"] or "",
-            "contract_type": r["contract_type"] or "",
-            "gross_amount": float(r["gross_amount"] or 0.0),
-            "fee_amount": float(r["fee_amount"] or 0.0),
-            "net_amount": float(r["net_amount"] or 0.0),
-            "connects_delta": int(r["connects_delta"] or 0),
-            "hours": float(r["hours"] or 0.0),
-            "invoice_ref": str(inv_ref),
-            "status": str(st),
-            "description": str(desc),
-        })
-    return out
+        rows = conn.execute(sql, params).fetchall()
+    return [_row_to_transaction(r) for r in rows]
 
 
 # ---- Page Audit ----

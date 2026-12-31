@@ -68,6 +68,40 @@ def _swe_flags() -> int:
     return int(s.FLG_MOSEPH | s.FLG_SPEED)
 
 
+def _pick_geocoder_result(results: list[dict[str, Any]], country_hint: str) -> dict[str, Any] | None:
+    if not results:
+        return None
+    if country_hint:
+        hint_norm = strip_accents(country_hint)
+        for item in results:
+            if hint_norm in strip_accents(item.get("country") or "") or hint_norm == (item.get("country_code") or "").lower():
+                return item
+    return results[0]
+
+
+def _query_open_meteo_geocoder(city_query: str, country_hint: str, cache_key: str) -> dict[str, Any] | None:
+    q = urllib.parse.quote(city_query.split(",")[0].strip())
+    url = f"https://geocoding-api.open-meteo.com/v1/search?name={q}&count=5&language=en&format=json"
+    try:
+        if urllib.parse.urlparse(url).scheme != "https":
+            return None
+        req = urllib.request.Request(url, headers={"User-Agent": "CelesteAstro/1.0"})  # noqa: S310  # nosec B310
+        with urllib.request.urlopen(req, timeout=6.0) as resp:  # noqa: S310  # nosec B310
+            data = json.loads(resp.read(128_000).decode("utf-8", errors="replace"))
+        chosen = _pick_geocoder_result(data.get("results") or [], country_hint)
+        if not chosen:
+            return None
+        city = str(chosen.get("name") or city_query).strip()
+        country = str(chosen.get("country") or country_hint or "").strip()
+        lat, lon = float(chosen["latitude"]), float(chosen["longitude"])
+        tz = str(chosen.get("timezone") or "UTC").strip()
+        store.set_geocode_cache(cache_key, city, country, lat, lon, tz)
+        return {"city": city, "country": country, "lat": lat, "lon": lon, "tz": tz, "source": "geocoder"}
+    except Exception as exc:
+        logger.debug("Geocoder lookup failed for %r: %s", city_query, exc)
+        return None
+
+
 def resolve_location(city_query: str, country_hint: str = "") -> dict[str, Any]:
     """Resolve city -> (city, country, lat, lon, tz) using offline table, cache, then Open-Meteo."""
     raw = f"{city_query or ''} {country_hint or ''}".strip()
@@ -90,37 +124,9 @@ def resolve_location(city_query: str, country_hint: str = "") -> dict[str, Any]:
             "tz": cached["tz"],
             "source": "cache",
         }
-
-    # Fast free Open-Meteo Geocoding API (no key required, returns IANA timezone)
-    q = urllib.parse.quote(city_query.split(",")[0].strip())
-    url = f"https://geocoding-api.open-meteo.com/v1/search?name={q}&count=5&language=en&format=json"
-    try:
-        if urllib.parse.urlparse(url).scheme != "https":
-            raise ValueError(f"Unsupported URL scheme for geocoder: {url}")
-        req = urllib.request.Request(url, headers={"User-Agent": "CelesteAstro/1.0"})  # noqa: S310  # nosec B310
-        with urllib.request.urlopen(req, timeout=6.0) as resp:  # noqa: S310  # nosec B310
-            data = json.loads(resp.read().decode("utf-8", errors="replace"))
-        results = data.get("results") or []
-        chosen = None
-        if country_hint and results:
-            hint_norm = strip_accents(country_hint)
-            for item in results:
-                if hint_norm in strip_accents(item.get("country") or "") or hint_norm == (item.get("country_code") or "").lower():
-                    chosen = item
-                    break
-        if chosen is None and results:
-            chosen = results[0]
-        if chosen:
-            city = str(chosen.get("name") or city_query).strip()
-            country = str(chosen.get("country") or country_hint or "").strip()
-            lat = float(chosen["latitude"])
-            lon = float(chosen["longitude"])
-            tz = str(chosen.get("timezone") or "UTC").strip()
-            store.set_geocode_cache(cache_key, city, country, lat, lon, tz)
-            return {"city": city, "country": country, "lat": lat, "lon": lon, "tz": tz, "source": "geocoder"}
-    except Exception as exc:
-        logger.debug("Geocoder lookup failed for %r: %s", city_query, exc)
-
+    geocoded = _query_open_meteo_geocoder(city_query, country_hint, cache_key)
+    if geocoded is not None:
+        return geocoded
     return {"city": city_query.strip(), "country": country_hint.strip() or "Unknown", "lat": 51.5072, "lon": -0.1276, "tz": "UTC", "source": "fallback"}
 
 
@@ -275,6 +281,50 @@ def _calc_bodies(jd: float) -> list[dict[str, Any]]:
     return bodies
 
 
+def _tally_elements_and_modalities(
+    primary: list[dict[str, Any]],
+    asc_info: dict[str, Any] | None,
+) -> tuple[dict[str, int], dict[str, int]]:
+    elem_counts = {"Fire": 0, "Earth": 0, "Air": 0, "Water": 0}
+    mod_counts = {"Cardinal": 0, "Fixed": 0, "Mutable": 0}
+    for b in primary:
+        elem_counts[str(b["element"])] = elem_counts.get(str(b["element"]), 0) + 1
+        mod_counts[str(b["modality"])] = mod_counts.get(str(b["modality"]), 0) + 1
+    if asc_info:
+        elem_counts[str(asc_info["element"])] += 1
+        mod_counts[str(asc_info["modality"])] += 1
+    return elem_counts, mod_counts
+
+
+def _build_houses_and_angles(
+    jd: float,
+    lat: float,
+    lon: float,
+    hsys: bytes,
+) -> tuple[list[float], list[dict[str, Any]], float, float]:
+    s = _require_swe()
+    cusps_raw, ascmc = s.houses_ex(jd, float(lat), float(lon), hsys)
+    asc_lon = float(ascmc[0]) % 360.0
+    mc_lon = float(ascmc[1]) % 360.0
+    if hsys == b"W":
+        asc_sign_start = (int(asc_lon // 30) * 30.0) % 360.0
+        cusps = [(asc_sign_start + i * 30.0) % 360.0 for i in range(12)]
+    else:
+        cusps = [float(c) % 360.0 for c in cusps_raw[:12]]
+    houses = [
+        {
+            "house": idx,
+            "longitude": round(cusp_lon, 4),
+            "sign": (sinfo := lon_to_sign_info(cusp_lon))["sign"],
+            "degree_dms": sinfo["degree_dms"],
+            "formatted": sinfo["formatted"],
+            "theme": HOUSE_THEMES[idx],
+        }
+        for idx, cusp_lon in enumerate(cusps, 1)
+    ]
+    return cusps, houses, asc_lon, mc_lon
+
+
 def compute_chart(
     *,
     name: str,
@@ -289,52 +339,19 @@ def compute_chart(
     house_system: str = "P",
 ) -> dict[str, Any]:
     """Compute a complete natal or event chart via Swiss Ephemeris."""
-    s = _require_swe()
     effective_time = birth_time if (time_known and birth_time) else "12:00"
     jd, local_dt, utc_dt = _parse_local_to_jd(birth_date, effective_time, tz_name)
     bodies = _calc_bodies(jd)
 
     hsys = b"W" if str(house_system or "P").upper().startswith("W") else b"P"
-    cusps_raw, ascmc = s.houses_ex(jd, float(lat), float(lon), hsys)
-    asc_lon = float(ascmc[0]) % 360.0
-    mc_lon = float(ascmc[1]) % 360.0
-    if hsys == b"W":
-        asc_sign_start = (int(asc_lon // 30) * 30.0) % 360.0
-        cusps = [(asc_sign_start + i * 30.0) % 360.0 for i in range(12)]
-    else:
-        cusps = [float(c) % 360.0 for c in cusps_raw[:12]]
-
-    houses: list[dict[str, Any]] = []
-    for idx, cusp_lon in enumerate(cusps, 1):
-        sinfo = lon_to_sign_info(cusp_lon)
-        houses.append(
-            {
-                "house": idx,
-                "longitude": round(cusp_lon, 4),
-                "sign": sinfo["sign"],
-                "degree_dms": sinfo["degree_dms"],
-                "formatted": sinfo["formatted"],
-                "theme": HOUSE_THEMES[idx],
-            }
-        )
-
+    cusps, houses, asc_lon, mc_lon = _build_houses_and_angles(jd, lat, lon, hsys)
     for b in bodies:
         b["house"] = _house_for_longitude(b["longitude"], cusps) if time_known else None
 
     asc_info = lon_to_sign_info(asc_lon) if time_known else None
     mc_info = lon_to_sign_info(mc_lon) if time_known else None
-
-    # Element and modality tallies across 10 primary planets (+ Ascendant if known)
     primary = [b for b in bodies if b["name"] not in ("North Node", "South Node")]
-    elem_counts = {"Fire": 0, "Earth": 0, "Air": 0, "Water": 0}
-    mod_counts = {"Cardinal": 0, "Fixed": 0, "Mutable": 0}
-    for b in primary:
-        elem_counts[str(b["element"])] = elem_counts.get(str(b["element"]), 0) + 1
-        mod_counts[str(b["modality"])] = mod_counts.get(str(b["modality"]), 0) + 1
-    if asc_info:
-        elem_counts[str(asc_info["element"])] += 1
-        mod_counts[str(asc_info["modality"])] += 1
-
+    elem_counts, mod_counts = _tally_elements_and_modalities(primary, asc_info)
     aspects = _find_aspects(primary, mode="natal")
     sun = next(b for b in bodies if b["name"] == "Sun")
     moon = next(b for b in bodies if b["name"] == "Moon")
@@ -510,6 +527,75 @@ def _find_solar_return_jd(natal_sun_lon: float, target_year: int, birth_month: i
     return (lo + hi) / 2.0
 
 
+def _compute_annual_profection(natal_chart: dict[str, Any], natal_sun: dict[str, Any], age_turning: int) -> dict[str, Any]:
+    profected_house = (age_turning % 12) + 1
+    if natal_chart.get("time_known") and natal_chart.get("houses"):
+        base_idx = int(natal_chart["ascendant"]["sign_index"])
+    else:
+        base_idx = int(natal_sun["sign_index"])
+    profected_sign = SIGNS[(base_idx + (age_turning % 12)) % 12]["en"]
+    return {
+        "house": profected_house,
+        "sign": profected_sign,
+        "lord_of_year": TRADITIONAL_RULER[profected_sign],
+        "theme": HOUSE_THEMES[profected_house],
+        "note": "" if natal_chart.get("time_known") else "Calculated from solar sign (birth time unknown).",
+    }
+
+
+def _compute_quarterly_outer_transits(natal_chart: dict[str, Any], target_year: int, tz_name: str) -> list[dict[str, Any]]:
+    natal_primary = [p for p in natal_chart["planets"] if p["name"] not in ("North Node", "South Node")]
+    cusps = [float(h["longitude"]) for h in natal_chart["houses"]] if natal_chart.get("houses") else []
+    q_dates = (
+        ("Q1 (Jan - Mar)", f"{target_year}-02-10"),
+        ("Q2 (Apr - Jun)", f"{target_year}-05-15"),
+        ("Q3 (Jul - Sep)", f"{target_year}-08-15"),
+        ("Q4 (Oct - Dec)", f"{target_year}-11-15"),
+    )
+    quarters: list[dict[str, Any]] = []
+    for q_label, q_mid in q_dates:
+        jd_q, _, _ = _parse_local_to_jd(q_mid, "12:00", tz_name)
+        outer_now = [b for b in _calc_bodies(jd_q) if b["name"] in OUTER_BODIES]
+        q_hits = _find_aspects(outer_now, natal_primary, mode="transit")[:6]
+        outer_summary = [
+            {
+                "planet": ob["name"],
+                "position": ob["formatted"],
+                "retrograde": ob["retrograde"],
+                **({"natal_house": _house_for_longitude(ob["longitude"], cusps)} if cusps else {}),
+            }
+            for ob in outer_now
+        ]
+        quarters.append({"quarter": q_label, "outer_planets": outer_summary, "key_transits": q_hits})
+    return quarters
+
+
+def _scan_mercury_retrogrades(target_year: int, tz_name: str) -> list[dict[str, str]]:
+    s = _require_swe()
+    flags = _swe_flags()
+    windows: list[dict[str, str]] = []
+    in_rx = False
+    rx_start = ""
+    rx_start_sign = ""
+    cur_d, end_d = date(target_year, 1, 1), date(target_year, 12, 31)
+    while cur_d <= end_d:
+        jd_d, _, _ = _parse_local_to_jd(cur_d.isoformat(), "12:00", tz_name)
+        pos, _ = s.calc_ut(jd_d, s.MERCURY, flags)
+        is_rx = float(pos[3]) < 0
+        if is_rx and not in_rx:
+            in_rx = True
+            rx_start = cur_d.isoformat()
+            rx_start_sign = str(lon_to_sign_info(float(pos[0]))["sign"])
+        elif not is_rx and in_rx:
+            in_rx = False
+            rx_end_sign = str(lon_to_sign_info(float(pos[0]))["sign"])
+            windows.append({"start": rx_start, "end": (cur_d - timedelta(days=1)).isoformat(), "signs": f"{rx_start_sign} -> {rx_end_sign}"})
+        cur_d += timedelta(days=1)
+    if in_rx:
+        windows.append({"start": rx_start, "end": end_d.isoformat(), "signs": rx_start_sign})
+    return windows
+
+
 def compute_yearly_forecast(
     natal_chart: dict[str, Any],
     *,
@@ -522,14 +608,10 @@ def compute_yearly_forecast(
 ) -> dict[str, Any]:
     """Compute full yearly forecast: Solar Return (at current city), Annual Profection, outer transits, and eclipses."""
     target_year = int(target_year) if target_year else default_forecast_year()
-    s = _require_swe()
-    flags = _swe_flags()
     bparts = [int(p) for p in natal_chart["birth_date"].split("-")]
-    birth_year, birth_month, birth_day = bparts[0], bparts[1], bparts[2]
-    age_turning = target_year - birth_year
-
+    age_turning = target_year - bparts[0]
     natal_sun = next(p for p in natal_chart["planets"] if p["name"] == "Sun")
-    sr_jd = _find_solar_return_jd(float(natal_sun["longitude"]), target_year, birth_month, birth_day)
+    sr_jd = _find_solar_return_jd(float(natal_sun["longitude"]), target_year, bparts[1], bparts[2])
 
     lat = relocation_lat if relocation_lat is not None else float(natal_chart["lat"])
     lon = relocation_lon if relocation_lon is not None else float(natal_chart["lon"])
@@ -550,42 +632,6 @@ def compute_yearly_forecast(
         country=country,
         house_system="W" if natal_chart.get("house_system") == "Whole Sign" else "P",
     )
-
-    profected_house = (age_turning % 12) + 1
-    if natal_chart.get("time_known") and natal_chart.get("houses"):
-        asc_idx = int(natal_chart["ascendant"]["sign_index"])
-        p_sign_idx = (asc_idx + (age_turning % 12)) % 12
-    else:
-        s_idx = int(natal_sun["sign_index"])
-        p_sign_idx = (s_idx + (age_turning % 12)) % 12
-    profected_sign = SIGNS[p_sign_idx]["en"]
-    lord_of_year = TRADITIONAL_RULER[profected_sign]
-
-    natal_primary = [p for p in natal_chart["planets"] if p["name"] not in ("North Node", "South Node")]
-    cusps = [float(h["longitude"]) for h in natal_chart["houses"]] if natal_chart.get("houses") else []
-    quarters: list[dict[str, Any]] = []
-    q_dates = [
-        ("Q1 (Jan - Mar)", f"{target_year}-02-10"),
-        ("Q2 (Apr - Jun)", f"{target_year}-05-15"),
-        ("Q3 (Jul - Sep)", f"{target_year}-08-15"),
-        ("Q4 (Oct - Dec)", f"{target_year}-11-15"),
-    ]
-    for q_label, q_mid in q_dates:
-        jd_q, _, _ = _parse_local_to_jd(q_mid, "12:00", tz_name)
-        outer_now = [b for b in _calc_bodies(jd_q) if b["name"] in OUTER_BODIES]
-        q_hits = _find_aspects(outer_now, natal_primary, mode="transit")[:6]
-        outer_summary = []
-        for ob in outer_now:
-            entry: dict[str, Any] = {
-                "planet": ob["name"],
-                "position": ob["formatted"],
-                "retrograde": ob["retrograde"],
-            }
-            if cusps:
-                entry["natal_house"] = _house_for_longitude(ob["longitude"], cusps)
-            outer_summary.append(entry)
-        quarters.append({"quarter": q_label, "outer_planets": outer_summary, "key_transits": q_hits})
-
     eclipses = compute_lunar_calendar(
         start_date=f"{target_year}-01-01",
         days=365,
@@ -593,28 +639,6 @@ def compute_yearly_forecast(
         tz_name=tz_name,
         eclipses_only=True,
     )["events"]
-
-    mercury_rx_windows: list[dict[str, str]] = []
-    in_rx = False
-    rx_start = ""
-    rx_start_sign = ""
-    cur_d = date(target_year, 1, 1)
-    end_d = date(target_year, 12, 31)
-    while cur_d <= end_d:
-        jd_d, _, _ = _parse_local_to_jd(cur_d.isoformat(), "12:00", tz_name)
-        pos, _ = s.calc_ut(jd_d, s.MERCURY, flags)
-        is_rx = float(pos[3]) < 0
-        if is_rx and not in_rx:
-            in_rx = True
-            rx_start = cur_d.isoformat()
-            rx_start_sign = str(lon_to_sign_info(float(pos[0]))["sign"])
-        elif not is_rx and in_rx:
-            in_rx = False
-            rx_end_sign = str(lon_to_sign_info(float(pos[0]))["sign"])
-            mercury_rx_windows.append({"start": rx_start, "end": (cur_d - timedelta(days=1)).isoformat(), "signs": f"{rx_start_sign} -> {rx_end_sign}"})
-        cur_d += timedelta(days=1)
-    if in_rx:
-        mercury_rx_windows.append({"start": rx_start, "end": end_d.isoformat(), "signs": rx_start_sign})
 
     return {
         "person": natal_chart["name"],
@@ -632,16 +656,10 @@ def compute_yearly_forecast(
             "top_aspects": sr_chart["aspects"][:10],
         },
         "solar_return_chart": sr_chart,
-        "annual_profection": {
-            "house": profected_house,
-            "sign": profected_sign,
-            "lord_of_year": lord_of_year,
-            "theme": HOUSE_THEMES[profected_house],
-            "note": "" if natal_chart.get("time_known") else "Calculated from solar sign (birth time unknown).",
-        },
-        "quarters": quarters,
+        "annual_profection": _compute_annual_profection(natal_chart, natal_sun, age_turning),
+        "quarters": _compute_quarterly_outer_transits(natal_chart, target_year, tz_name),
         "eclipses_in_year": eclipses,
-        "mercury_retrogrades": mercury_rx_windows,
+        "mercury_retrogrades": _scan_mercury_retrogrades(target_year, tz_name),
     }
 
 
@@ -774,6 +792,64 @@ def compute_lunar_calendar(
     }
 
 
+def _score_electional_day(
+    day: date,
+    tz_name: str,
+    natal_primary: list[dict[str, Any]],
+) -> dict[str, Any]:
+    jd, _, _ = _parse_local_to_jd(day.isoformat(), "12:00", tz_name)
+    bodies = _calc_bodies(jd)
+    by_name = {b["name"]: b for b in bodies}
+    moon, sun = by_name["Moon"], by_name["Sun"]
+    merc_rx = bool(by_name["Mercury"]["retrograde"])
+    venus_rx = bool(by_name["Venus"]["retrograde"])
+    phase = _moon_phase_info(sun["longitude"], moon["longitude"])
+
+    score = 50
+    reasons: list[str] = []
+    if phase["phase"] in ("Waxing Crescent", "First Quarter", "Waxing Gibbous"):
+        score += 12
+        reasons.append(f"{phase['phase']} (supportive for starting and growing)")
+    elif phase["phase"] == "Waning Crescent":
+        score -= 8
+        reasons.append("Waning Crescent (better for closing out than launching)")
+    if merc_rx:
+        score -= 18
+        reasons.append("Mercury retrograde (double-check contracts and communications)")
+    if venus_rx:
+        score -= 10
+        reasons.append("Venus retrograde (review period for agreements and relationships)")
+    if moon["sign"] in ("Taurus", "Cancer", "Leo", "Libra", "Sagittarius", "Pisces"):
+        score += 8
+        reasons.append(f"Moon in {moon['sign']} (supportive flow)")
+    elif moon["sign"] in ("Scorpio", "Capricorn"):
+        score -= 6
+
+    for a in _find_aspects([moon, by_name["Venus"], by_name["Jupiter"]], bodies[:7], mode="transit"):
+        if a["orb"] <= 2.0:
+            if a["nature"] == "harmonic":
+                score += 6
+                reasons.append(f"{a['planet_a']} {a['aspect']} {a['planet_b']}")
+            elif a["nature"] == "challenging" and a["planet_b"] in ("Saturn", "Mars", "Pluto"):
+                score -= 7
+    if natal_primary:
+        for pa in _find_aspects([by_name["Jupiter"], by_name["Venus"], by_name["Sun"], moon], natal_primary, mode="transit")[:4]:
+            if pa["nature"] == "harmonic":
+                score += 7
+                reasons.append(f"Personal transit: {pa['planet_a']} {pa['aspect']} natal {pa['planet_b']}")
+            elif pa["nature"] == "challenging":
+                score -= 5
+
+    return {
+        "date": day.isoformat(),
+        "score": max(0, min(100, score)),
+        "moon": f"{moon['formatted']} ({phase['phase']})",
+        "mercury_retrograde": merc_rx,
+        "venus_retrograde": venus_rx,
+        "highlights": reasons[:4],
+    }
+
+
 def scan_electional_windows(
     *,
     topic: str = "launch",
@@ -790,76 +866,11 @@ def scan_electional_windows(
     base = date.fromisoformat(start_date) if start_date else datetime.now(tz).date()
     span = max(7, min(90, int(days)))
     natal_primary = [p for p in natal_chart["planets"] if p["name"] not in ("North Node", "South Node")] if natal_chart else []
-
-    scored: list[dict[str, Any]] = []
-    for offset in range(1, span + 1):
-        d = base + timedelta(days=offset)
-        jd, _, _ = _parse_local_to_jd(d.isoformat(), "12:00", tz_name)
-        bodies = _calc_bodies(jd)
-        by_name = {b["name"]: b for b in bodies}
-        moon = by_name["Moon"]
-        sun = by_name["Sun"]
-        merc_rx = bool(by_name["Mercury"]["retrograde"])
-        venus_rx = bool(by_name["Venus"]["retrograde"])
-        phase = _moon_phase_info(sun["longitude"], moon["longitude"])
-
-        score = 50
-        reasons: list[str] = []
-        if phase["phase"] in ("Waxing Crescent", "First Quarter", "Waxing Gibbous"):
-            score += 12
-            reasons.append(f"{phase['phase']} (supportive for starting and growing)")
-        elif phase["phase"] == "Waning Crescent":
-            score -= 8
-            reasons.append("Waning Crescent (better for closing out than launching)")
-
-        if merc_rx:
-            score -= 18
-            reasons.append("Mercury retrograde (double-check contracts and communications)")
-        if venus_rx:
-            score -= 10
-            reasons.append("Venus retrograde (review period for agreements and relationships)")
-
-        if moon["sign"] in ("Taurus", "Cancer", "Leo", "Libra", "Sagittarius", "Pisces"):
-            score += 8
-            reasons.append(f"Moon in {moon['sign']} (supportive flow)")
-        elif moon["sign"] in ("Scorpio", "Capricorn"):
-            score -= 6
-
-        sky_asps = _find_aspects([moon, by_name["Venus"], by_name["Jupiter"]], bodies[:7], mode="transit")
-        for a in sky_asps:
-            if a["orb"] <= 2.0:
-                if a["nature"] == "harmonic":
-                    score += 6
-                    reasons.append(f"{a['planet_a']} {a['aspect']} {a['planet_b']}")
-                elif a["nature"] == "challenging" and a["planet_b"] in ("Saturn", "Mars", "Pluto"):
-                    score -= 7
-
-        if natal_primary:
-            p_asps = _find_aspects([by_name["Jupiter"], by_name["Venus"], by_name["Sun"], moon], natal_primary, mode="transit")
-            for pa in p_asps[:4]:
-                if pa["nature"] == "harmonic":
-                    score += 7
-                    reasons.append(f"Personal transit: {pa['planet_a']} {pa['aspect']} natal {pa['planet_b']}")
-                elif pa["nature"] == "challenging":
-                    score -= 5
-
-        scored.append(
-            {
-                "date": d.isoformat(),
-                "score": max(0, min(100, score)),
-                "moon": f"{moon['formatted']} ({phase['phase']})",
-                "mercury_retrograde": merc_rx,
-                "venus_retrograde": venus_rx,
-                "highlights": reasons[:4],
-            }
-        )
-
-    best = sorted(scored, key=lambda x: x["score"], reverse=True)[:5]
-    caution = sorted(scored, key=lambda x: x["score"])[:3]
+    scored = [_score_electional_day(base + timedelta(days=offset), tz_name, natal_primary) for offset in range(1, span + 1)]
     return {
         "topic": topic,
         "person": natal_chart["name"] if natal_chart else "General",
         "window": f"{base.isoformat()} (+{span} days)",
-        "best_windows": best,
-        "days_to_avoid": caution,
+        "best_windows": sorted(scored, key=lambda x: x["score"], reverse=True)[:5],
+        "days_to_avoid": sorted(scored, key=lambda x: x["score"])[:3],
     }

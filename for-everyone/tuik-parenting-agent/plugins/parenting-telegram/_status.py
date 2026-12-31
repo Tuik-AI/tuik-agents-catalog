@@ -5,6 +5,7 @@ from __future__ import annotations
 import asyncio
 import contextlib
 import time
+import unicodedata
 from typing import Any
 
 from . import _i18n as i18n
@@ -35,12 +36,20 @@ def _steps_for(chat_id: str) -> tuple[str, ...]:
     return i18n.status_steps(runtime.CHAT_LANG_HINT.get(chat_id, ""))
 
 
+def _with_loading_emoji(text: str) -> str:
+    clean = (text or "").strip()
+    if not clean:
+        return "⏳"
+    return clean if unicodedata.category(clean[0]) == "So" else f"⏳ {clean}"
+
+
 def _format_heartbeat_text(base_phase: str, elapsed_s: float, chat_id: str = "") -> str:
     lang = runtime.CHAT_LANG_HINT.get(chat_id, "")
-    stem = (base_phase or _steps_for(chat_id)[0]).rstrip(".… ").strip() or _steps_for(chat_id)[0]
+    stem = _with_loading_emoji((base_phase or _steps_for(chat_id)[0]).rstrip(".… ").strip() or _steps_for(chat_id)[0])
+    inner_icon = "" if "⏳" in stem else "⏳ "
     if elapsed_s < 60.0:
-        return f"{stem} ({i18n.t('heartbeat_short', lang)})…"
-    return f"{stem} ({format_elapsed(elapsed_s)} {i18n.t('heartbeat_long', lang)})…"
+        return f"{stem} ({inner_icon}{i18n.t('heartbeat_short', lang)})…"
+    return f"{stem} ({inner_icon}{format_elapsed(elapsed_s)} {i18n.t('heartbeat_long', lang)})…"
 
 
 def mark_tool_started(chat_id: str) -> None:
@@ -173,13 +182,24 @@ def _is_status_active(chat_id: str, generation: int) -> bool:
     return bool(chat_id) and runtime.STATUS_GEN.get(chat_id) == generation and runtime.TURN_PHASE.get(chat_id) == "tools"
 
 
+def _status_timed_out(chat_id: str, now: float, started_at: float) -> bool:
+    elapsed = now - started_at
+    idle_s = now - runtime.STATUS_LAST_ACTIVITY.get(chat_id, started_at)
+    in_flight = runtime.IN_FLIGHT_TOOLS.get(chat_id, 0)
+    return (
+        elapsed >= STATUS_MAX_TOTAL_S
+        or (in_flight <= 0 and idle_s >= STATUS_IDLE_HOLD_S)
+        or (in_flight > 0 and idle_s >= STATUS_TOOL_STALL_S)
+    )
+
+
 async def _send_initial_status_msg(target: Any, chat_id: str, generation: int) -> tuple[Any, Any, int]:
     bot = telegram_bot_for(target)
     if bot is None or not hasattr(bot, "send_message"):
         return None, None, 0
     target_id = _chat_target(chat_id)
     steps = _steps_for(chat_id)
-    initial_text = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[0]
+    initial_text = _with_loading_emoji(runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[0])
     try:
         message = await bot.send_message(chat_id=target_id, text=initial_text)
     except Exception:
@@ -188,8 +208,8 @@ async def _send_initial_status_msg(target: Any, chat_id: str, generation: int) -
     if msg_id:
         runtime.ACTIVE_STATUS_MSG[chat_id] = (msg_id, generation)
         latest_label = runtime.CURRENT_TOOL_LABEL.get(chat_id)
-        if latest_label and latest_label != initial_text:
-            await _edit_status(bot, target_id, msg_id, latest_label)
+        if latest_label and _with_loading_emoji(latest_label) != initial_text:
+            await _edit_status(bot, target_id, msg_id, _with_loading_emoji(latest_label))
     return bot, target_id, msg_id
 
 
@@ -209,35 +229,23 @@ async def _poll_fallback_status(
         if not _is_status_active(chat_id, generation):
             return
         now = time.monotonic()
-        elapsed = now - started_at
-        last_act = runtime.STATUS_LAST_ACTIVITY.get(chat_id, started_at)
-        idle_s = now - last_act
-        in_flight = runtime.IN_FLIGHT_TOOLS.get(chat_id, 0)
-        if (
-            elapsed >= STATUS_MAX_TOTAL_S
-            or (in_flight <= 0 and idle_s >= STATUS_IDLE_HOLD_S)
-            or (in_flight > 0 and idle_s >= STATUS_TOOL_STALL_S)
-        ):
+        if _status_timed_out(chat_id, now, started_at):
             return
         send_action = getattr(bot, "send_chat_action", None)
         if callable(send_action):
             with contextlib.suppress(Exception):
                 await send_action(chat_id=target_id, action="typing")
+        if not msg_id:
+            continue
         steps = _steps_for(chat_id)
-        can_step = (
-            msg_id
-            and chat_id not in runtime.CURRENT_TOOL_LABEL
-            and fallback_idx < len(steps)
-            and now - last_fallback_edit >= STATUS_EDIT_INTERVAL_S
-        )
-        if can_step:
-            await _edit_status(bot, target_id, msg_id, steps[fallback_idx])
+        if chat_id not in runtime.CURRENT_TOOL_LABEL and fallback_idx < len(steps) and now - last_fallback_edit >= STATUS_EDIT_INTERVAL_S:
+            await _edit_status(bot, target_id, msg_id, _with_loading_emoji(steps[fallback_idx]))
             fallback_idx += 1
             last_fallback_edit = now
             last_heartbeat_edit = now
-        elif msg_id and elapsed >= STATUS_HEARTBEAT_S and (now - last_heartbeat_edit) >= STATUS_HEARTBEAT_S:
+        elif (now - started_at) >= STATUS_HEARTBEAT_S and (now - last_heartbeat_edit) >= STATUS_HEARTBEAT_S:
             base_label = runtime.CURRENT_TOOL_LABEL.get(chat_id) or steps[min(fallback_idx - 1, len(steps) - 1)]
-            await _edit_status(bot, target_id, msg_id, _format_heartbeat_text(base_label, elapsed, chat_id))
+            await _edit_status(bot, target_id, msg_id, _format_heartbeat_text(base_label, now - started_at, chat_id))
             last_heartbeat_edit = now
 
 
@@ -268,10 +276,11 @@ def update_status_label(chat_id: str, label: str) -> None:
     if not chat_id or not label:
         return
     touch_status_activity(chat_id)
+    rendered = _with_loading_emoji(label)
     prev_label = runtime.CURRENT_TOOL_LABEL.get(chat_id)
-    runtime.CURRENT_TOOL_LABEL[chat_id] = label
+    runtime.CURRENT_TOOL_LABEL[chat_id] = rendered
     active = runtime.ACTIVE_STATUS_MSG.get(chat_id)
-    if not active or prev_label == label:
+    if not active or prev_label == rendered:
         return
     msg_id, generation = active
     if runtime.STATUS_GEN.get(chat_id) != generation or not msg_id:
@@ -279,7 +288,7 @@ def update_status_label(chat_id: str, label: str) -> None:
     bot = telegram_bot_for(chat_id)
     if bot is None:
         return
-    _schedule_coro(_edit_status(bot, _chat_target(chat_id), msg_id, label))
+    _schedule_coro(_edit_status(bot, _chat_target(chat_id), msg_id, rendered))
 
 
 async def _edit_status(bot: Any, target: Any, msg_id: int, label: str) -> None:
@@ -333,6 +342,10 @@ def start_slow_status(target: Any, metadata: dict[str, Any] | None = None) -> No
         return
     if time.monotonic() < runtime.SKIP_TYPING_UNTIL.get(chat_id, 0.0):
         return
+    existing = runtime.PENDING_STATUS_TASKS.get(chat_id)
+    if existing is not None and not existing.done() and runtime.TURN_PHASE.get(chat_id) == "tools":
+        runtime.STATUS_LAST_ACTIVITY[chat_id] = time.monotonic()
+        return
     prev = runtime.PENDING_STATUS_TASKS.pop(chat_id, None)
     if prev is not None:
         _cancel_task_safe(prev)
@@ -343,3 +356,7 @@ def start_slow_status(target: Any, metadata: dict[str, Any] | None = None) -> No
     runtime.IN_FLIGHT_TOOLS[chat_id] = 0
     generation = _bump_generation(chat_id)
     runtime.PENDING_STATUS_TASKS[chat_id] = loop.create_task(_status_loop(target, generation))
+
+
+async def stop_live_status(_adapter: Any, chat_id: str, **_kwargs: Any) -> None:
+    suppress_slow_status(chat_id)

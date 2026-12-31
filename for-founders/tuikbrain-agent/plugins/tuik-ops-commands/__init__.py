@@ -25,6 +25,7 @@ import sys
 import time
 import urllib.parse
 import urllib.request
+import weakref
 from pathlib import Path
 from typing import Any
 
@@ -77,21 +78,20 @@ _OWNER_ENV_KEYS = (
     "LEAD_SOURCING_OWNER_IDS",
     "RECRUITER_OWNER_IDS",
     "PM_AGENT_OWNER_IDS",
-    "FOLLOWUP_OWNER_IDS",
     "TUIK_OWNER_IDS",
 )
 _NO_BUTTONS_META = {
     "_pm_no_buttons": True,
-    "_fu_no_buttons": True,
     "_ls_no_buttons": True,
     "_rc_no_buttons": True,
+    "skip_buttons": True,
 }
 
 _OR_CACHE: dict[str, Any] = {"ts": 0.0, "data": None}
 _OR_CACHE_TTL = 30.0
 _SLACK_CLIENT_REF: Any = None
-_WIRED_TG_APPS: set[int] = set()
-_WIRED_SLACK_APPS: set[int] = set()
+_WIRED_TG_APPS: weakref.WeakSet[Any] = weakref.WeakSet()
+_WIRED_SLACK_APPS: weakref.WeakSet[Any] = weakref.WeakSet()
 _PROFILE_TAG = re.sub(r"[^a-z0-9_-]", "", PROFILE_HOME.name.lower())[:24] or "agent"
 _CB_PREFIX = f"tuik_ops:{_PROFILE_TAG}:"
 _SLACK_MENTION_PREFIX_RE = re.compile(r"^(?:<@[A-Z0-9]+>\s*)+")
@@ -176,15 +176,17 @@ def _load_yaml_config() -> dict[str, Any]:
     except OSError:
         return {}
     try:
-        import yaml  # type: ignore[import-untyped]
-
-        return yaml.safe_load(raw) or {}
-    except ImportError:
-        pass
-    try:
         from ruamel.yaml import YAML  # type: ignore[import-untyped]
 
         return YAML(typ="safe").load(raw) or {}
+    except ImportError:
+        pass
+    except Exception:
+        return {}
+    try:
+        import yaml  # type: ignore[import-untyped]
+
+        return yaml.safe_load(raw) or {}
     except Exception:
         return {}
 
@@ -318,7 +320,7 @@ def _agent_display_name() -> str:
             return str(tg_name).strip()
     except Exception as exc:
         logger.debug("Failed reading bot_name from config.yaml: %s", exc)
-    for env_key in ("FOLLOWUP_BOT_NAME", "RECRUITER_AGENT_NAME"):
+    for env_key in ("RECRUITER_AGENT_NAME", "LEAD_SOURCING_AGENT_NAME", "PM_AGENT_NAME"):
         if name := _read_env_value(env_key):
             return name
     return PROFILE_HOME.name.replace("-", " ").title()
@@ -953,29 +955,124 @@ async def _handle_keys_command(
     return {"action": "skip", "reason": "tuik_ops_keys_menu"}
 
 
-def _extract_billing_request(event: Any, gateway: Any) -> dict[str, Any] | None:
-    resolved = _resolve_event_source_and_platform(event, gateway)
-    if resolved is None:
+async def _dispatch_billing_command(
+    *,
+    platform: str,
+    gateway: Any,
+    source: Any,
+    adapter: Any,
+    chat_id: str,
+    thread_ts: str | None,
+    user_id: str,
+    args: str,
+    fb_lang: str | None,
+) -> dict[str, Any] | None:
+    if not _is_billing_admin(platform, user_id):
+        return await _send_admin_denied(
+            gateway,
+            source,
+            platform,
+            adapter,
+            chat_id,
+            thread_ts,
+            msg_key="billing_admin_only",
+            reason="tuik_ops_billing_admin_only",
+            fallback_lang=fb_lang,
+        )
+    period = parse_billing_period(args)
+    if platform == "telegram":
+        text_html = await asyncio.to_thread(render_billing, period, fmt="telegram", fallback_lang=fb_lang)
+        sent = await _send_telegram_card(adapter, chat_id, text_html, _billing_telegram_markup(period, fallback_lang=fb_lang))
+    else:
+        text_md = await asyncio.to_thread(render_billing, period, fmt="slack", fallback_lang=fb_lang)
+        sent = await _send_slack_card(adapter, chat_id, thread_ts, text_md, _billing_slack_blocks(text_md, period, fallback_lang=fb_lang))
+    return {"action": "skip", "reason": "tuik_ops_billing"} if sent else None
+
+
+async def _dispatch_pending_key_reply(
+    *,
+    platform: str,
+    adapter: Any,
+    chat_id: str,
+    thread_ts: str | None,
+    user_id: str,
+    raw_text: str,
+    pending_prov: str,
+    msg_id: Any,
+    fb_lang: str | None,
+) -> dict[str, Any] | None:
+    if not _is_billing_admin(platform, user_id) or not _keys_mod.is_provider_allowed(PROFILE_HOME, pending_prov):
+        _keys_mod.clear_pending_key(platform, chat_id, user_id)
         return None
-    source, platform, platform_obj, cmd, args = resolved
-    if cmd not in ("billing", "credits"):
+    parsed_reply = _keys_mod.parse_pending_key_reply(raw_text, pending_prov, profile_home=PROFILE_HOME)
+    act = parsed_reply.get("action")
+    if act == "save":
+        return await _validate_and_save_key_reply(
+            platform=platform,
+            adapter=adapter,
+            chat_id=chat_id,
+            thread_ts=thread_ts,
+            user_id=user_id,
+            provider_key=str(parsed_reply["provider"]),
+            raw_value=str(parsed_reply["value"]),
+            message_id=msg_id,
+            fallback_lang=fb_lang,
+        )
+    _keys_mod.clear_pending_key(platform, chat_id, user_id)
+    if act not in {"cancel", "refuse_remove", "disallowed"}:
         return None
-    user_id = str(getattr(source, "user_id", "") or "")
-    if not _is_gateway_user_authorized(gateway, source, platform, user_id):
+    await _stop_sibling_guard_status_and_scrub(adapter, chat_id, thread_ts)
+    if act == "cancel":
+        await _send_keys_text(platform, adapter, chat_id, thread_ts, _i18n.t("keys_cancelled", fallback_lang=fb_lang))
+        return {"action": "skip", "reason": "tuik_ops_key_cancelled"}
+    if act == "refuse_remove":
+        refusal = _keys_mod.get_remove_refusal_text(fallback_lang=fb_lang)
+        msg = html.escape(refusal) if platform == "telegram" else refusal
+        await _send_keys_text(platform, adapter, chat_id, thread_ts, msg)
+        return {"action": "skip", "reason": "tuik_ops_key_remove_refused"}
+    await _try_delete_user_key_message(platform, adapter, chat_id, msg_id)
+    prefix = _i18n.t("keys_provider_not_supported", fallback_lang=fb_lang, label=parsed_reply.get("raw", ""))
+    await _send_keys_menu(
+        platform=platform,
+        adapter=adapter,
+        chat_id=chat_id,
+        thread_ts=thread_ts,
+        prefix=prefix,
+        fallback_lang=fb_lang,
+    )
+    return {"action": "skip", "reason": "tuik_ops_key_disallowed"}
+
+
+async def _dispatch_direct_key_paste(
+    *,
+    platform: str,
+    adapter: Any,
+    chat_id: str,
+    thread_ts: str | None,
+    user_id: str,
+    raw_text: str,
+    msg_id: Any,
+    fb_lang: str | None,
+) -> dict[str, Any] | None:
+    if not _is_billing_admin(platform, user_id):
         return None
-    chat_id = str(getattr(source, "chat_id", "") or "")
-    adapter = _resolve_gateway_adapter(gateway, source, platform_obj, platform) if chat_id else None
-    if adapter is None:
+    direct = _keys_mod.detect_unambiguous_prefix(raw_text, profile_home=PROFILE_HOME)
+    if direct is None and not _is_profile_pending_oauth_active(chat_id):
+        direct = _keys_mod.detect_direct_key_paste(raw_text, profile_home=PROFILE_HOME)
+    if direct is None:
         return None
-    return {
-        "source": source,
-        "platform": platform,
-        "user_id": user_id,
-        "chat_id": chat_id,
-        "thread_ts": _compute_thread_ts(platform, chat_id, source, event),
-        "adapter": adapter,
-        "args": args,
-    }
+    prov_key, secret_val = direct
+    return await _validate_and_save_key_reply(
+        platform=platform,
+        adapter=adapter,
+        chat_id=chat_id,
+        thread_ts=thread_ts,
+        user_id=user_id,
+        provider_key=prov_key,
+        raw_value=secret_val,
+        message_id=msg_id,
+        fallback_lang=fb_lang,
+    )
 
 
 async def _handle_pre_gateway_dispatch(event: Any = None, gateway: Any = None, **_kw: Any):
@@ -994,117 +1091,32 @@ async def _handle_pre_gateway_dispatch(event: Any = None, gateway: Any = None, *
     msg_id = getattr(event, "message_id", None)
     fb_lang = _event_fallback_lang(event)
 
-    # 1. /credits and /billing (admin-gated on BOTH Telegram and Slack)
     if cmd in ("billing", "credits"):
-        if not _is_billing_admin(platform, user_id):
-            return await _send_admin_denied(
-                gateway,
-                source,
-                platform,
-                adapter,
-                chat_id,
-                thread_ts,
-                msg_key="billing_admin_only",
-                reason="tuik_ops_billing_admin_only",
-                fallback_lang=fb_lang,
-            )
-        period = parse_billing_period(args)
-        if platform == "telegram":
-            text_html = await asyncio.to_thread(render_billing, period, fmt="telegram", fallback_lang=fb_lang)
-            sent = await _send_telegram_card(adapter, chat_id, text_html, _billing_telegram_markup(period, fallback_lang=fb_lang))
-        else:
-            text_md = await asyncio.to_thread(render_billing, period, fmt="slack", fallback_lang=fb_lang)
-            sent = await _send_slack_card(adapter, chat_id, thread_ts, text_md, _billing_slack_blocks(text_md, period, fallback_lang=fb_lang))
-        return {"action": "skip", "reason": "tuik_ops_billing"} if sent else None
-
-    # 2. /keys, /key, /apikey, /apikeys
+        return await _dispatch_billing_command(
+            platform=platform, gateway=gateway, source=source, adapter=adapter,
+            chat_id=chat_id, thread_ts=thread_ts, user_id=user_id, args=args, fb_lang=fb_lang,
+        )
     if cmd in _KEYS_COMMANDS:
         return await _handle_keys_command(
-            platform=platform,
-            gateway=gateway,
-            source=source,
-            adapter=adapter,
-            chat_id=chat_id,
-            thread_ts=thread_ts,
-            user_id=user_id,
-            raw_args=args,
-            message_id=msg_id,
-            fallback_lang=fb_lang,
+            platform=platform, gateway=gateway, source=source, adapter=adapter,
+            chat_id=chat_id, thread_ts=thread_ts, user_id=user_id, raw_args=args,
+            message_id=msg_id, fallback_lang=fb_lang,
         )
 
-    # 3. Non-slash messages: pending key prompt OR direct key paste (owner/admin only, before chat model!)
     raw_text = _SLACK_MENTION_PREFIX_RE.sub("", (getattr(event, "text", "") or "").strip()).strip()
     if not raw_text or raw_text.startswith("/"):
         return None
 
     pending_prov = _keys_mod.get_pending_key(platform, chat_id, user_id)
     if pending_prov:
-        if not _is_billing_admin(platform, user_id) or not _keys_mod.is_provider_allowed(PROFILE_HOME, pending_prov):
-            _keys_mod.clear_pending_key(platform, chat_id, user_id)
-            return None
-        parsed_reply = _keys_mod.parse_pending_key_reply(raw_text, pending_prov, profile_home=PROFILE_HOME)
-        act = parsed_reply.get("action")
-        if act == "cancel":
-            _keys_mod.clear_pending_key(platform, chat_id, user_id)
-            await _stop_sibling_guard_status_and_scrub(adapter, chat_id, thread_ts)
-            await _send_keys_text(platform, adapter, chat_id, thread_ts, _i18n.t("keys_cancelled", fallback_lang=fb_lang))
-            return {"action": "skip", "reason": "tuik_ops_key_cancelled"}
-        if act == "refuse_remove":
-            _keys_mod.clear_pending_key(platform, chat_id, user_id)
-            await _stop_sibling_guard_status_and_scrub(adapter, chat_id, thread_ts)
-            refusal = _keys_mod.get_remove_refusal_text(fallback_lang=fb_lang)
-            msg = html.escape(refusal) if platform == "telegram" else refusal
-            await _send_keys_text(platform, adapter, chat_id, thread_ts, msg)
-            return {"action": "skip", "reason": "tuik_ops_key_remove_refused"}
-        if act == "disallowed":
-            _keys_mod.clear_pending_key(platform, chat_id, user_id)
-            await _stop_sibling_guard_status_and_scrub(adapter, chat_id, thread_ts)
-            await _try_delete_user_key_message(platform, adapter, chat_id, msg_id)
-            prefix = _i18n.t("keys_provider_not_supported", fallback_lang=fb_lang, label=parsed_reply.get("raw", ""))
-            await _send_keys_menu(
-                platform=platform,
-                adapter=adapter,
-                chat_id=chat_id,
-                thread_ts=thread_ts,
-                prefix=prefix,
-                fallback_lang=fb_lang,
-            )
-            return {"action": "skip", "reason": "tuik_ops_key_disallowed"}
-        if act == "save":
-            return await _validate_and_save_key_reply(
-                platform=platform,
-                adapter=adapter,
-                chat_id=chat_id,
-                thread_ts=thread_ts,
-                user_id=user_id,
-                provider_key=str(parsed_reply["provider"]),
-                raw_value=str(parsed_reply["value"]),
-                message_id=msg_id,
-                fallback_lang=fb_lang,
-            )
-        # User asked an unrelated question -> clear pending state silently and continue normal chat
-        _keys_mod.clear_pending_key(platform, chat_id, user_id)
-        return None
-
-    # Direct paste in chat without slash command (strictly scoped to this agent's allowed providers)
-    if _is_billing_admin(platform, user_id):
-        direct = _keys_mod.detect_unambiguous_prefix(raw_text, profile_home=PROFILE_HOME)
-        if direct is None and not _is_profile_pending_oauth_active(chat_id):
-            direct = _keys_mod.detect_direct_key_paste(raw_text, profile_home=PROFILE_HOME)
-        if direct is not None:
-            prov_key, secret_val = direct
-            return await _validate_and_save_key_reply(
-                platform=platform,
-                adapter=adapter,
-                chat_id=chat_id,
-                thread_ts=thread_ts,
-                user_id=user_id,
-                provider_key=prov_key,
-                raw_value=secret_val,
-                message_id=msg_id,
-                fallback_lang=fb_lang,
-            )
-    return None
+        return await _dispatch_pending_key_reply(
+            platform=platform, adapter=adapter, chat_id=chat_id, thread_ts=thread_ts,
+            user_id=user_id, raw_text=raw_text, pending_prov=pending_prov, msg_id=msg_id, fb_lang=fb_lang,
+        )
+    return await _dispatch_direct_key_paste(
+        platform=platform, adapter=adapter, chat_id=chat_id, thread_ts=thread_ts,
+        user_id=user_id, raw_text=raw_text, msg_id=msg_id, fb_lang=fb_lang,
+    )
 
 
 # ── Interactive Callbacks (Telegram + Slack) ──────────────────────────────────────────────────
@@ -1189,6 +1201,25 @@ async def _handle_tg_billing_cb(update: Any, _context: Any) -> None:
         )
 
 
+def _is_app_wired(app: Any, registry: weakref.WeakSet[Any], attr: str) -> bool:
+    try:
+        if app in registry:
+            return True
+    except TypeError:
+        pass
+    return bool(getattr(app, attr, False))
+
+
+def _mark_app_wired(app: Any, registry: weakref.WeakSet[Any], attr: str) -> None:
+    try:
+        registry.add(app)
+        return
+    except TypeError:
+        pass
+    with contextlib.suppress(AttributeError, TypeError):
+        setattr(app, attr, True)
+
+
 def _wire_telegram_callbacks(app: Any, adapter: Any = None) -> None:
     tg_app = app if hasattr(app, "add_handler") else (
         getattr(adapter, "_app", None)
@@ -1196,14 +1227,14 @@ def _wire_telegram_callbacks(app: Any, adapter: Any = None) -> None:
         or getattr(app, "_app", None)
         or getattr(app, "app", None)
     )
-    if tg_app is None or id(tg_app) in _WIRED_TG_APPS:
+    if tg_app is None or _is_app_wired(tg_app, _WIRED_TG_APPS, "_tuik_ops_tg_wired"):
         return
     try:
         from telegram.ext import CallbackQueryHandler
     except Exception:
         return
     tg_app.add_handler(CallbackQueryHandler(_handle_tg_billing_cb, pattern=rf"^{re.escape(_CB_PREFIX)}"), group=-1)
-    _WIRED_TG_APPS.add(id(tg_app))
+    _mark_app_wired(tg_app, _WIRED_TG_APPS, "_tuik_ops_tg_wired")
 
 
 def _wire_slack_client(app: Any, adapter: Any = None) -> None:
@@ -1214,9 +1245,9 @@ def _wire_slack_client(app: Any, adapter: Any = None) -> None:
         or getattr(adapter, "client", None)
         or _SLACK_CLIENT_REF
     )
-    if app is None or id(app) in _WIRED_SLACK_APPS or not callable(getattr(app, "view", None)):
+    if app is None or _is_app_wired(app, _WIRED_SLACK_APPS, "_tuik_ops_slack_wired") or not callable(getattr(app, "view", None)):
         return
-    _WIRED_SLACK_APPS.add(id(app))
+    _mark_app_wired(app, _WIRED_SLACK_APPS, "_tuik_ops_slack_wired")
 
     @app.view(f"{_CB_PREFIX}key_modal")
     async def _on_slack_key_modal_submit(ack: Any, body: Any, view: Any, client: Any = None) -> None:

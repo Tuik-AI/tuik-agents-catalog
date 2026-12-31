@@ -82,10 +82,12 @@ _STT_ECHO_RE = re.compile(r'^\s*(?:🎙️|🎙|🎤)\s+["“].+["”]\s*$')
 
 _SECRET_RE = re.compile(
     r"(?:sk-or-v1-[A-Za-z0-9_-]{12,}|sk-ant-[A-Za-z0-9_-]{12,}|"
+    r"sk-proj-[A-Za-z0-9_-]{20,}|AIzaSy[A-Za-z0-9_-]{20,}|"
+    r"\b(?:AKIA|ASIA)[0-9A-Z]{16}\b|"
     r"treg_(?=[A-Za-z0-9_-]*[0-9])[A-Za-z0-9_-]{12,}|"
     r"ck_[A-Za-z0-9_-]{14,}|ak_[A-Za-z0-9_-]{14,}|"
     r"xox[abprs]-[A-Za-z0-9-]{14,}|xapp-\d+-[A-Za-z0-9-]{14,}|"
-    r"gh[po]_[A-Za-z0-9]{20,}|"
+    r"gh[ops]_[A-Za-z0-9]{20,}|github_pat_[A-Za-z0-9_]{20,}|"
     r"\b\d{8,12}:AA[A-Za-z0-9_-]{20,}\b|"
     r"Bearer\s+[A-Za-z0-9._-]{24,}|"
     r"-----BEGIN (?:RSA |EC |OPENSSH |)PRIVATE KEY-----)"
@@ -206,6 +208,8 @@ def _is_safe_media_line(line: str) -> bool:
     try:
         resolved = p.resolve()
     except OSError:
+        return False
+    if resolved.name.lower() in _DENIED_MEDIA_NAMES or resolved.suffix.lower() not in _SAFE_MEDIA_EXTS:
         return False
     for root in _SAFE_MEDIA_ROOTS:
         try:
@@ -419,6 +423,17 @@ def _credits_fallback_text(text: str, lang: str = "") -> str:
     )
 
 
+def _has_deterministic_leak_signal(text: str) -> bool:
+    return bool(
+        _SECRET_RE.search(text)
+        or _LEAK_DEFENSE_RE.search(text)
+        or _MEDIA_LINE_RE.search(text)
+        or _INTERNAL_IDS_RE.search(text)
+        or _WORKSPACE_SETTINGS_RE.search(text)
+        or SELF_DISCLOSURE_FALLBACK_RE.search(text)
+    )
+
+
 def sanitize_outbound_text(
     text: str,
     user_message: str = "",
@@ -429,7 +444,7 @@ def sanitize_outbound_text(
     """Scrub secrets, internal paths/tool IDs, and Option A self-disclosure while preserving safe URLs."""
     if not text:
         return ""
-    if _is_static_safe_reply(text):
+    if len(text) <= 2500 and _is_static_safe_reply(text) and not _has_deterministic_leak_signal(text):
         return text
     rewritten_reset = rewrite_session_reset_banner(text, lang=lang)
     if rewritten_reset is not None:

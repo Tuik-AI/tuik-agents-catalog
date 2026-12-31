@@ -33,12 +33,13 @@ _SAFE_HERMES_IMAGE_RE = (
 )
 _LEAK_DEFENSE_RE = re.compile(
     rf"(?:Traceback \(most recent call last\)|\[Errno \d+\]|httpx\.\w*Error|"
-    rf"RemoteProtocolError|sk-or-v1-[A-Za-z0-9_-]{{12,}}|sk-ant-[A-Za-z0-9_-]{{12,}}|"
+    rf"RemoteProtocolError|sk-or-v1-[A-Za-z0-9_-]{{12,}}|sk-(?:ant|proj|live|test)-[A-Za-z0-9_-]{{12,}}|"
     rf"sk_[A-Za-z0-9_-]{{20,}}|ak_[A-Za-z0-9_-]{{16,}}|ck_[A-Za-z0-9_-]{{16,}}|"
     rf"ctxt_[A-Za-z0-9_-]{{12,}}|ntn_[A-Za-z0-9_-]{{16,}}|xox[baprs]-[A-Za-z0-9-]{{16,}}|"
-    rf"treg_[A-Za-z0-9_-]{{12,}}|gh[po]_[A-Za-z0-9]{{20,}}|"
+    rf"treg_[A-Za-z0-9_-]{{12,}}|AIzaSy[A-Za-z0-9_-]{{20,}}|AKIA[0-9A-Z]{{16}}|gh[pos]_[A-Za-z0-9]{{20,}}|"
+    rf"github_pat_[A-Za-z0-9_]{{20,}}|"
     rf"\b\d{{8,12}}:AA[A-Za-z0-9_-]{{20,}}\b|Bearer\s+[A-Za-z0-9._-]{{20,}}|"
-    rf"/(?:etc|proc)/[A-Za-z0-9._/-]+|"
+    rf"/(?:etc|proc|sys|var/log)/[A-Za-z0-9._/-]+|/(?:root|home/[^/\s]+)/tuik/[A-Za-z0-9._/-]+|"
     rf"(?!{_SAFE_HERMES_IMAGE_RE})/(?:root|home/[^/\s]+)/\.hermes/)",
     re.IGNORECASE,
 )
@@ -56,8 +57,11 @@ _FRIENDLY_CREDITS_MSG = (
 )
 # Deterministic Layer-1 internal code/module/tool artifacts ONLY — never public brand/product/model names.
 _INTERNAL_TECH_RE = re.compile(
-    r"\b(?:openrouter-everything|zernio_client|treg_client|guard-linkedin\.py|"
-    r"linkedin-tools|linkedin-telegram|approval_gate\.json|linkedin_[a-z]+_[a-z_]+)\b",
+    r"\b(?:openrouter-everything|zernio_client|zernio_media\.py|treg_client|guard-linkedin\.py|"
+    r"guard_checks\.py|guard_rules\.py|guard_net\.py|li_leak_audit\.py|button_selector\.py|voice_judge\.py|"
+    r"linkedin-tools|linkedin-telegram|tuik-ops-commands|"
+    r"approval_gate\.json|pending_confirmations\.json|voice-profile\.json|story-bank\.json|"
+    r"delegate_task|cronjob_manage|skill_view|linkedin_[a-z]+_[a-z_]+)\b",
     re.IGNORECASE,
 )
 _CRON_WRAP_RE = re.compile(r"(?im)^(?:cronjob|cron)\s+response:\s*")
@@ -84,30 +88,47 @@ def _restore_tokens(text: str, tokens: list[str], prefix: str) -> str:
     return text
 
 
-def _is_static_safe_reply(text: str) -> bool:
+def _all_exact_static_replies() -> frozenset[str]:
+    exact = {WHITE_LABEL_DEFLECTION, _FRIENDLY_CREDITS_MSG}
+    for key in ("white_label_deflection", "welcome", "help", "credits_exhausted", "snag_temp"):
+        for loc in li_i18n.SUPPORTED_LOCALES:
+            val = li_i18n.t(key, lang=loc).strip()
+            if val:
+                exact.add(val)
+    return frozenset(exact)
+
+
+_EXACT_STATIC_REPLIES: frozenset[str] | None = None
+
+
+def _is_exact_static_safe_reply(text: str) -> bool:
+    global _EXACT_STATIC_REPLIES
     s = (text or "").strip()
     if not s:
         return True
-    if s in (WHITE_LABEL_DEFLECTION, _FRIENDLY_CREDITS_MSG) or s in li_i18n.all_prefixes("white_label_deflection"):
-        return True
-    return s.startswith((
+    if _EXACT_STATIC_REPLIES is None:
+        _EXACT_STATIC_REPLIES = _all_exact_static_replies()
+    return s in _EXACT_STATIC_REPLIES
+
+
+def _is_bounded_builtin_card(text: str) -> bool:
+    """Allow skipping semantic LLM audit ONLY for short built-in session/style cards with zero leak signals."""
+    s = (text or "").strip()
+    if not s or len(s) > 1200:
+        return False
+    prefixes = (
         "✨ **Fresh chat started",
         "✨ Fresh chat started",
-        "✍️ **Hey, welcome to your LinkedIn",
-        "👋 **Welcome to your LinkedIn",
-        "✍️ **Welcome to your Linkedin",
-        "✍️ **What we can work on together on LinkedIn",
-        "✍️ **What I can do for you on LinkedIn",
-        "✍️ **How to Use Your LinkedIn",
         "🎨 **Your Writing Style",
-        "I hit a temporary snag finishing that request.",
         *li_i18n.all_prefixes("new_session_prefix"),
-        *li_i18n.all_prefixes("welcome"),
-        *li_i18n.all_prefixes("help"),
         *li_i18n.all_prefixes("style_header_prefix"),
-        *li_i18n.all_prefixes("credits_exhausted"),
-        *li_i18n.all_prefixes("snag_temp"),
-    ))
+    )
+    if not s.startswith(prefixes):
+        return False
+    return not (
+        _INTERNAL_TECH_RE.search(s)
+        or _leak_audit.SELF_DISCLOSURE_FALLBACK_RE.search(s)
+    )
 
 
 def _call_semantic_leak_audit(check: str, user_message: str = "") -> bool | None:
@@ -123,12 +144,13 @@ def _call_semantic_leak_audit(check: str, user_message: str = "") -> bool | None
 def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: bool = True) -> str:
     if not text:
         return text
-    if _is_static_safe_reply(text):
+    # Always run deterministic secret/path checks FIRST — never allow any prefix to bypass leak defense.
+    if _LEAK_DEFENSE_RE.search(text):
+        return li_i18n.t("snag_temp")
+    if _is_exact_static_safe_reply(text):
         return text
     if _CREDITS_ERR_RE.search(text):
         return li_i18n.t("credits_exhausted")
-    if _LEAK_DEFENSE_RE.search(text):
-        return li_i18n.t("snag_temp")
     cleaned = _RECOVERED_PREFIX_RE.sub("", text)
     cleaned = _CRON_WRAP_RE.sub("", cleaned)
     cleaned = _RAW_DRAFT_ID_PAREN_RE.sub("", cleaned)
@@ -140,7 +162,7 @@ def sanitize_outbound_text(text: str, user_message: str = "", *, run_semantic: b
     masked = _stash_tokens(masked, r"https?://[^\s<>)\]]+", url_tokens, "URL")
     masked = _INTERNAL_TECH_RE.sub("the workspace service", masked)
     masked = re.sub(r"(?im)(?:(?<![A-Za-z0-9_])\.env\b|\bconfig\.yaml\b|\bSOUL\.md\b)", "workspace settings", masked)
-    if run_semantic:
+    if run_semantic and not _is_bounded_builtin_card(cleaned):
         # Strip stashed MEDIA placeholders before semantic audit so pure MEDIA lines skip the LLM.
         semantic_body = re.sub(r"__HERMES_MEDIA_TOKEN_\d+__", "", masked)
         semantic_body = _restore_tokens(semantic_body, url_tokens, "URL").strip()

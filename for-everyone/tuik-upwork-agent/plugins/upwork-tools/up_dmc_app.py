@@ -19,6 +19,7 @@ import os
 from pathlib import Path
 import signal
 import sys
+import tempfile
 import threading
 import time
 from typing import Any
@@ -881,28 +882,21 @@ def _norm_clients_breakdown(raw: dict[str, Any], out: dict[str, Any]) -> None:
     )
 
 
-def _norm_competitors_data(raw: dict[str, Any], base: dict[str, Any], out: dict[str, Any]) -> None:
-    ov = out["overview"]
-    cd_in = raw.get("competitors_data") if isinstance(raw.get("competitors_data"), dict) else {}
-    cd = out["competitors_data"]
-    cd["niche"] = _clean_text(cd_in.get("niche") or raw.get("niche"), "")
-    cd["your_rate"] = _safe_float(cd_in.get("your_rate"), ov["listed_hourly_rate"])
-    cd["rate_low"] = _safe_float(cd_in.get("rate_low", cd_in.get("niche_low_rate")), 0.0)
-    cd["rate_typical"] = _safe_float(cd_in.get("rate_typical", cd_in.get("niche_typical_rate")), 0.0)
-    cd["rate_top"] = _safe_float(cd_in.get("rate_top", cd_in.get("niche_top_rate")), 0.0)
-    cd["rate_position_note"] = _clean_text(cd_in.get("rate_position_note"), base["competitors_data"]["rate_position_note"])
-    raw_filter_summary = _clean_text(cd_in.get("filter_summary"), "")
-    raw_filter_pills = cd_in.get("filter_pills")
-    if isinstance(raw_filter_pills, list):
-        filter_pills = [_clean_text(p) for p in raw_filter_pills if _clean_text(p)]
-    elif raw_filter_summary:
-        filter_pills = [_clean_text(p) for p in raw_filter_summary.split(" · ") if _clean_text(p)]
+def _norm_competitor_filter_pills(cd_in: dict[str, Any]) -> tuple[list[str], str]:
+    raw_summary = _clean_text(cd_in.get("filter_summary"), "")
+    raw_pills = cd_in.get("filter_pills")
+    if isinstance(raw_pills, list):
+        pills = [_clean_text(p) for p in raw_pills if _clean_text(p)]
+    elif raw_summary:
+        pills = [_clean_text(p) for p in raw_summary.split(" · ") if _clean_text(p)]
     else:
-        filter_pills = []
-    cd["filter_pills"] = filter_pills
-    cd["filter_summary"] = raw_filter_summary or (" · ".join(filter_pills) if filter_pills else "")
+        pills = []
+    return pills, raw_summary or (" · ".join(pills) if pills else "")
 
-    peers_raw = cd_in.get("peers") if isinstance(cd_in.get("peers"), list) else []
+
+def _norm_competitor_chart_rows(
+    cd_in: dict[str, Any], cd: dict[str, Any], ov: dict[str, Any], peers_raw: list[Any]
+) -> list[dict[str, Any]]:
     rows_raw = cd_in.get("rate_chart_rows") if isinstance(cd_in.get("rate_chart_rows"), list) else []
     chart_rows: list[dict[str, Any]] = []
     has_you = False
@@ -923,10 +917,19 @@ def _norm_competitors_data(raw: dict[str, Any], base: dict[str, Any], out: dict[
             "title": _clean_text(p.get("title"), ""),
         })
     if not has_you and cd["your_rate"] > 0 and chart_rows:
-        chart_rows.append({"name": "You", "hourly_rate": round(cd["your_rate"], 2), "total_earnings": ov["total_earned"], "jss": ov["job_success_score"], "is_you": True, "title": ov["profile_title"]})
+        chart_rows.append({
+            "name": "You",
+            "hourly_rate": round(cd["your_rate"], 2),
+            "total_earnings": ov["total_earned"],
+            "jss": ov["job_success_score"],
+            "is_you": True,
+            "title": ov["profile_title"],
+        })
     chart_rows.sort(key=lambda r: r["hourly_rate"], reverse=True)
-    cd["rate_chart_rows"] = chart_rows
+    return chart_rows
 
+
+def _norm_competitor_peer_entries(peers_raw: list[Any]) -> list[dict[str, Any]]:
     norm_peers: list[dict[str, Any]] = []
     for idx, p in enumerate(peers_raw):
         if not isinstance(p, dict):
@@ -959,6 +962,25 @@ def _norm_competitors_data(raw: dict[str, Any], base: dict[str, Any], out: dict[
             "skills": [_clean_text(s) for s in (p.get("skills") or []) if _clean_text(s)],
             "opening_hook": _clean_text(p.get("opening_hook"), ""),
         })
+    return norm_peers
+
+
+def _norm_competitors_data(raw: dict[str, Any], base: dict[str, Any], out: dict[str, Any]) -> None:
+    ov = out["overview"]
+    cd_in = raw.get("competitors_data") if isinstance(raw.get("competitors_data"), dict) else {}
+    cd = out["competitors_data"]
+    cd["niche"] = _clean_text(cd_in.get("niche") or raw.get("niche"), "")
+    cd["your_rate"] = _safe_float(cd_in.get("your_rate"), ov["listed_hourly_rate"])
+    cd["rate_low"] = _safe_float(cd_in.get("rate_low", cd_in.get("niche_low_rate")), 0.0)
+    cd["rate_typical"] = _safe_float(cd_in.get("rate_typical", cd_in.get("niche_typical_rate")), 0.0)
+    cd["rate_top"] = _safe_float(cd_in.get("rate_top", cd_in.get("niche_top_rate")), 0.0)
+    cd["rate_position_note"] = _clean_text(cd_in.get("rate_position_note"), base["competitors_data"]["rate_position_note"])
+    cd["filter_pills"], cd["filter_summary"] = _norm_competitor_filter_pills(cd_in)
+
+    peers_raw = cd_in.get("peers") if isinstance(cd_in.get("peers"), list) else []
+    chart_rows = _norm_competitor_chart_rows(cd_in, cd, ov, peers_raw)
+    norm_peers = _norm_competitor_peer_entries(peers_raw)
+    cd["rate_chart_rows"] = chart_rows
     cd["peers"] = norm_peers
     cd["peer_count"] = _safe_int(cd_in.get("peer_count"), len(norm_peers) or sum(1 for r in chart_rows if not r["is_you"]))
     cd["must_have_skills"] = _normalize_skill_entries(cd_in.get("must_have_skills"))
@@ -1123,8 +1145,8 @@ def build_transactions_csv_from_payload(payload: dict[str, Any]) -> str:
         fmt_fn = getattr(up_analytics, "format_transactions_csv", None)
         if callable(fmt_fn):
             return str(fmt_fn(txs, totals=totals))
-    except Exception:
-        pass
+    except Exception as exc:
+        logger.debug("Fallback CSV formatter used (up_analytics unavailable): %s", exc)
 
     def _safe_cell(val: Any) -> str:
         s = _clean_text(val, "")
@@ -2126,239 +2148,163 @@ def _peer_badge_style(badge: str) -> tuple[str, str]:
     return "gray", "light"
 
 
-def _build_competitors_tab(payload: dict[str, Any]) -> Any:
-    cd = payload["competitors_data"]
-    rows = cd["rate_chart_rows"]
-    peers = cd.get("peers") or []
-    filter_pills = cd.get("filter_pills") or []
-    missing = cd["missing_skills"]
-    must_have = cd["must_have_skills"]
-    loves = cd["clients_love"]
-    complains = cd["clients_complain"]
-
-    rate_strip = dmc.SimpleGrid(
-        cols={"base": 2, "sm": 4},
-        spacing="md",
-        children=[
-            _kpi_card("Your Rate", _fmt_rate(cd["your_rate"]), "Current listed hourly rate", accent=True),
-            _kpi_card("Lower End", _fmt_rate(cd["rate_low"]), "Entry tier in your field"),
-            _kpi_card("Typical Rate", _fmt_rate(cd["rate_typical"]), "Middle of top peers"),
-            _kpi_card("Top Earners", _fmt_rate(cd["rate_top"]), "Premium peers in your field"),
-        ],
-    )
-
-    # BarChart comparing "You" in Upwork Green (#14A800) against peers in slate gray
-    if rows:
-        bar_data = [
-            {
-                "name": r["name"][:18],
-                "you_rate": r["hourly_rate"] if r["is_you"] else 0,
-                "peer_rate": 0 if r["is_you"] else r["hourly_rate"],
-            }
-            for r in rows[:12]
-        ]
-        rate_bar = dmc.BarChart(
-            h=270,
-            data=bar_data,
-            dataKey="name",
-            type="stacked",
-            series=[
-                {"name": "you_rate", "label": "You ($/hr)", "color": "upworkGreen.6"},
-                {"name": "peer_rate", "label": "Top Freelancers ($/hr)", "color": "gray.5"},
-            ],
-            withLegend=True,
-            unit="$/hr",
-            barProps={"radius": 6},
-        )
-
-        # ScatterChart: Rate vs Job Success (or Earnings $k if JSS is absent)
-        has_jss = any(r.get("jss", 0) > 0 for r in rows)
-        you_pts = []
-        peer_pts = []
-        for r in rows:
-            y_val = round(r["jss"], 1) if has_jss else round(r["total_earnings"] / 1000.0, 1)
-            pt = {"rate": round(r["hourly_rate"], 1), "metric": y_val}
-            if r["is_you"]:
-                you_pts.append(pt)
-            else:
-                peer_pts.append(pt)
-        scatter_series: list[dict[str, Any]] = []
-        if peer_pts:
-            scatter_series.append({"color": "gray.5", "name": "Top Freelancers", "data": peer_pts})
-        if you_pts:
-            scatter_series.append({"color": "upworkGreen.6", "name": "You", "data": you_pts})
-
-        scatter_title = "Rate vs Job Success" if has_jss else "Rate vs Career Earnings"
-        scatter_y_label = "Job Success" if has_jss else "Earnings ($k)"
-        scatter_y_unit = "%" if has_jss else "k"
-        rate_scatter = (
-            dmc.ScatterChart(
-                h=270,
-                data=scatter_series,
-                dataKey={"x": "rate", "y": "metric"},
-                unit={"x": "$/hr", "y": scatter_y_unit},
-                labels={"x": "Hourly Rate", "y": scatter_y_label},
-                xAxisLabel="Hourly Rate ($/hr)",
-                yAxisLabel=scatter_y_label,
-                withLegend=True,
-            )
-            if scatter_series
-            else _empty_panel_note("No peer comparison points yet", "Add peers to compare rates side by side.")
-        )
-    else:
-        rate_bar = _empty_panel_note(
-            "No freelancer comparisons saved yet",
-            "Ask your Upwork Copilot to study 5 to 10 top freelancers in your niche to unlock rate charts.",
-        )
-        scatter_title = "Rate vs Track Record"
-        rate_scatter = _empty_panel_note(
-            "Peer positioning chart waiting for data",
-            "Your spot in Upwork Green will stand out right beside top peers once you run a peer check.",
-        )
-
-    # Missing Skills badge cloud
-    missing_badges = [
-        dmc.Badge(
-            f"+ {s['skill']}" + (f" ({s['peer_count']} peers)" if s["peer_count"] > 0 else ""),
-            color="upworkGreen",
-            variant="light",
-            size="md",
-            radius="sm",
-            style={"flexShrink": 0},
-        )
-        for s in missing[:20]
-    ]
-    must_badges = [
-        dmc.Badge(
-            s["skill"],
-            color="upworkGreen" if s["you_have"] else "gray",
-            variant="filled" if s["you_have"] else "outline",
-            size="sm",
-            radius="sm",
-            style={"flexShrink": 0},
-        )
-        for s in must_have[:20]
-    ]
-
-    # Active Comparison Filters strip (shown at top of Tab 4 whenever filter_pills are present)
-    filters_strip: Any = None
-    if filter_pills:
-        filters_strip = dmc.Paper(
-            className="up-card-soft",
-            radius="md",
-            p="sm",
-            style={"borderLeft": "3px solid #14A800"},
-            children=dmc.Group(
-                gap="xs",
-                align="center",
-                wrap="wrap",
-                children=[
-                    dmc.Text(
-                        "Active Comparison Filters",
-                        size="xs",
-                        fw=700,
-                        tt="uppercase",
-                        className="up-muted",
-                        style={"flexShrink": 0},
-                    ),
-                    *[
-                        dmc.Badge(
-                            pill,
-                            color="upworkGreen",
-                            variant="light",
-                            size="sm",
-                            radius="sm",
-                            style={
-                                "flexShrink": 0,
-                                "border": "1px solid rgba(20, 168, 0, 0.35)",
-                            },
-                        )
-                        for pill in filter_pills
-                    ],
-                ],
+def _build_competitors_charts(rows: list[dict[str, Any]]) -> tuple[Any, str, Any]:
+    if not rows:
+        return (
+            _empty_panel_note(
+                "No freelancer comparisons saved yet",
+                "Ask your Upwork Copilot to study 5 to 10 top freelancers in your niche to unlock rate charts.",
+            ),
+            "Rate vs Track Record",
+            _empty_panel_note(
+                "Peer positioning chart waiting for data",
+                "Your spot in Upwork Green will stand out right beside top peers once you run a peer check.",
             ),
         )
+    bar_data = [
+        {
+            "name": r["name"][:18],
+            "you_rate": r["hourly_rate"] if r["is_you"] else 0,
+            "peer_rate": 0 if r["is_you"] else r["hourly_rate"],
+        }
+        for r in rows[:12]
+    ]
+    rate_bar = dmc.BarChart(
+        h=270,
+        data=bar_data,
+        dataKey="name",
+        type="stacked",
+        series=[
+            {"name": "you_rate", "label": "You ($/hr)", "color": "upworkGreen.6"},
+            {"name": "peer_rate", "label": "Top Freelancers ($/hr)", "color": "gray.5"},
+        ],
+        withLegend=True,
+        unit="$/hr",
+        barProps={"radius": 6},
+    )
+    has_jss = any(r.get("jss", 0) > 0 for r in rows)
+    you_pts: list[dict[str, Any]] = []
+    peer_pts: list[dict[str, Any]] = []
+    for r in rows:
+        y_val = round(r["jss"], 1) if has_jss else round(r["total_earnings"] / 1000.0, 1)
+        pt = {"rate": round(r["hourly_rate"], 1), "metric": y_val}
+        (you_pts if r["is_you"] else peer_pts).append(pt)
+    scatter_series: list[dict[str, Any]] = []
+    if peer_pts:
+        scatter_series.append({"color": "gray.5", "name": "Top Freelancers", "data": peer_pts})
+    if you_pts:
+        scatter_series.append({"color": "upworkGreen.6", "name": "You", "data": you_pts})
+    scatter_title = "Rate vs Job Success" if has_jss else "Rate vs Career Earnings"
+    scatter_y_label = "Job Success" if has_jss else "Earnings ($k)"
+    scatter_y_unit = "%" if has_jss else "k"
+    rate_scatter = (
+        dmc.ScatterChart(
+            h=270,
+            data=scatter_series,
+            dataKey={"x": "rate", "y": "metric"},
+            unit={"x": "$/hr", "y": scatter_y_unit},
+            labels={"x": "Hourly Rate", "y": scatter_y_label},
+            xAxisLabel="Hourly Rate ($/hr)",
+            yAxisLabel=scatter_y_label,
+            withLegend=True,
+        )
+        if scatter_series
+        else _empty_panel_note("No peer comparison points yet", "Add peers to compare rates side by side.")
+    )
+    return rate_bar, scatter_title, rate_scatter
 
-    # Compared Freelancers table card
+
+def _build_competitors_filter_strip(filter_pills: list[str]) -> Any:
+    if not filter_pills:
+        return None
+    return dmc.Paper(
+        className="up-card-soft",
+        radius="md",
+        p="sm",
+        style={"borderLeft": "3px solid #14A800"},
+        children=dmc.Group(
+            gap="xs",
+            align="center",
+            wrap="wrap",
+            children=[
+                dmc.Text("Active Comparison Filters", size="xs", fw=700, tt="uppercase", className="up-muted", style={"flexShrink": 0}),
+                *[
+                    dmc.Badge(
+                        pill,
+                        color="upworkGreen",
+                        variant="light",
+                        size="sm",
+                        radius="sm",
+                        style={"flexShrink": 0, "border": "1px solid rgba(20, 168, 0, 0.35)"},
+                    )
+                    for pill in filter_pills
+                ],
+            ],
+        ),
+    )
+
+
+def _build_compared_peer_row(p: dict[str, Any]) -> Any:
+    p_name = p.get("name") or "Freelancer"
+    p_title = p.get("title") or ""
+    p_country = p.get("country") or ""
+    meta_parts = [x for x in (p_country, "Agency" if str(p.get("talent_type") or "").lower() == "agency" else "") if x]
+    name_children: list[Any] = [dmc.Text(p_name, fw=600, size="sm")]
+    if p_title:
+        name_children.append(dmc.Text(p_title, size="xs", className="up-muted", lineClamp=1))
+    if meta_parts:
+        name_children.append(dmc.Text(" · ".join(meta_parts), size="xs", className="up-muted"))
+
+    p_badges = p.get("badges") or []
+    badge_cell: Any = (
+        dmc.Group(
+            gap=4,
+            wrap="wrap",
+            children=[
+                dmc.Badge(b, color=_peer_badge_style(b)[0], variant=_peer_badge_style(b)[1], size="xs", radius="sm", style={"flexShrink": 0})
+                for b in p_badges[:3]
+            ],
+        )
+        if p_badges
+        else dmc.Text("-", size="xs", className="up-muted")
+    )
+    p_rate = _safe_float(p.get("hourly_rate"), 0.0)
+    rate_txt = _fmt_rate(p_rate) if p_rate > 0 else "-"
+    earned_txt = _fmt_money(_safe_float(p.get("total_earnings"), 0.0))
+    p_jobs = max(0, _safe_int(p.get("total_jobs"), 0))
+    p_hours = max(0.0, _safe_float(p.get("hours_billed"), 0.0))
+    jobs_cell: Any = (
+        dmc.Stack(
+            gap=1,
+            children=[
+                dmc.Text(f"{p_jobs:,}", size="sm", fw=600, className="up-num"),
+                dmc.Text(f"{p_hours:,.0f} hrs", size="xs", className="up-muted up-num"),
+            ],
+        )
+        if p_hours > 0
+        else dmc.Text(f"{p_jobs:,}", size="sm", className="up-num")
+    )
+    p_jss = p.get("jss")
+    if p_jss is not None and _safe_float(p_jss, 0.0) > 0:
+        jss_val = _safe_float(p_jss, 0.0)
+        jss_kwargs: dict[str, Any] = {"c": "upworkGreen.5"} if jss_val >= 90 else {}
+        jss_cell: Any = dmc.Text(_fmt_pct(jss_val), size="sm", fw=700, className="up-num", **jss_kwargs)
+    else:
+        jss_cell = dmc.Text("-", size="xs", className="up-muted")
+    return dmc.TableTr(
+        children=[
+            dmc.TableTd(dmc.Stack(gap=1, children=name_children)),
+            dmc.TableTd(badge_cell),
+            dmc.TableTd(dmc.Text(rate_txt, size="sm", fw=700, className="up-num")),
+            dmc.TableTd(dmc.Text(earned_txt, size="sm", className="up-num")),
+            dmc.TableTd(jobs_cell),
+            dmc.TableTd(jss_cell),
+        ]
+    )
+
+
+def _build_compared_peers_card(peers: list[dict[str, Any]]) -> Any:
     if peers:
-        peer_table_rows: list[Any] = []
-        for p in peers:
-            p_name = p.get("name") or "Freelancer"
-            p_title = p.get("title") or ""
-            p_country = p.get("country") or ""
-            p_is_agency = str(p.get("talent_type") or "").lower() == "agency"
-            meta_parts: list[str] = []
-            if p_country:
-                meta_parts.append(p_country)
-            if p_is_agency:
-                meta_parts.append("Agency")
-            meta_line = " · ".join(meta_parts)
-
-            name_children: list[Any] = [dmc.Text(p_name, fw=600, size="sm")]
-            if p_title:
-                name_children.append(dmc.Text(p_title, size="xs", className="up-muted", lineClamp=1))
-            if meta_line:
-                name_children.append(dmc.Text(meta_line, size="xs", className="up-muted"))
-
-            p_badges = p.get("badges") or []
-            if p_badges:
-                badge_cell: Any = dmc.Group(
-                    gap=4,
-                    wrap="wrap",
-                    children=[
-                        dmc.Badge(
-                            b,
-                            color=_peer_badge_style(b)[0],
-                            variant=_peer_badge_style(b)[1],
-                            size="xs",
-                            radius="sm",
-                            style={"flexShrink": 0},
-                        )
-                        for b in p_badges[:3]
-                    ],
-                )
-            else:
-                badge_cell = dmc.Text("-", size="xs", className="up-muted")
-
-            p_rate = _safe_float(p.get("hourly_rate"), 0.0)
-            rate_txt = _fmt_rate(p_rate) if p_rate > 0 else "-"
-
-            p_earned = _safe_float(p.get("total_earnings"), 0.0)
-            earned_txt = _fmt_money(p_earned)
-
-            p_jobs = max(0, _safe_int(p.get("total_jobs"), 0))
-            p_hours = max(0.0, _safe_float(p.get("hours_billed"), 0.0))
-            if p_hours > 0:
-                jobs_cell: Any = dmc.Stack(
-                    gap=1,
-                    children=[
-                        dmc.Text(f"{p_jobs:,}", size="sm", fw=600, className="up-num"),
-                        dmc.Text(f"{p_hours:,.0f} hrs", size="xs", className="up-muted up-num"),
-                    ],
-                )
-            else:
-                jobs_cell = dmc.Text(f"{p_jobs:,}", size="sm", className="up-num")
-
-            p_jss = p.get("jss")
-            if p_jss is not None and _safe_float(p_jss, 0.0) > 0:
-                jss_val = _safe_float(p_jss, 0.0)
-                jss_kwargs: dict[str, Any] = {"c": "upworkGreen.5"} if jss_val >= 90 else {}
-                jss_cell: Any = dmc.Text(_fmt_pct(jss_val), size="sm", fw=700, className="up-num", **jss_kwargs)
-            else:
-                jss_cell = dmc.Text("-", size="xs", className="up-muted")
-
-            peer_table_rows.append(
-                dmc.TableTr(
-                    children=[
-                        dmc.TableTd(dmc.Stack(gap=1, children=name_children)),
-                        dmc.TableTd(badge_cell),
-                        dmc.TableTd(dmc.Text(rate_txt, size="sm", fw=700, className="up-num")),
-                        dmc.TableTd(dmc.Text(earned_txt, size="sm", className="up-num")),
-                        dmc.TableTd(jobs_cell),
-                        dmc.TableTd(jss_cell),
-                    ]
-                )
-            )
         compared_peers_table: Any = html.Div(
             className="up-table-wrap",
             children=dmc.Table(
@@ -2369,18 +2315,16 @@ def _build_competitors_tab(payload: dict[str, Any]) -> Any:
                 verticalSpacing="sm",
                 children=[
                     dmc.TableThead(
-                        dmc.TableTr(
-                            [
-                                dmc.TableTh("Freelancer"),
-                                dmc.TableTh("Badge"),
-                                dmc.TableTh("Hourly Rate"),
-                                dmc.TableTh("Total Earned"),
-                                dmc.TableTh("Jobs Completed"),
-                                dmc.TableTh("Job Success"),
-                            ]
-                        )
+                        dmc.TableTr([
+                            dmc.TableTh("Freelancer"),
+                            dmc.TableTh("Badge"),
+                            dmc.TableTh("Hourly Rate"),
+                            dmc.TableTh("Total Earned"),
+                            dmc.TableTh("Jobs Completed"),
+                            dmc.TableTh("Job Success"),
+                        ])
                     ),
-                    dmc.TableTbody(peer_table_rows),
+                    dmc.TableTbody([_build_compared_peer_row(p) for p in peers]),
                 ],
             ),
         )
@@ -2389,8 +2333,7 @@ def _build_competitors_tab(payload: dict[str, Any]) -> Any:
             "No freelancers compared yet",
             "Ask your Upwork Copilot to compare top freelancers in your field to see every profile behind your benchmark here.",
         )
-
-    compared_peers_card = dmc.Card(
+    return dmc.Card(
         className="up-card",
         radius="md",
         padding="lg",
@@ -2407,20 +2350,10 @@ def _build_competitors_tab(payload: dict[str, Any]) -> Any:
                             gap=2,
                             children=[
                                 dmc.Title("Compared Freelancers", order=4),
-                                dmc.Text(
-                                    "The exact profiles your rate and skills are benchmarked against",
-                                    size="xs",
-                                    className="up-muted",
-                                ),
+                                dmc.Text("The exact profiles your rate and skills are benchmarked against", size="xs", className="up-muted"),
                             ],
                         ),
-                        dmc.Badge(
-                            f"{len(peers)} profiles",
-                            color="upworkGreen" if peers else "gray",
-                            variant="light",
-                            radius="sm",
-                            style={"flexShrink": 0},
-                        ),
+                        dmc.Badge(f"{len(peers)} profiles", color="upworkGreen" if peers else "gray", variant="light", radius="sm", style={"flexShrink": 0}),
                     ],
                 ),
                 compared_peers_table,
@@ -2428,6 +2361,29 @@ def _build_competitors_tab(payload: dict[str, Any]) -> Any:
         ),
     )
 
+
+def _build_competitors_skills_and_reviews(
+    missing: list[dict[str, Any]],
+    must_have: list[dict[str, Any]],
+    loves: list[str],
+    complains: list[str],
+) -> tuple[Any, Any, Any]:
+    missing_badges = [
+        dmc.Badge(
+            f"+ {s['skill']}" + (f" ({s['peer_count']} peers)" if s["peer_count"] > 0 else ""),
+            color="upworkGreen", variant="light", size="md", radius="sm", style={"flexShrink": 0},
+        )
+        for s in missing[:20]
+    ]
+    must_badges = [
+        dmc.Badge(
+            s["skill"],
+            color="upworkGreen" if s["you_have"] else "gray",
+            variant="filled" if s["you_have"] else "outline",
+            size="sm", radius="sm", style={"flexShrink": 0},
+        )
+        for s in must_have[:20]
+    ]
     skills_card = dmc.Card(
         className="up-card",
         radius="md",
@@ -2443,29 +2399,16 @@ def _build_competitors_tab(payload: dict[str, Any]) -> Any:
                             gap=2,
                             children=[
                                 dmc.Title("Skills Top Freelancers Highlight", order=4),
-                                dmc.Text(
-                                    "Skills that appear often on top pages in your field that are missing from yours",
-                                    size="xs",
-                                    className="up-muted",
-                                ),
+                                dmc.Text("Skills that appear often on top pages in your field that are missing from yours", size="xs", className="up-muted"),
                             ],
                         ),
-                        dmc.Badge(
-                            f"{len(missing)} missing skills",
-                            color="upworkGreen" if missing else "gray",
-                            variant="light",
-                            style={"flexShrink": 0},
-                        ),
+                        dmc.Badge(f"{len(missing)} missing skills", color="upworkGreen" if missing else "gray", variant="light", style={"flexShrink": 0}),
                     ],
                 ),
                 (
                     dmc.Group(gap="xs", wrap="wrap", children=missing_badges)
                     if missing_badges
-                    else dmc.Text(
-                        "No missing skills flagged yet. Run a peer check to spot keyword gaps.",
-                        size="xs",
-                        className="up-muted",
-                    )
+                    else dmc.Text("No missing skills flagged yet. Run a peer check to spot keyword gaps.", size="xs", className="up-muted")
                 ),
                 (
                     dmc.Stack(
@@ -2482,8 +2425,6 @@ def _build_competitors_tab(payload: dict[str, Any]) -> Any:
             ],
         ),
     )
-
-    # What Clients Love vs What Clients Complain About
     love_card = dmc.Card(
         className="up-card up-card-accent",
         radius="md",
@@ -2492,35 +2433,16 @@ def _build_competitors_tab(payload: dict[str, Any]) -> Any:
         children=dmc.Stack(
             gap="sm",
             children=[
-                dmc.Group(
-                    justify="space-between",
-                    children=[
-                        dmc.Title("What Clients Love", order=4),
-                        dmc.Badge("Use in Proposals", color="upworkGreen", variant="light", style={"flexShrink": 0}),
-                    ],
-                ),
-                dmc.Text(
-                    "Qualities buyers praise most often in top reviews",
-                    size="xs",
-                    className="up-muted",
-                ),
+                dmc.Group(justify="space-between", children=[dmc.Title("What Clients Love", order=4), dmc.Badge("Use in Proposals", color="upworkGreen", variant="light", style={"flexShrink": 0})]),
+                dmc.Text("Qualities buyers praise most often in top reviews", size="xs", className="up-muted"),
                 (
-                    dmc.List(
-                        spacing="xs",
-                        size="sm",
-                        children=[dmc.ListItem(item) for item in loves[:8]],
-                    )
+                    dmc.List(spacing="xs", size="sm", children=[dmc.ListItem(item) for item in loves[:8]])
                     if loves
-                    else dmc.Text(
-                        "Run a top-freelancer review check to see what clients praise most in your field.",
-                        size="xs",
-                        className="up-muted",
-                    )
+                    else dmc.Text("Run a top-freelancer review check to see what clients praise most in your field.", size="xs", className="up-muted")
                 ),
             ],
         ),
     )
-
     complain_card = dmc.Card(
         className="up-card",
         radius="md",
@@ -2530,51 +2452,51 @@ def _build_competitors_tab(payload: dict[str, Any]) -> Any:
         children=dmc.Stack(
             gap="sm",
             children=[
-                dmc.Group(
-                    justify="space-between",
-                    children=[
-                        dmc.Title("What Clients Complain About", order=4),
-                        dmc.Badge("Easy Way to Stand Out", color="yellow", variant="light", style={"flexShrink": 0}),
-                    ],
-                ),
-                dmc.Text(
-                    "Common frustrations you can promise to avoid right in your opening lines",
-                    size="xs",
-                    className="up-muted",
-                ),
+                dmc.Group(justify="space-between", children=[dmc.Title("What Clients Complain About", order=4), dmc.Badge("Easy Way to Stand Out", color="yellow", variant="light", style={"flexShrink": 0})]),
+                dmc.Text("Common frustrations you can promise to avoid right in your opening lines", size="xs", className="up-muted"),
                 (
-                    dmc.List(
-                        spacing="xs",
-                        size="sm",
-                        children=[dmc.ListItem(item) for item in complains[:8]],
-                    )
+                    dmc.List(spacing="xs", size="sm", children=[dmc.ListItem(item) for item in complains[:8]])
                     if complains
-                    else dmc.Text(
-                        "Run a top-freelancer review check to uncover what clients complain about most.",
-                        size="xs",
-                        className="up-muted",
-                    )
+                    else dmc.Text("Run a top-freelancer review check to uncover what clients complain about most.", size="xs", className="up-muted")
                 ),
             ],
         ),
     )
+    return skills_card, love_card, complain_card
 
-    niche_banner = (
-        dmc.Group(
-            justify="space-between",
-            align="center",
-            children=[
-                dmc.Group(
-                    gap="xs",
-                    children=[
-                        dmc.Text("Field:", size="sm", fw=600),
-                        dmc.Badge(cd["niche"] or "General Freelancing", color="upworkGreen", variant="light", style={"flexShrink": 0}),
-                        dmc.Badge(f"{cd['peer_count']} peers compared", color="gray", variant="outline", style={"flexShrink": 0}),
-                    ],
-                ),
-                dmc.Text(cd["rate_position_note"], size="xs", className="up-muted"),
-            ],
-        )
+
+def _build_competitors_tab(payload: dict[str, Any]) -> Any:
+    cd = payload["competitors_data"]
+    rate_strip = dmc.SimpleGrid(
+        cols={"base": 2, "sm": 4},
+        spacing="md",
+        children=[
+            _kpi_card("Your Rate", _fmt_rate(cd["your_rate"]), "Current listed hourly rate", accent=True),
+            _kpi_card("Lower End", _fmt_rate(cd["rate_low"]), "Entry tier in your field"),
+            _kpi_card("Typical Rate", _fmt_rate(cd["rate_typical"]), "Middle of top peers"),
+            _kpi_card("Top Earners", _fmt_rate(cd["rate_top"]), "Premium peers in your field"),
+        ],
+    )
+    rate_bar, scatter_title, rate_scatter = _build_competitors_charts(cd["rate_chart_rows"])
+    filters_strip = _build_competitors_filter_strip(cd.get("filter_pills") or [])
+    compared_peers_card = _build_compared_peers_card(cd.get("peers") or [])
+    skills_card, love_card, complain_card = _build_competitors_skills_and_reviews(
+        cd["missing_skills"], cd["must_have_skills"], cd["clients_love"], cd["clients_complain"],
+    )
+    niche_banner = dmc.Group(
+        justify="space-between",
+        align="center",
+        children=[
+            dmc.Group(
+                gap="xs",
+                children=[
+                    dmc.Text("Field:", size="sm", fw=600),
+                    dmc.Badge(cd["niche"] or "General Freelancing", color="upworkGreen", variant="light", style={"flexShrink": 0}),
+                    dmc.Badge(f"{cd['peer_count']} peers compared", color="gray", variant="outline", style={"flexShrink": 0}),
+                ],
+            ),
+            dmc.Text(cd["rate_position_note"], size="xs", className="up-muted"),
+        ],
     )
 
     tab_children: list[Any] = [niche_banner]
@@ -2595,11 +2517,7 @@ def _build_competitors_tab(payload: dict[str, Any]) -> Any:
                         gap="sm",
                         children=[
                             dmc.Title("Hourly Rate Comparison", order=4),
-                            dmc.Text(
-                                "You (highlighted in Upwork Green) beside top freelancers in your field",
-                                size="xs",
-                                className="up-muted",
-                            ),
+                            dmc.Text("You (highlighted in Upwork Green) beside top freelancers in your field", size="xs", className="up-muted"),
                             rate_bar,
                         ],
                     ),
@@ -2613,11 +2531,7 @@ def _build_competitors_tab(payload: dict[str, Any]) -> Any:
                         gap="sm",
                         children=[
                             dmc.Title(scatter_title, order=4),
-                            dmc.Text(
-                                "See how your hourly rate lines up with top performers",
-                                size="xs",
-                                className="up-muted",
-                            ),
+                            dmc.Text("See how your hourly rate lines up with top performers", size="xs", className="up-muted"),
                             rate_scatter,
                         ],
                     ),
@@ -2628,28 +2542,32 @@ def _build_competitors_tab(payload: dict[str, Any]) -> Any:
         skills_card,
         dmc.SimpleGrid(cols={"base": 1, "md": 2}, spacing="md", children=[love_card, complain_card]),
     ])
-
     return dmc.Stack(gap="lg", children=tab_children)
 
 
-def _build_page_tab(payload: dict[str, Any]) -> Any:
-    ov = payload["overview"]
-    pc = payload["page_checkup"]
-    cd = payload["competitors_data"]
-
+def _build_page_search_preview(ov: dict[str, Any], pc: dict[str, Any], title_max: int, hook_max: int) -> Any:
     cur_title = pc["current_title"] or "Add your Upwork headline to preview it here"
-    sug_title = pc["suggested_title"]
     cur_hook = pc["current_hook"] or (
         "Your first 200 characters show up right in Upwork search results before a client even clicks your page."
     )
-    sug_hook = pc["suggested_hook"]
-    title_max = pc["title_max_len"] or 70
-    hook_max = pc["hook_max_len"] or 200
     cur_title_len = len(pc["current_title"])
     title_over = cur_title_len > title_max
-
-    # Realistic "How Clients See You in Search" preview card
-    search_preview_card = dmc.Card(
+    rate_badge = dmc.Badge(
+        _fmt_rate(ov["listed_hourly_rate"]) if ov["listed_hourly_rate"] > 0 else "Rate not set",
+        color="upworkGreen", variant="light",
+    )
+    jss_badge = (
+        dmc.Badge(f"{_fmt_pct(ov['job_success_score'])} Job Success", color="upworkGreen", variant="outline")
+        if ov["job_success_score"] > 0 else html.Div()
+    )
+    skills_row = (
+        dmc.Group(
+            gap=6, mt=6, wrap="wrap",
+            children=[dmc.Badge(s, color="gray", variant="light", size="xs", radius="xl") for s in pc["current_skills"][:6]],
+        )
+        if pc["current_skills"] else html.Div()
+    )
+    return dmc.Card(
         className="up-card up-search-preview",
         radius="md",
         padding="lg",
@@ -2686,13 +2604,7 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
                     gap="md",
                     wrap="nowrap",
                     children=[
-                        dmc.Avatar(
-                            _initials(ov["freelancer_name"]),
-                            radius="xl",
-                            size="lg",
-                            color="upworkGreen",
-                            variant="filled",
-                        ),
+                        dmc.Avatar(_initials(ov["freelancer_name"]), radius="xl", size="lg", color="upworkGreen", variant="filled"),
                         dmc.Stack(
                             gap=4,
                             style={"flex": 1},
@@ -2708,52 +2620,18 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
                                                 dmc.Text(ov["freelancer_name"], fw=700, size="md"),
                                                 dmc.Text(
                                                     cur_title[:title_max] + ("..." if title_over else ""),
-                                                    fw=700,
-                                                    size="sm",
-                                                    c="upworkGreen.5",
+                                                    fw=700, size="sm", c="upworkGreen.5",
                                                 ),
                                             ],
                                         ),
-                                        dmc.Group(
-                                            gap="xs",
-                                            children=[
-                                                dmc.Badge(
-                                                    _fmt_rate(ov["listed_hourly_rate"]) if ov["listed_hourly_rate"] > 0 else "Rate not set",
-                                                    color="upworkGreen",
-                                                    variant="light",
-                                                ),
-                                                (
-                                                    dmc.Badge(
-                                                        f"{_fmt_pct(ov['job_success_score'])} Job Success",
-                                                        color="upworkGreen",
-                                                        variant="outline",
-                                                    )
-                                                    if ov["job_success_score"] > 0
-                                                    else html.Div()
-                                                ),
-                                            ],
-                                        ),
+                                        dmc.Group(gap="xs", children=[rate_badge, jss_badge]),
                                     ],
                                 ),
                                 dmc.Text(
                                     cur_hook[:hook_max] + ("... more" if len(pc["current_overview"]) > hook_max else ""),
-                                    size="sm",
-                                    className="up-muted",
-                                    mt=4,
+                                    size="sm", className="up-muted", mt=4,
                                 ),
-                                (
-                                    dmc.Group(
-                                        gap=6,
-                                        mt=6,
-                                        wrap="wrap",
-                                        children=[
-                                            dmc.Badge(s, color="gray", variant="light", size="xs", radius="xl")
-                                            for s in pc["current_skills"][:6]
-                                        ],
-                                    )
-                                    if pc["current_skills"]
-                                    else html.Div()
-                                ),
+                                skills_row,
                             ],
                         ),
                     ],
@@ -2762,7 +2640,10 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
         ),
     )
 
-    # Side-by-side Current vs Suggested wording
+
+def _build_page_wording_cards(pc: dict[str, Any], title_max: int, hook_max: int) -> tuple[Any, Any]:
+    sug_title = pc["suggested_title"]
+    sug_hook = pc["suggested_hook"]
     current_wording_card = dmc.Card(
         className="up-card",
         radius="md",
@@ -2783,9 +2664,7 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
                     children=[
                         dmc.Text("Profile Title", size="xs", fw=700, tt="uppercase", className="up-muted"),
                         dmc.Paper(
-                            className="up-card-soft",
-                            p="sm",
-                            radius="sm",
+                            className="up-card-soft", p="sm", radius="sm",
                             children=dmc.Text(pc["current_title"] or "Not synced yet.", size="sm", fw=600),
                         ),
                     ],
@@ -2795,13 +2674,10 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
                     children=[
                         dmc.Text("First 200 Characters (Search Preview)", size="xs", fw=700, tt="uppercase", className="up-muted"),
                         dmc.Paper(
-                            className="up-card-soft",
-                            p="sm",
-                            radius="sm",
+                            className="up-card-soft", p="sm", radius="sm",
                             children=dmc.Text(
                                 pc["current_hook"] or "Sync your Upwork page to inspect your current opening lines.",
-                                size="sm",
-                                className="up-muted",
+                                size="sm", className="up-muted",
                             ),
                         ),
                     ],
@@ -2809,7 +2685,6 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
             ],
         ),
     )
-
     suggested_wording_card = dmc.Card(
         className="up-card up-card-accent",
         radius="md",
@@ -2834,20 +2709,15 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
                                 dmc.Text("Suggested Title", size="xs", fw=700, tt="uppercase", className="up-muted"),
                                 dmc.Text(
                                     f"{len(sug_title)}/{title_max} chars" if sug_title else "",
-                                    size="xs",
-                                    c="upworkGreen.5",
-                                    className="up-num",
+                                    size="xs", c="upworkGreen.5", className="up-num",
                                 ),
                             ],
                         ),
                         dmc.Paper(
-                            className="up-card-soft",
-                            p="sm",
-                            radius="sm",
+                            className="up-card-soft", p="sm", radius="sm",
                             children=dmc.Text(
                                 sug_title or "Ask your Upwork Copilot to run a page checkup for a tailored 70-character title.",
-                                size="sm",
-                                fw=600,
+                                size="sm", fw=600,
                             ),
                         ),
                     ],
@@ -2861,16 +2731,12 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
                                 dmc.Text("Suggested First 200 Characters", size="xs", fw=700, tt="uppercase", className="up-muted"),
                                 dmc.Text(
                                     f"{len(sug_hook)}/{hook_max} chars" if sug_hook else "",
-                                    size="xs",
-                                    c="upworkGreen.5",
-                                    className="up-num",
+                                    size="xs", c="upworkGreen.5", className="up-num",
                                 ),
                             ],
                         ),
                         dmc.Paper(
-                            className="up-card-soft",
-                            p="sm",
-                            radius="sm",
+                            className="up-card-soft", p="sm", radius="sm",
                             children=dmc.Text(
                                 sug_hook or "Your Copilot can rewrite your opening lines in your own natural voice so more clients click.",
                                 size="sm",
@@ -2881,14 +2747,48 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
             ],
         ),
     )
+    return current_wording_card, suggested_wording_card
 
-    # 20-Skill Checkup RingProgress + badges
+
+def _build_page_skills_card(pc: dict[str, Any], drop_skills: list[str]) -> Any:
     skills_count = pc["skills_count"]
     skills_max = pc["skills_max"] or 20
     skills_pct = min(100.0, max(0.0, _safe_float(pc["skills_fill_pct"], 0.0)))
-    drop_skills = cd.get("drop_candidates") or []
-
-    skills_checkup_card = dmc.Card(
+    current_block = (
+        dmc.Group(
+            gap=6, wrap="wrap",
+            children=[dmc.Badge(s, color="gray", variant="light", size="sm", radius="sm") for s in pc["current_skills"]],
+        )
+        if pc["current_skills"]
+        else dmc.Text("No skills synced yet.", size="xs", className="up-muted")
+    )
+    missing_block = (
+        dmc.Stack(
+            gap="xs",
+            children=[
+                dmc.Text("Suggested Skills to Add", size="xs", fw=700, tt="uppercase", className="up-muted"),
+                dmc.Group(
+                    gap=6, wrap="wrap",
+                    children=[dmc.Badge(f"+ {s}", color="upworkGreen", variant="light", size="sm", radius="sm") for s in pc["missing_skills"][:15]],
+                ),
+            ],
+        )
+        if pc["missing_skills"] else html.Div()
+    )
+    drop_block = (
+        dmc.Stack(
+            gap="xs",
+            children=[
+                dmc.Text("Skills You Could Swap Out", size="xs", fw=700, tt="uppercase", className="up-muted"),
+                dmc.Group(
+                    gap=6, wrap="wrap",
+                    children=[dmc.Badge(s, color="yellow", variant="outline", size="sm", radius="sm") for s in drop_skills[:10]],
+                ),
+            ],
+        )
+        if drop_skills else html.Div()
+    )
+    return dmc.Card(
         className="up-card",
         radius="md",
         padding="lg",
@@ -2902,13 +2802,10 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
                     wrap="wrap",
                     children=[
                         dmc.RingProgress(
-                            size=118,
-                            thickness=12,
-                            roundCaps=True,
+                            size=118, thickness=12, roundCaps=True,
                             sections=[{"value": skills_pct, "color": "upworkGreen.6"}],
                             label=dmc.Stack(
-                                gap=0,
-                                align="center",
+                                gap=0, align="center",
                                 children=[
                                     dmc.Text(f"{skills_count}/{skills_max}", fw=800, size="md", className="up-num"),
                                     dmc.Text("skills", size="xs", className="up-muted"),
@@ -2922,8 +2819,7 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
                                 dmc.Title("20-Skill Checkup", order=4),
                                 dmc.Text(
                                     "Upwork lets you pick up to 20 skills on your unified profile. Filling all 20 with high-demand terms helps clients find you faster.",
-                                    size="xs",
-                                    className="up-muted",
+                                    size="xs", className="up-muted",
                                 ),
                                 dmc.Progress(value=skills_pct, color="upworkGreen.6", size="sm", radius="xl", mt=4),
                             ],
@@ -2934,64 +2830,54 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
                     gap="xs",
                     children=[
                         dmc.Text("Your Current Skills", size="xs", fw=700, tt="uppercase", className="up-muted"),
-                        (
-                            dmc.Group(
-                                gap=6,
-                                wrap="wrap",
-                                children=[
-                                    dmc.Badge(s, color="gray", variant="light", size="sm", radius="sm")
-                                    for s in pc["current_skills"]
-                                ],
-                            )
-                            if pc["current_skills"]
-                            else dmc.Text("No skills synced yet.", size="xs", className="up-muted")
-                        ),
+                        current_block,
                     ],
                 ),
-                (
-                    dmc.Stack(
-                        gap="xs",
-                        children=[
-                            dmc.Text("Suggested Skills to Add", size="xs", fw=700, tt="uppercase", className="up-muted"),
-                            dmc.Group(
-                                gap=6,
-                                wrap="wrap",
-                                children=[
-                                    dmc.Badge(f"+ {s}", color="upworkGreen", variant="light", size="sm", radius="sm")
-                                    for s in pc["missing_skills"][:15]
-                                ],
-                            ),
-                        ],
-                    )
-                    if pc["missing_skills"]
-                    else html.Div()
-                ),
-                (
-                    dmc.Stack(
-                        gap="xs",
-                        children=[
-                            dmc.Text("Skills You Could Swap Out", size="xs", fw=700, tt="uppercase", className="up-muted"),
-                            dmc.Group(
-                                gap=6,
-                                wrap="wrap",
-                                children=[
-                                    dmc.Badge(s, color="yellow", variant="outline", size="sm", radius="sm")
-                                    for s in drop_skills[:10]
-                                ],
-                            ),
-                        ],
-                    )
-                    if drop_skills
-                    else html.Div()
-                ),
+                missing_block,
+                drop_block,
             ],
         ),
     )
 
-    # Portfolio & Project Catalog checklist
-    tips = pc["portfolio_tips"]
+
+def _build_page_checklist_card(tips: list[dict[str, Any]]) -> Any:
     done_count = sum(1 for t in tips if t.get("done"))
-    checklist_card = dmc.Card(
+    tip_rows = [
+        dmc.Paper(
+            className="up-card-soft",
+            p="sm",
+            radius="sm",
+            children=dmc.Group(
+                justify="space-between",
+                align="center",
+                gap="sm",
+                wrap="nowrap",
+                children=[
+                    dmc.Group(
+                        gap="sm",
+                        align="center",
+                        wrap="nowrap",
+                        style={"minWidth": 0, "flex": 1},
+                        children=[
+                            dmc.Badge(
+                                "Done" if tip.get("done") else "To Do",
+                                color="upworkGreen" if tip.get("done") else "gray",
+                                variant="filled" if tip.get("done") else "outline",
+                                size="sm", radius="sm", style={"flexShrink": 0},
+                            ),
+                            dmc.Text(tip["item"], size="sm", fw=500, style={"minWidth": 0, "flex": 1}),
+                        ],
+                    ),
+                    dmc.Badge(
+                        tip.get("category", "Profile"),
+                        color="gray", variant="light", size="xs", radius="sm", style={"flexShrink": 0},
+                    ),
+                ],
+            ),
+        )
+        for tip in tips
+    ]
+    return dmc.Card(
         className="up-card",
         radius="md",
         padding="lg",
@@ -3008,71 +2894,34 @@ def _build_page_tab(payload: dict[str, Any]) -> Any:
                                 dmc.Title("Portfolio & Project Catalog Checklist", order=4),
                                 dmc.Text(
                                     "Key trust builders that turn profile visitors into direct invites",
-                                    size="xs",
-                                    className="up-muted",
+                                    size="xs", className="up-muted",
                                 ),
                             ],
                         ),
                         dmc.Badge(
                             f"{done_count} of {len(tips)} complete",
                             color="upworkGreen" if done_count == len(tips) and tips else "gray",
-                            variant="light",
-                            style={"flexShrink": 0},
+                            variant="light", style={"flexShrink": 0},
                         ),
                     ],
                 ),
-                dmc.Stack(
-                    gap="xs",
-                    children=[
-                        dmc.Paper(
-                            className="up-card-soft",
-                            p="sm",
-                            radius="sm",
-                            children=dmc.Group(
-                                justify="space-between",
-                                align="center",
-                                gap="sm",
-                                wrap="nowrap",
-                                children=[
-                                    dmc.Group(
-                                        gap="sm",
-                                        align="center",
-                                        wrap="nowrap",
-                                        style={"minWidth": 0, "flex": 1},
-                                        children=[
-                                            dmc.Badge(
-                                                "Done" if tip.get("done") else "To Do",
-                                                color="upworkGreen" if tip.get("done") else "gray",
-                                                variant="filled" if tip.get("done") else "outline",
-                                                size="sm",
-                                                radius="sm",
-                                                style={"flexShrink": 0},
-                                            ),
-                                            dmc.Text(
-                                                tip["item"],
-                                                size="sm",
-                                                fw=500,
-                                                style={"minWidth": 0, "flex": 1},
-                                            ),
-                                        ],
-                                    ),
-                                    dmc.Badge(
-                                        tip.get("category", "Profile"),
-                                        color="gray",
-                                        variant="light",
-                                        size="xs",
-                                        radius="sm",
-                                        style={"flexShrink": 0},
-                                    ),
-                                ],
-                            ),
-                        )
-                        for tip in tips
-                    ],
-                ),
+                dmc.Stack(gap="xs", children=tip_rows),
             ],
         ),
     )
+
+
+def _build_page_tab(payload: dict[str, Any]) -> Any:
+    ov = payload["overview"]
+    pc = payload["page_checkup"]
+    cd = payload["competitors_data"]
+    title_max = pc["title_max_len"] or 70
+    hook_max = pc["hook_max_len"] or 200
+
+    search_preview_card = _build_page_search_preview(ov, pc, title_max, hook_max)
+    current_wording_card, suggested_wording_card = _build_page_wording_cards(pc, title_max, hook_max)
+    skills_checkup_card = _build_page_skills_card(pc, cd.get("drop_candidates") or [])
+    checklist_card = _build_page_checklist_card(pc["portfolio_tips"])
 
     return dmc.Stack(
         gap="lg",
@@ -3700,7 +3549,7 @@ def create_dash_app(
     def _enforce_private_token() -> None:
         path = request.path or "/"
         authorized = False
-        if path == exact_no_slash:
+        if hmac.compare_digest(path, exact_no_slash):
             authorized = True
         elif path.startswith("/r/"):
             rest = path[3:]
@@ -3836,20 +3685,26 @@ def create_dash_app(
 
 
 def _touch_state_timestamp(state_path: Path) -> None:
-    """Best-effort update of last_access_at in workspace/.report_server.json."""
+    """Best-effort atomic 0600 update of last_access_at in workspace/.report_server.json."""
     try:
         if not state_path.is_file():
             return
         data = json.loads(state_path.read_text(encoding="utf-8"))
         if not isinstance(data, dict):
             return
-        now_iso = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
-        data["last_access_at"] = now_iso
-        tmp = state_path.with_suffix(".json.tmp")
-        tmp.write_text(json.dumps(data, indent=2), encoding="utf-8")
-        with contextlib.suppress(OSError):
-            os.chmod(tmp, 0o600)
-        os.replace(tmp, state_path)
+        data["last_access_at"] = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
+        fd, tmp_name = tempfile.mkstemp(dir=str(state_path.parent), prefix=f".{state_path.name}.", suffix=".tmp")
+        tmp_path = Path(tmp_name)
+        try:
+            with contextlib.suppress(OSError):
+                os.fchmod(fd, 0o600)
+            with os.fdopen(fd, "w", encoding="utf-8") as fh:
+                json.dump(data, fh, indent=2)
+            os.replace(tmp_path, state_path)
+        except Exception:
+            with contextlib.suppress(OSError):
+                tmp_path.unlink(missing_ok=True)
+            raise
     except Exception as exc:
         logger.debug("State touch failed: %s", exc)
 

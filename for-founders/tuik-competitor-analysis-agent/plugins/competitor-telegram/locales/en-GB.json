@@ -115,7 +115,7 @@
       "⚔️ Marketing, Posts & SWOT"
     ]
   ],
-  "reset_banner_body": "Your saved brands and tracked competitors are still intact. Tap a brand or action below, or tell me which competitor you'd like to inspect next.",
+  "reset_banner_body": "Your saved brands and tracked competitors are still intact. Send a brand, competitor, or question whenever you're ready.",
   "reset_banner_marker": "started a fresh conversation",
   "reset_body": "Send a brand, competitor, or question whenever you're ready.",
   "reset_failure": "⚠️ **I couldn't start a new conversation just now.**\n\nYour saved brands and competitors are untouched, please try `/new` again in a moment.",

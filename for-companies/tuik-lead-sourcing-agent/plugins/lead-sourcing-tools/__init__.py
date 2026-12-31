@@ -278,6 +278,42 @@ def _save_active_shortlist(a: dict[str, Any], tkey: str, active: dict[str, Any] 
     return _json({"ok": True, **saved, "rows": new_rows[:25], "total_rows": len(new_rows), "csv_recommended": len(new_rows) > 100})
 
 
+_COMPACT_LIST_KEYS = (
+    "full_name", "name", "title", "company_name", "company", "company_domain", "domain",
+    "location", "detected_geo", "geo_fit", "email", "email_status", "phone",
+    "linkedin_url", "profile_url", "post_url", "score", "classification", "headcount",
+    "industry", "why_fit",
+)
+_EXCLUDED_QUALIFIED_CLASSES = frozenset({"vendor", "recruiter", "noise", "diy_builder"})
+
+
+def _filter_qualified_list_rows(rows: list[Any], *, only_qualified: bool) -> list[Any]:
+    if not only_qualified:
+        return list(rows)
+    return [
+        r for r in rows
+        if isinstance(r, dict) and str(r.get("classification") or "").strip().lower() not in _EXCLUDED_QUALIFIED_CLASSES
+    ]
+
+
+def _format_active_list_page_rows(page_rows: list[Any], *, offset: int) -> list[dict[str, Any]]:
+    compact = len(page_rows) > 15
+    rendered_rows: list[dict[str, Any]] = []
+    for idx_in_list, row in enumerate(page_rows, start=offset + 1):
+        if not isinstance(row, dict):
+            continue
+        if not compact:
+            rendered_rows.append({"index": idx_in_list, **row})
+            continue
+        item: dict[str, Any] = {"index": idx_in_list}
+        for k in _COMPACT_LIST_KEYS:
+            v = row.get(k)
+            if v not in (None, "", []):
+                item[k] = v[:180] if isinstance(v, str) and len(v) > 180 else v
+        rendered_rows.append(item)
+    return rendered_rows
+
+
 def _handle_active_list_manage(args: dict[str, Any] | None = None, **kw: Any) -> str:
     a = args or {}
     act = str(a.get("action") or "get").strip().lower()
@@ -295,37 +331,13 @@ def _handle_active_list_manage(args: dict[str, Any] | None = None, **kw: Any) ->
     if not active:
         return _json({"ok": False, "error": "No active list in this thread or recent digest yet."})
 
-    all_rows = list(active.get("rows") or [])
-    if bool(a.get("only_qualified", False)):
-        all_rows = [
-            r for r in all_rows
-            if isinstance(r, dict) and str(r.get("classification") or "").strip().lower() not in {"vendor", "recruiter", "noise", "diy_builder"}
-        ]
+    all_rows = _filter_qualified_list_rows(list(active.get("rows") or []), only_qualified=bool(a.get("only_qualified", False)))
     offset = max(0, int(a.get("offset") or 0))
     lim = max(1, min(100, int(a.get("limit") or 20)))
     page_rows = all_rows[offset : offset + lim]
     total_rows = len(all_rows)
     next_offset = offset + len(page_rows)
-    compact = len(page_rows) > 15
-    _COMPACT_KEYS = (
-        "full_name", "name", "title", "company_name", "company", "company_domain", "domain",
-        "location", "detected_geo", "geo_fit", "email", "email_status", "phone",
-        "linkedin_url", "profile_url", "post_url", "score", "classification", "headcount",
-        "industry", "why_fit",
-    )
-    rendered_rows = []
-    for idx_in_list, row in enumerate(page_rows, start=offset + 1):
-        if not isinstance(row, dict):
-            continue
-        if compact:
-            item = {"index": idx_in_list}
-            for k in _COMPACT_KEYS:
-                v = row.get(k)
-                if v not in (None, "", []):
-                    item[k] = v[:180] if isinstance(v, str) and len(v) > 180 else v
-            rendered_rows.append(item)
-        else:
-            rendered_rows.append({"index": idx_in_list, **row})
+    rendered_rows = _format_active_list_page_rows(page_rows, offset=offset)
     return _json({
         "ok": True,
         "thread_key": active["thread_key"],

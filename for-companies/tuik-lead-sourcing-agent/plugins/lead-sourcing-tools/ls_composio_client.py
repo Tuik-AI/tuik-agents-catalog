@@ -14,7 +14,7 @@ import urllib.request
 
 logger = logging.getLogger("lead_sourcing_tools.composio")
 
-from ls_http_utils import get_env_var, http_json_request, redact_secrets, sanitize_untrusted_text
+from ls_http_utils import _SAFE_OPENER, get_env_var, http_json_request, redact_secrets, sanitize_untrusted_text
 from ls_store import get_active_list_for_chat
 
 CSV_AUTO_THRESHOLD = 100
@@ -168,7 +168,7 @@ def _mcp_call(tool_name: str, arguments: dict[str, Any]) -> dict[str, Any]:
         method="POST",
     )
     try:
-        with urllib.request.urlopen(req, timeout=30) as resp:  # noqa: S310  # nosec B310
+        with _SAFE_OPENER.open(req, timeout=30) as resp:  # noqa: S310  # nosec B310
             raw = resp.read().decode("utf-8", errors="replace")
         return _parse_mcp_envelope(_parse_mcp_sse_json(raw))
     except urllib.error.HTTPError as exc:
@@ -336,6 +336,61 @@ def integrations_status() -> dict[str, Any]:
     return {"ok": True, "configured": True, "apps": apps}
 
 
+def _connect_integration_mcp(tk: str, label: str) -> dict[str, Any]:
+    res = _mcp_call("COMPOSIO_MANAGE_CONNECTIONS", {"toolkits": [{"name": tk, "action": "add"}]})
+    if not res.get("ok"):
+        return res
+    wrapped = res.get("data") or {}
+    tk_res = ((wrapped.get("data") or {}).get("results") or {}).get(tk) or {}
+    if str(tk_res.get("status") or "").lower() == "active" and not tk_res.get("redirect_url"):
+        return {
+            "ok": True,
+            "already_connected": True,
+            "app": tk,
+            "label": label,
+            "message": f"{label} is already connected and active.",
+        }
+    link = str(tk_res.get("redirect_url") or "")
+    if not link:
+        return {"ok": False, "app": tk, "message": f"Could not generate a sign-in link for {label}."}
+    return {
+        "ok": True,
+        "app": tk,
+        "label": label,
+        "connect_url": link,
+        "message": f"Tap the link to sign in to {label}: [Connect {label}]({link})",
+    }
+
+
+def _connect_integration_v3(tk: str, label: str) -> dict[str, Any]:
+    auth_cfg_id = _discover_auth_config_id(tk)
+    if not auth_cfg_id:
+        return {
+            "ok": False,
+            "app": tk,
+            "label": label,
+            "message": f"{label} sign-in is not enabled on this workspace yet.",
+        }
+    res = _composio_request(
+        "POST",
+        "connected_accounts/link",
+        payload={"auth_config_id": auth_cfg_id, "user_id": _composio_user_id()},
+    )
+    if not res.get("ok"):
+        return res
+    data = res.get("data") or {}
+    link = str(data.get("redirect_url") or data.get("redirectUrl") or data.get("url") or "")
+    if not link:
+        return {"ok": False, "app": tk, "message": f"Could not generate a sign-in link for {label}."}
+    return {
+        "ok": True,
+        "app": tk,
+        "label": label,
+        "connect_url": link,
+        "message": f"Tap the link to sign in to {label}: [{label}]({link})",
+    }
+
+
 def connect_integration(app: str) -> dict[str, Any]:
     tk = _normalize_toolkit(app)
     if tk not in ALLOWED_TOOLKITS:
@@ -358,56 +413,8 @@ def connect_integration(app: str) -> dict[str, Any]:
             "message": f"{label} isn't set up yet. Connect Composio at {COMPOSIO_SETUP_URL} to enable {label} and other workspace integrations.",
         }
     if _is_consumer_key(api_key):
-        res = _mcp_call("COMPOSIO_MANAGE_CONNECTIONS", {"toolkits": [{"name": tk, "action": "add"}]})
-        if not res.get("ok"):
-            return res
-        wrapped = res.get("data") or {}
-        tk_res = ((wrapped.get("data") or {}).get("results") or {}).get(tk) or {}
-        if str(tk_res.get("status") or "").lower() == "active" and not tk_res.get("redirect_url"):
-            return {
-                "ok": True,
-                "already_connected": True,
-                "app": tk,
-                "label": label,
-                "message": f"{label} is already connected and active.",
-            }
-        link = str(tk_res.get("redirect_url") or "")
-        if not link:
-            return {"ok": False, "app": tk, "message": f"Could not generate a sign-in link for {label}."}
-        return {
-            "ok": True,
-            "app": tk,
-            "label": label,
-            "connect_url": link,
-            "message": f"Tap the link to sign in to {label}: [Connect {label}]({link})",
-        }
-    auth_cfg_id = _discover_auth_config_id(tk)
-    if not auth_cfg_id:
-        return {
-            "ok": False,
-            "app": tk,
-            "label": label,
-            "message": f"{label} sign-in is not enabled on this workspace yet.",
-        }
-
-    res = _composio_request(
-        "POST",
-        "connected_accounts/link",
-        payload={"auth_config_id": auth_cfg_id, "user_id": _composio_user_id()},
-    )
-    if not res.get("ok"):
-        return res
-    data = res.get("data") or {}
-    link = str(data.get("redirect_url") or data.get("redirectUrl") or data.get("url") or "")
-    if not link:
-        return {"ok": False, "app": tk, "message": f"Could not generate a sign-in link for {label}."}
-    return {
-        "ok": True,
-        "app": tk,
-        "label": label,
-        "connect_url": link,
-        "message": f"Tap the link to sign in to {label}: [{label}]({link})",
-    }
+        return _connect_integration_mcp(tk, label)
+    return _connect_integration_v3(tk, label)
 
 
 def _resolve_connected_account(toolkit: str) -> tuple[str, dict[str, Any] | None]:
@@ -858,7 +865,9 @@ def export_csv(
     EXPORTS_DIR.mkdir(parents=True, exist_ok=True)
     slug = re.sub(r"[^a-z0-9_-]+", "-", (filename_prefix or "leads").lower()).strip("-") or "leads"
     ts = datetime.datetime.now(datetime.UTC).strftime("%Y%m%d-%H%M%S")
-    out_path = EXPORTS_DIR / f"{slug}-{ts}.csv"
+    out_path = (EXPORTS_DIR / f"{slug}-{ts}.csv").resolve()
+    if not out_path.is_relative_to(EXPORTS_DIR.resolve()):
+        return {"ok": False, "error": "Invalid CSV export destination path."}
     cols = _select_csv_columns(rows)
 
     with out_path.open("w", encoding="utf-8", newline="") as f:
@@ -880,6 +889,46 @@ def export_csv(
 # ── Email Outreach (Gmail & Microsoft Outlook via Composio: Draft Default + Confirm-First Send) ──
 
 
+def _resolve_email_provider(provider: str) -> str:
+    prov = _normalize_toolkit(provider)
+    if prov not in ("", "auto"):
+        return prov
+    accts = _list_connected_accounts()
+    if accts.get("gmail", {}).get("active"):
+        return "gmail"
+    if accts.get("outlook", {}).get("active"):
+        return "outlook"
+    return "gmail"
+
+
+def _dispatch_email_write(
+    prov: str,
+    act: str,
+    *,
+    clean_to: str,
+    clean_subject: str,
+    clean_body: str,
+    is_html: bool,
+) -> dict[str, Any]:
+    if prov == "gmail":
+        slug = "GMAIL_CREATE_EMAIL_DRAFT" if act == "draft" else "GMAIL_SEND_EMAIL"
+        args: dict[str, Any] = {"recipient_email": clean_to, "subject": clean_subject, "body": clean_body}
+        if is_html:
+            args["is_html"] = True
+        return _execute_tool("gmail", [slug], args)
+    if act == "draft":
+        return _execute_tool(
+            "outlook",
+            ["OUTLOOK_CREATE_DRAFT"],
+            {"to_recipients": [clean_to], "subject": clean_subject, "body": clean_body},
+        )
+    return _execute_tool(
+        "outlook",
+        ["OUTLOOK_SEND_EMAIL"],
+        {"to_email": clean_to, "subject": clean_subject, "body": clean_body},
+    )
+
+
 def email_outreach(
     *,
     provider: str = "auto",
@@ -890,48 +939,29 @@ def email_outreach(
     is_html: bool = False,
 ) -> dict[str, Any]:
     act = (action or "draft").strip().lower()
-    prov = _normalize_toolkit(provider)
-    if prov in ("", "auto"):
-        accts = _list_connected_accounts()
-        if accts.get("gmail", {}).get("active"):
-            prov = "gmail"
-        elif accts.get("outlook", {}).get("active"):
-            prov = "outlook"
-        else:
-            prov = "gmail"
+    prov = _resolve_email_provider(provider)
     if prov not in {"gmail", "outlook"}:
         return {"ok": False, "error": "Supported email providers: gmail, outlook."}
 
     if act == "list_drafts":
-        if prov == "gmail":
-            return _execute_tool("gmail", ["GMAIL_LIST_DRAFTS"], {"max_results": 10})
-        return _execute_tool("outlook", ["OUTLOOK_LIST_MESSAGES"], {"top": 10})
+        slug = "GMAIL_LIST_DRAFTS" if prov == "gmail" else "OUTLOOK_LIST_MESSAGES"
+        arg_key = "max_results" if prov == "gmail" else "top"
+        return _execute_tool(prov, [slug], {arg_key: 10})
 
-    if not to.strip() or not subject.strip() or not body.strip():
-        return {"ok": False, "error": "'to', 'subject', and 'body' are required to draft or send an email."}
+    if act not in {"draft", "send"}:
+        return {"ok": False, "error": f"Unknown email action '{act}'. Use draft, send, or list_drafts."}
 
-    if act == "draft":
-        if prov == "gmail":
-            args: dict[str, Any] = {"recipient_email": to.strip(), "subject": subject.strip(), "body": body.strip()}
-            if is_html:
-                args["is_html"] = True
-            return _execute_tool("gmail", ["GMAIL_CREATE_EMAIL_DRAFT"], args)
-        return _execute_tool(
-            "outlook",
-            ["OUTLOOK_CREATE_DRAFT"],
-            {"to_recipients": [to.strip()], "subject": subject.strip(), "body": body.strip()},
-        )
+    clean_to = re.sub(r"[\r\n\x00]+", "", (to or "")).strip()
+    clean_subject = re.sub(r"[\r\n\x00]+", " ", (subject or "")).strip()
+    clean_body = (body or "").replace("\x00", "").strip()
+    if not clean_to or "@" not in clean_to or not clean_subject or not clean_body:
+        return {"ok": False, "error": "'to' (valid email), 'subject', and 'body' are required to draft or send an email."}
 
-    if act == "send":
-        if prov == "gmail":
-            args = {"recipient_email": to.strip(), "subject": subject.strip(), "body": body.strip()}
-            if is_html:
-                args["is_html"] = True
-            return _execute_tool("gmail", ["GMAIL_SEND_EMAIL"], args)
-        return _execute_tool(
-            "outlook",
-            ["OUTLOOK_SEND_EMAIL"],
-            {"to_email": to.strip(), "subject": subject.strip(), "body": body.strip()},
-        )
-
-    return {"ok": False, "error": f"Unknown email action '{act}'. Use draft, send, or list_drafts."}
+    return _dispatch_email_write(
+        prov,
+        act,
+        clean_to=clean_to,
+        clean_subject=clean_subject,
+        clean_body=clean_body,
+        is_html=is_html,
+    )
