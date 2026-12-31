@@ -77,18 +77,6 @@ _COMPANY_HINT_WORDS = (
     "collective", "holdings", "network", "services", "academy", "creative",
 )
 
-_SCAM_PATTERNS = (
-    re.compile(r"\b(?:telegram|whatsapp|signal)\s*(?:me|us|at|@|:|\+)", re.IGNORECASE),
-    re.compile(r"\b(?:cash\s+a\s+check|buy\s+equipment\s+with\s+my\s+check|pay\s+a\s+small\s+fee\s+to\s+start)\b", re.IGNORECASE),
-    re.compile(r"\b(?:free\s+sample\s+project|unpaid\s+test\s+task|work\s+for\s+exposure)\b", re.IGNORECASE),
-    re.compile(r"\b(?:contact\s+me\s+outside\s+upwork|off\s+upwork\s+before\s+contract)\b", re.IGNORECASE),
-)
-
-_REVIEW_NAME_PATTERNS = (
-    re.compile(r"(?i:working\s+with|worked\s+with|thanks(?:,|!)?|thank\s+you(?:,|!)?|great\s+client(?:,|!)?)\s+([A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20})?)"),
-    re.compile(r"(?i:\b(?:from|at))\s+([A-Z][A-Za-z0-9&.\-]{2,30}(?:\s+[A-Z][A-Za-z0-9&.\-]{1,25}){0,2})"),
-)
-
 _EMAIL_RE = re.compile(r"\b([A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,})\b")
 
 
@@ -304,9 +292,6 @@ def _score_rate_competition_and_scope(sig: dict[str, Any], my_rate: float, green
         delta -= 10
         red_flags.append(f"Client is already interviewing {interviewing} people.")
 
-    if any(pat.search(f"{sig['title']} {sig['desc']}") for pat in _SCAM_PATTERNS):
-        delta -= 35
-        red_flags.append("Warning: asks to move off Upwork, do unpaid test work, or handle suspicious payments.")
     desc_words = len(sig["desc"].split()) if sig["desc"] else 0
     if desc_words >= 40:
         delta += 4
@@ -469,24 +454,10 @@ _FREE_EMAIL_DOMAINS = frozenset({"gmail.com", "yahoo.com", "hotmail.com", "outlo
 
 def _extract_contacts_from_reviews(reviews: list[Any], add_candidate: Any) -> None:
     for rev in reviews:
-        raw_text = (
-            rev.get("comment") or rev.get("feedback") or rev.get("client_feedback") or rev.get("text") or ""
-            if isinstance(rev, dict)
-            else str(rev or "")
-        )
-        clean = sanitize_untrusted_text(raw_text, max_len=1200)
-        if not clean:
+        if not isinstance(rev, dict):
             continue
-        found_name = sanitize_untrusted_text(rev.get("client_name") or "", max_len=80) if isinstance(rev, dict) else ""
-        found_comp = sanitize_untrusted_text(rev.get("company_name") or "", max_len=80) if isinstance(rev, dict) else ""
-        m_name = _REVIEW_NAME_PATTERNS[0].search(clean)
-        if m_name and not found_name and m_name.group(1).strip().lower() not in _NON_COMPANY_SLOTS:
-            found_name = m_name.group(1).strip()
-        m_comp = _REVIEW_NAME_PATTERNS[1].search(clean)
-        if m_comp and not found_comp:
-            cand_c = m_comp.group(1).strip(" .,")
-            if _is_valid_company_slot(cand_c, found_name, num_users=2):
-                found_comp = cand_c
+        found_name = sanitize_untrusted_text(rev.get("client_name") or "", max_len=80)
+        found_comp = sanitize_untrusted_text(rev.get("company_name") or "", max_len=80)
         if found_name or found_comp:
             add_candidate({"name": found_name, "company": found_comp, "source": "job_review"})
 
@@ -512,12 +483,6 @@ def _extract_contacts_from_transcripts(transcripts: list[Any], add_candidate: An
         for em in _EMAIL_RE.findall(body)[:10]:
             dom = em.lower().split("@", 1)[1]
             add_candidate({"work_email": em.lower(), "company_domain": "" if dom in _FREE_EMAIL_DOMAINS else dom, "source": "meeting_notes"})
-        m_intro = re.search(
-            r"(?:I'm|I am|this is)\s+([A-Z][a-z]{1,20}(?:\s+[A-Z][a-z]{1,20})?)\s+(?:from|at|with)\s+([A-Z][A-Za-z0-9&.\-]{2,30}(?:\s+[A-Z][A-Za-z0-9&.\-]{1,20})?)",
-            body,
-        )
-        if m_intro:
-            add_candidate({"name": m_intro.group(1).strip(), "company": m_intro.group(2).strip(" .,"), "source": "meeting_notes"})
 
 
 def extract_contacts(

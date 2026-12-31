@@ -1603,26 +1603,38 @@ def _build_decision_blocks(decision: dict[str, Any]) -> list[dict[str, Any]]:
     return extra
 
 
-_NEXT_STEP_PREVIEW_RE = re.compile(
-    r"(?is)(?:"
-    r"(?:estimated\s+cost|target\s+count|candidates|recipient|subject|destination)\s*:\*?\*?[^\n]{1,100}"
-    r".{0,600}(?:ready\s+(?:to|for)|want\s+me\s+to\s+(?:run|start|proceed|enrich|send|draft|export)|shall\s+i\s+(?:run|start|proceed)|go\s+ahead|approve|say\s+which|i'll\s+run\s+it)[^\n]{0,120}[?.!]"
-    r"|(?:ready\s+(?:to\s+run|for\s+the\s+(?:enrichment|next|search|export))|want\s+me\s+to\s+run\s+(?:that|this|the)\b)[^\n]{0,120}[?.!]"
-    r")"
-)
-_PLAN_PREVIEW_FIELD_KEYS = frozenset({
-    "estimated cost", "cost", "steps", "target count", "count", "destination", "candidates", "recipient", "subject",
-})
-
-
-def _reply_proposes_confirmation(reply_text: str) -> bool:
+def _classify_next_step_confirmation(reply_text: str) -> str:
+    """Use OpenRouter Decisions API to detect if a post-results reply proposes a next paid/write step."""
     txt = (reply_text or "").strip()
     if len(txt) < 25:
-        return False
-    if _NEXT_STEP_PREVIEW_RE.search(txt[-1800:]):
-        return True
-    fields = _gate_mod.extract_preview_fields(txt)
-    return len(fields) >= 3 and any(k.strip().lower() in _PLAN_PREVIEW_FIELD_KEYS for k in fields)
+        return ""
+    api_key = _env_value("OPENROUTER_API_KEY")
+    if not (api_key and _decision_mod.decisions_enabled()):
+        return ""
+    answers = _decision_mod.call_decision_api(
+        api_key,
+        {"assistant_reply": txt[-1800:]},
+        {
+            "next_step_kind": {
+                "type": "choice",
+                "instructions": (
+                    "Check if assistant_reply finishes one step AND previews a concrete next LinkedIn search, "
+                    "contact enrichment, Google Sheets/Docs export, email draft/send, or role delete step asking "
+                    "the recruiter for approval to run now. Choose 'none' if it only reports results."
+                ),
+                "criteria": {
+                    "sourcing": "Proposes running a concrete next LinkedIn search or contact enrichment step and asks to proceed.",
+                    "external_write": "Proposes exporting to Sheets/Docs or drafting/sending outreach emails and asks to proceed.",
+                    "role_delete": "Proposes deleting a saved open role/JD and asks to confirm.",
+                    "none": "Pure candidate results readout or open follow-up without a concrete action awaiting approval.",
+                },
+            }
+        },
+        timeout=3.0,
+        title="Recruiter Next-Step Confirmation",
+    )
+    picked = _decision_mod.choice_value(answers, "next_step_kind", min_confidence=0.62, default="none")
+    return picked if picked in {"sourcing", "external_write", "role_delete"} else ""
 
 
 def _build_result_tool_widgets(
@@ -1634,8 +1646,9 @@ def _build_result_tool_widgets(
     scope_key: str,
     is_telegram: bool,
 ) -> list[dict[str, Any]]:
-    if _reply_proposes_confirmation(safe_content):
-        _gate_mod.record_preview_shown(safe_content, preview_kind="sourcing", thread_key=tkey, scope_key=scope_key)
+    next_kind = _classify_next_step_confirmation(safe_content)
+    if next_kind:
+        _gate_mod.record_preview_shown(safe_content, preview_kind=next_kind, thread_key=tkey, scope_key=scope_key)
     if _is_inactive_telegram_chat(chat_id, user_msg, is_telegram):
         return []
     meta = _TURN_LIST_META.get(tkey) or _TURN_LIST_META.get(_thread_key(chat_id, None))
@@ -1662,9 +1675,9 @@ def _build_decision_widgets(
         tools_called=tools,
         preview_active=bool(gate_state.get("preview_active")),
     )
-    if decision.get("kind") == "confirmation" or _reply_proposes_confirmation(safe_content):
+    if decision.get("kind") == "confirmation":
         dec_pkind = str(decision.get("preview_kind") or "none").strip().lower()
-        pkind = dec_pkind if dec_pkind in {"sourcing", "external_write", "role_delete"} else "action"
+        pkind = dec_pkind if dec_pkind in {"sourcing", "external_write", "role_delete"} else "sourcing"
         _gate_mod.record_preview_shown(safe_content, preview_kind=pkind, thread_key=tkey, scope_key=scope_key)
     if _is_inactive_telegram_chat(chat_id, user_msg, is_telegram):
         return []

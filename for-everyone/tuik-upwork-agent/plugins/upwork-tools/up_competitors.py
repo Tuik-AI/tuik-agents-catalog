@@ -388,22 +388,6 @@ def _peer_matches_filters(peer: dict[str, Any], filters: dict[str, Any]) -> bool
     return True
 
 
-def _classify_hook_style(hook: str) -> str:
-    h = (hook or "").strip()
-    if not h:
-        return "No opening text"
-    low = h.lower()
-    if re.search(r"(\$\d|\d+%|\d+x|\d+\+?\s*(?:clients|projects|companies|brands|users|hours))", low):
-        return "Proof and numbers first"
-    if re.search(r"\b(help|helping|build|turn|grow|fix|cut|save|launch|automate|scale)\b", low[:90]):
-        return "Client outcome first"
-    if "?" in h[:140]:
-        return "Client question first"
-    if re.search(r"\b(\d+\+?\s*years|senior|expert|specialist|certified|top rated)\b", low[:100]):
-        return "Experience and credentials first"
-    return "General introduction"
-
-
 def _parse_single_review(rev: Any) -> tuple[str, float | None]:
     if isinstance(rev, dict):
         text = sanitize_untrusted_text(
@@ -727,16 +711,12 @@ def _format_peer_card(p: dict[str, Any], *, include_details: bool) -> dict[str, 
 
 
 def _build_opening_hooks(stored_peers: list[dict[str, Any]]) -> dict[str, Any]:
-    hook_style_counts: Counter[str] = Counter()
     hook_samples: list[dict[str, Any]] = []
     for p in stored_peers[:12]:
         hook = " ".join(str(p.get("overview") or "").split())[:200]
-        style = _classify_hook_style(hook)
-        hook_style_counts[style] += 1
         if hook:
-            hook_samples.append({"name": p["name"], "hourly_rate": p["hourly_rate"], "style": style, "opening_hook": hook})
+            hook_samples.append({"name": p["name"], "hourly_rate": p["hourly_rate"], "opening_hook": hook})
     return {
-        "style_counts": [{"style": st, "count": cnt} for st, cnt in hook_style_counts.most_common()],
         "samples": hook_samples[:6],
     }
 

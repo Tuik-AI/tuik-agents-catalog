@@ -68,13 +68,6 @@ EXTERNAL_WRITE_TOOLS = frozenset({
     "ls_email_outreach",
     "ls_social_outreach",
 })
-_EXTERNAL_PREVIEW_RE = re.compile(
-    r"(?i)(?:\*\*(?:destination|recipient|to|subject|platform|post|comment|dm):\*\*|"
-    r"\b(?:send|draft)\s+(?:this\s+|an?\s+)?(?:email|dm|direct\s+message|comment)\b|"
-    r"\b(?:publish|schedule)\s+(?:this\s+|a\s+)?(?:linkedin|x|social)?\s*post\b|"
-    r"\b(?:push|sync|export)\b[^.\n]{0,40}\b(?:hubspot|pipedrive|attio|google\s+sheets?|google\s+docs?)\b|"
-    r"\bdelete\s+(?:the\s+|your\s+)?icp\b)"
-)
 
 _PREVIEW_FIELD_RE = re.compile(r"^\s*(?:[-•]\s*)?\*{1,2}([^*:\n]{1,40}):\*{1,2}\s*(.+?)\s*$")
 _ALT_FIELD_RE = re.compile(r"^\s*(?:[-•]\s*)?\*{1,2}([^*:\n]{1,40})\*{1,2}:\s*(.+?)\s*$")
@@ -474,11 +467,7 @@ def record_preview_shown(
             state["preview_turn_seq"] = max(seq, 1)
             state["preview_active"] = True
             explicit_kind = str(preview_kind or "").strip().lower()
-            if explicit_kind in {"sourcing", "crm_write", "icp_delete"}:
-                detected_kind = explicit_kind
-            else:
-                detected_kind = "crm_write" if _EXTERNAL_PREVIEW_RE.search(reply_text or "") else (explicit_kind or "sourcing")
-            state["preview_kind"] = detected_kind
+            state["preview_kind"] = explicit_kind if explicit_kind in {"sourcing", "crm_write", "icp_delete"} else (explicit_kind or "sourcing")
             state["preview_fields"] = extract_preview_fields(reply_text)
             state["preview_summary"] = (reply_text or "").strip()[:1800]
             state["preview_thread_key"] = thread_key or skey

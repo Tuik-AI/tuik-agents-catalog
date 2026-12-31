@@ -55,9 +55,6 @@ MAX_SCOPES = 200
 SCOPE_TTL_SEC = 7 * 86400
 
 SOURCING_PAID_TOOLS = frozenset({"rc_linkedin_search", "rc_enrich_candidates"})
-_EXTERNAL_PREVIEW_RE = re.compile(
-    r"(?i)(?:\*\*(?:recipient|to|subject|destination):\*\*|\b(?:send|draft)\s+(?:this\s+|an?\s+)?email\b|\bgoogle\s+(?:sheets?|docs?)\b|\bdelete\s+(?:this\s+|the\s+)?role\b)"
-)
 
 _PREVIEW_FIELD_RE = re.compile(r"^\s*(?:[-•]\s*)?\*{1,2}([^*:\n]{1,40}):\*{1,2}\s*(.+?)\s*$")
 _ALT_FIELD_RE = re.compile(r"^\s*(?:[-•]\s*)?\*{1,2}([^*:\n]{1,40})\*{1,2}:\s*(.+?)\s*$")
@@ -338,10 +335,7 @@ def record_preview_shown(reply_text: str, *, preview_kind: str = "action", threa
             state["preview_turn_seq"] = max(int(state.get("current_turn_seq") or 0), 1)
             state["preview_active"] = True
             explicit_kind = str(preview_kind or "").strip().lower()
-            if explicit_kind in {"sourcing", "external_write", "role_delete"}:
-                state["preview_kind"] = explicit_kind
-            else:
-                state["preview_kind"] = "external_write" if _EXTERNAL_PREVIEW_RE.search(reply_text or "") else (explicit_kind or "sourcing")
+            state["preview_kind"] = explicit_kind if explicit_kind in {"sourcing", "external_write", "role_delete"} else (explicit_kind or "sourcing")
             state["preview_fields"] = extract_preview_fields(reply_text)
             state["preview_summary"] = (reply_text or "").strip()[:1800]
             state["preview_thread_key"] = thread_key or skey

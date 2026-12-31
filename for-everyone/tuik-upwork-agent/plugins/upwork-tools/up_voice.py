@@ -77,12 +77,6 @@ BANNED_OPENERS = frozenset({
     "firstly", "secondly", "thirdly",
 })
 
-WEAK_HOOK_PATTERNS = (
-    re.compile(r"^(?:hi|hello|hey|greetings)[,!\s]+(?:my name is|i am|i'm)\b", re.IGNORECASE),
-    re.compile(r"^(?:my name is|i am a passionate|i'm a passionate|with over \d+ years of experience)\b", re.IGNORECASE),
-    re.compile(r"^(?:i saw your job|i noticed your job|i just saw your posting)\b", re.IGNORECASE),
-)
-
 _PLACEHOLDER_RE = re.compile(r"\[[A-Za-z][^\]\n]{1,60}\]")
 _MARKDOWN_RE = re.compile(r"(?:\*\*[^*\n]+\*\*|^#{1,6}\s+|\[[^\]]+\]\(https?://[^)]+\)|```)", re.MULTILINE)
 _EMOJI_RE = re.compile(r"[\U0001F300-\U0001FAFF\u2600-\u27BF]")
@@ -456,12 +450,7 @@ def _check_formatting_and_hook(
     hook_ok = True
     if clean_kind in {"proposal", "overview"} and raw:
         first_line = paragraphs[0] if paragraphs else raw
-        if any(pat.search(first_line) for pat in WEAK_HOOK_PATTERNS):
-            hook_ok = False
-            issues.append(
-                "Opening lines start with a generic self-intro. Lead your first 200 characters with the client's problem or a relevant result."
-            )
-        elif len(first_line) > UPWORK_HOOK_MAX_CHARS + 60:
+        if len(first_line) > UPWORK_HOOK_MAX_CHARS + 60:
             tips.append(
                 f"Your opening paragraph is {len(first_line)} characters. Tighten the first 2 lines so the strongest point fits inside the 200-character preview."
             )

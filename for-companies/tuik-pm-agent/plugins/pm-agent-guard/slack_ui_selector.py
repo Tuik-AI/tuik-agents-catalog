@@ -363,15 +363,6 @@ def _get_llm():
         return None
 
 
-_PREVIEW_FIELD_RE = re.compile(
-    r"^[ \t]*(?:[-•][ \t]+|\*[ \t]+)?[*_]{0,3}([A-Z][A-Za-z0-9 &/_-]{1,35})(?::[*_]{1,3}|[*_]{0,3}:)[ \t]*\S",
-    re.MULTILINE,
-)
-_PREVIEW_CONFIRM_RE = re.compile(
-    r"\b(?:ready to|apply this|create this|post this|save this|update this)\b", re.IGNORECASE
-)
-
-
 def _excerpt_head_tail(text: str, *, head: int = 1800, tail: int = 1800) -> str:
     """Keep both opening fields and closing confirmation prompt on long replies (e.g. >3000-char PRDs)."""
     s = (text or "").strip()
@@ -379,18 +370,6 @@ def _excerpt_head_tail(text: str, *, head: int = 1800, tail: int = 1800) -> str:
         return s
     omitted = len(s) - (head + tail)
     return f"{s[:head]}\n\n[... {omitted} chars omitted ...]\n\n{s[-tail:]}"
-
-
-def _looks_like_write_preview(text: str) -> bool:
-    """True only for a concrete write preview: labelled fields plus a confirm prompt.
-
-    Used to keep a "Create in Notion" button off replies that merely ask for the
-    missing details ("which database?", "what title?").
-    """
-    body = text or ""
-    if len(_PREVIEW_FIELD_RE.findall(body)) < 2:
-        return False
-    return bool(_PREVIEW_CONFIRM_RE.search(body))
 
 
 def _count_explicit_numbered_items(text: str) -> int:
@@ -506,6 +485,13 @@ def _tier1_pm_ui_gate(
                     "none": "Not a confirmation.",
                 },
             },
+            "has_concrete_preview": {
+                "type": "noul",
+                "instructions": (
+                    "Does assistant_reply ALREADY list concrete Notion field values ready to write "
+                    "(not asking for missing title/database/details) AND ask final approval to execute?"
+                ),
+            },
         },
         timeout=4.0,
         title="PM Agent UI Decision Gate",
@@ -514,6 +500,8 @@ def _tier1_pm_ui_gate(
         return None
     kind = _decision_api.choice_value(answers, "kind", default="none")
     cact = _decision_api.choice_value(answers, "confirm_action", default="create")
+    if kind == "confirmation" and not _decision_api.noul_yes(answers, "has_concrete_preview", threshold=0.55):
+        kind = "question"
     return kind, cact
 
 
@@ -701,14 +689,11 @@ def _normalize_ui_decision(res: Any, text: str) -> dict[str, Any]:
     heuristic_numbered = _count_explicit_numbered_items(text)
     if kind == "options" and heuristic_numbered > option_count:
         option_count = heuristic_numbered
-    premature_confirmation = kind == "confirmation" and not _looks_like_write_preview(text)
-    if premature_confirmation:
-        kind = "question"
     raw_buttons = [] if option_count > 4 else list(getattr(res, "buttons", []) or [])
     return {
         "kind": kind,
         "option_count": option_count,
-        "buttons": _build_ui_buttons(raw_buttons, kind=kind, premature_confirmation=premature_confirmation),
+        "buttons": _build_ui_buttons(raw_buttons, kind=kind, premature_confirmation=False),
         "dropdown": _build_ui_dropdown(res, option_count),
     }
 
@@ -736,7 +721,7 @@ def decide_slack_ui_full(
         g_kind, g_cact = gate
         if g_kind == "none":
             return empty
-        if g_kind == "confirmation" and _looks_like_write_preview(text):
+        if g_kind == "confirmation":
             return {
                 "kind": "confirmation",
                 "option_count": 0,

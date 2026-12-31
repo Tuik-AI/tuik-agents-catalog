@@ -551,141 +551,10 @@ def format_reminder_delete_confirm(
 # ── Decision API contextual UI selector (defaults strictly to `none`) ────────────────────────
 
 
-_CONFIRM_HINT_RE = re.compile(
-    r"(?i)(?:"
-    r"\b(?:tap|click|hit|press)\s+(?:approve|confirm)\b"
-    r"|\b(?:would\s+you\s+like\s+me\s+to|ready\s+for\s+me\s+to|shall\s+i|want\s+me\s+to)\s+"
-    r"(?:send|submit|apply|update|save|publish|book|schedule|sync|push|run|create|enrich|withdraw|end)\b"
-    r"|\b(?:confirm\s+before\s+i|approve\s+before\s+i|before\s+i\s+(?:send|submit|apply|update|sync|book|run))\b"
-    r"|\bestimated\s+cost\b"
-    r")"
-)
-
-_CAPABILITY_ASK_RE = re.compile(
-    r"(?i)(?:"
-    r"\bwhat\s+(?:can|do)\s+you\s+(?:do|help(?:\s+me)?\s+with|offer)\b"
-    r"|\bhow\s+can\s+you\s+help\b"
-    r"|\bwhat\s+are\s+your\s+(?:features|capabilities|skills|powers)\b"
-    r"|\bshow\s+me\s+what\s+you\s+can\s+do\b"
-    r"|\bo\s+que\s+(?:consegues|podes|voc[eê]\s+pode)\s+fazer\b"
-    r"|\bcomo\s+(?:podes|voc[eê]\s+pode)\s+ajudar\b"
-    r"|\bqu[eé]\s+puedes\s+hacer\b"
-    r"|\bc[oó]mo\s+puedes\s+ayudar\b"
-    r"|\bque\s+peux[- ]tu\s+faire\b"
-    r"|\bwas\s+kannst\s+du\b"
-    r"|\bcosa\s+puoi\s+fare\b"
-    r"|\bwat\s+kun\s+je\b"
-    r"|что\s+ты\s+умеешь"
-    r"|何ができ"
-    r"|무엇을\s+할\s+수"
-    r"|你能做什么|你能做什麼"
-    r")"
-)
-
-_CAPABILITY_THEMES: tuple[re.Pattern[str], ...] = (
-    re.compile(r"(?i)\b(?:upwork\s+page|profile|20\s+skills|portfolio|p[aá]gina|perfil)\b"),
-    re.compile(r"(?i)\b(?:jobs?|proposals?|connects?|vagas|projetos|proyectos|propuestas|propostas)\b"),
-    re.compile(r"(?i)\b(?:invoices?|earnings?|transactions?|fees?|escrow|faturas|facturas|ganhos|ingresos)\b"),
-    re.compile(r"(?i)\b(?:live\s+(?:interactive\s+)?reports?|interactive\s+reports?|relat[oó]rio|informe|reporte)\b"),
-    re.compile(r"(?i)\b(?:top\s+freelancers?|competitors?|peer\s+rates?|concorr[eê]ncia|competencia)\b"),
-)
-
-_STARTER_INVITE_RE = re.compile(
-    r"(?i)(?:"
-    r"\b(?:what\s+would\s+you\s+like\s+to\s+(?:start|work\s+on|try)|where\s+(?:should|would)\s+(?:we|you)\s+(?:like\s+to\s+)?start"
-    r"|which\s+(?:one\s+)?(?:would\s+you\s+like|do\s+you\s+want)\s+to\s+(?:start|try)"
-    r"|want\s+to\s+(?:start|kick\s+off|dive\s+in|jump\s+in)"
-    r"|tell\s+me\s+what\s+you\s+want\s+to\s+(?:start|work\s+on))"
-    r"|por\s+onde\s+(?:queres|quer)\s+come[cç]ar"
-    r"|con\s+qu[eé]\s+quieres\s+empezar"
-    r"|par\s+quoi\s+(?:veux|voulez)"
-    r"|womit\s+(?:m[oö]chtest|willst)\s+du\s+starten"
-    r")"
-)
-
-
 _COMPETITOR_DONE_TOOLS = frozenset({
     "upwork__find_freelancers",
     "up_competitor_analyze",
 })
-
-_COMPETITOR_CONTEXT_RE = re.compile(
-    r"(?i)(?:"
-    r"\b(?:competitors?|freelancers?|peers?|benchmark(?:ing|s)?|top\s+rated(?:\s+plus)?|rising\s+talent|expert[- ]vetted)\b"
-    r"|\b(?:concorr[eê]ncia|concorrentes?|competencia|competidores?|freiberufler\w*|ind[eé]pendants?|freelances?|frilans\w*|freelance[řr]\w*)\b"
-    r"|конкурент\w*|фрилансер\w*|фрілансер\w*"
-    r"|同業者|フリーランス|競合"
-    r"|프리랜서|경쟁자|비교"
-    r"|同行|自由职业|自由工作|競爭|竞争"
-    r"|फ़्रीलांसर|प्रतिस्पर्धी"
-    r"|ฟรีแลนซ์|คู่แข่ง"
-    r"|المستقل|المنافس"
-    r"|פרילנסר|מתחרים"
-    r")"
-)
-
-_COMPETITOR_RESULT_RE = re.compile(
-    r"(?i)(?:"
-    r"\bcompared\s+\d+\s+freelancers?\b"
-    r"|\bhourly\s+rates?\s+in\s+your\s+field\b"
-    r"|\byour\s+20[- ]skill\s+gap\b"
-    r"|\bwhat\s+clients\s+(?:love|praise|complain)\b"
-    r"|\bwho\s+you\s+were\s+compared\s+against\b"
-    r"|\blow\s+end\b.{0,40}\btop\s+earners?\b"
-    r")"
-)
-
-_COMPETITOR_FILTER_DIMS: tuple[re.Pattern[str], ...] = (
-    # 1. Total earnings
-    re.compile(
-        r"(?i)(?:"
-        r"\b(?:total\s+)?(?:earnings?|earned|revenue)\b|\$\s*\d+\s*k\+?"
-        r"|\b(?:ganhos|faturamento|ingresos|ganancias|verdienst|umsatz|revenus|guadagni|inkomsten|intäkter|inntekt|indtjening|zarobki|výdělky|venituri|kazanç|pendapatan|thu\s+nhập)\b"
-        r"|заработ\w*|доход\w*|заробіт\w*|売上|稼いだ|収入|수입|수익|收入|कमाई|รายได้|أرباح|הכנסות"
-        r")"
-    ),
-    # 2. Upwork badges
-    re.compile(
-        r"(?i)(?:"
-        r"\b(?:badges?|top\s+rated(?:\s+plus)?|rising\s+talent|expert[- ]vetted)\b"
-        r"|\b(?:selo|selos|insignia|insignias|abzeichen|distintiv\w*|odznak\w*|rozet|lencana|huy\s+hiệu)\b"
-        r"|знач[ок]\w*|бейдж\w*|バッジ|배지|徽章|แบดจ์|बैज|شارة|תג"
-        r")"
-    ),
-    # 3. Completed jobs / hours billed
-    re.compile(
-        r"(?i)(?:"
-        r"\b(?:completed\s+jobs?|number\s+of\s+jobs?|jobs?\s+completed|hours?\s+billed|\d+\+\s*jobs?)\b"
-        r"|\b(?:trabalhos|trabajos|projetos\s+conclu[íi]dos|proyectos\s+completados|projekte|missions|lavori|opdrachten|uppdrag|oppdrag|opgaver|zlece[ńn]|zakázek|proiecte|iş\s+sayısı|pekerjaan|công\s+việc)\b"
-        r"|заказ\w*|проектов|проєктів|件数|案件|완료된|작업\s*수|工作数|工作數|काम|งาน|وظائف|עבודות"
-        r")"
-    ),
-    # 4. Hourly rate / Job Success Score
-    re.compile(
-        r"(?i)(?:"
-        r"\b(?:hourly\s+rate|rate\s+range|job\s+success(?:\s+score)?|jss|star\s+rating)\b"
-        r"|\b(?:valor\s+hora|tarifa\s+(?:por\s+hora|hor[aá]ria)|stundensatz|taux\s+horaire|tariffa\s+oraria|uurtarief|timpris|timepris|stawka\s+godzinowa|hodinová\s+sazba|tarif\s+orar|saatlik\s+ücret|tarif\s+per\s+jam|giá\s+theo\s+giờ)\b"
-        r"|ставк\w*|時給|시급|时薪|時薪|दर|อัตราต่อชั่วโมง|سعر\s+الساعة|תעריף"
-        r")"
-    ),
-    # 5. Location / language / solo vs agency
-    re.compile(
-        r"(?i)(?:"
-        r"\b(?:location|country|regions?|languages?|solo|agenc(?:y|ies))\b"
-        r"|\b(?:localiza[çc][ãa]o|ubicaci[óo]n|pa[ií]s|regi[ãa]o|regi[óo]n|ag[êe]ncia|agencia|standort|land|agentur|pays|agence|paese|agenzia|locatie|plats|sted|lokalizacja|lokalita|locație|konum|lokasi|vị\s+trí)\b"
-        r"|стран\w*|регион\w*|агентств\w*|地域|国|エージェンシー|지역|국가|에이전시|地区|地區|国家|國家|机构|機構|स्थान|ประเทศ|الدولة|الموقع|מיקום|סוכנות"
-        r")"
-    ),
-)
-
-_COMPETITOR_ASK_RE = re.compile(
-    r"(?i)(?:"
-    r"[?？؟]"
-    r"|\b(?:pick|choose|select|filter\s+by|presets?|tell\s+me|let\s+me\s+know|which\s+(?:filters?|criteria|group|tier|cohort)|how\s+would\s+you\s+like\s+to\s+filter)\b"
-    r"|\b(?:escolh\w*|elig\w*|seleccion\w*|choisi\w*|wähl\w*|scegli\w*|kies|välj|velg|wybierz|vyberte|alege|seç|pilih|chọn)\b"
-    r"|выбер\w*|вибер\w*|選んで|選択|선택|选择|選擇|चुनें|เลือก|اختر|בחר"
-    r")"
-)
 
 
 def _canonical_tool_name(name: str) -> str:
@@ -713,45 +582,6 @@ def _is_custom_filter_request(user_message: str) -> bool:
                 if msg == variant.strip():
                     return True
     return False
-
-
-def _is_competitor_filter_prompt(
-    reply_text: str,
-    user_message: str,
-    tools_called: list[str] | tuple[str, ...],
-) -> bool:
-    """High-precision check for replies asking which competitor filters to apply before searching."""
-    if _has_completed_competitor_tools(tools_called) or _is_custom_filter_request(user_message):
-        return False
-    text = (reply_text or "").strip()
-    if len(text) < 30 or _COMPETITOR_RESULT_RE.search(text):
-        return False
-    if user_message and _CAPABILITY_ASK_RE.search(user_message):
-        return False
-    if sum(1 for rx in _CAPABILITY_THEMES if rx.search(text)) >= 3 and _STARTER_INVITE_RE.search(text):
-        return False
-    has_context = bool(_COMPETITOR_CONTEXT_RE.search(text) or _COMPETITOR_CONTEXT_RE.search(user_message or ""))
-    if not has_context or not _COMPETITOR_ASK_RE.search(text):
-        return False
-    dim_hits = sum(1 for rx in _COMPETITOR_FILTER_DIMS if rx.search(text))
-    return dim_hits >= 2
-
-
-def _is_capability_overview(
-    reply_text: str,
-    user_message: str,
-    tools_called: list[str] | tuple[str, ...],
-) -> bool:
-    """High-precision check for general capability overview replies (never triggers mid-task)."""
-    if tools_called:
-        return False
-    text = (reply_text or "").strip()
-    if len(text) < 80:
-        return False
-    theme_hits = sum(1 for rx in _CAPABILITY_THEMES if rx.search(text))
-    if user_message and _CAPABILITY_ASK_RE.search(user_message) and theme_hits >= 2:
-        return True
-    return bool(theme_hits >= 3 and _STARTER_INVITE_RE.search(text))
 
 
 _UI_MODE_CRITERIA: dict[str, str] = {
@@ -848,12 +678,8 @@ def _classify_reply_ui_mode(
             pkind = _decision.choice_value(answers, "preview_kind", default="generic_write") if mode == "confirmation" else "none"
             return mode, pkind
 
-    if gate_blocked or _CONFIRM_HINT_RE.search(text):
+    if gate_blocked:
         return "confirmation", "generic_write"
-    if not extracted_urls and _is_competitor_filter_prompt(text, user_message, tools_called):
-        return "competitor_filters", "none"
-    if not extracted_urls and _is_capability_overview(text, user_message, tools_called):
-        return "capability_overview", "none"
     return "none", "none"
 
 
@@ -861,7 +687,6 @@ def _rows_for_ui_mode(
     mode: str,
     preview_kind: str,
     *,
-    text: str,
     user_message: str,
     tools_called: list[str] | tuple[str, ...],
     extracted_urls: list[list[dict[str, str]]],
@@ -875,7 +700,6 @@ def _rows_for_ui_mode(
         and not extracted_urls
         and not _has_completed_competitor_tools(tools_called)
         and not _is_custom_filter_request(user_message)
-        and not _COMPETITOR_RESULT_RE.search(text)
     ):
         return competitor_filter_rows(lang), None
     if mode == "capability_overview" and not extracted_urls:
@@ -910,9 +734,6 @@ def select_buttons_for_reply(
     if _has_signin_url_button(extracted_urls) and not gate_blocked:
         return cap_rows(extracted_urls, MAX_INLINE_BUTTONS), None
 
-    if extracted_urls and not gate_blocked and not _CONFIRM_HINT_RE.search(text):
-        return cap_rows(extracted_urls, MAX_INLINE_BUTTONS), None
-
     mode, preview_kind = _classify_reply_ui_mode(
         text,
         user_message=user_message,
@@ -923,7 +744,6 @@ def select_buttons_for_reply(
     return _rows_for_ui_mode(
         mode,
         preview_kind,
-        text=text,
         user_message=user_message,
         tools_called=tools_called,
         extracted_urls=extracted_urls,
