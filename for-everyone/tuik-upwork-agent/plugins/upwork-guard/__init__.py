@@ -896,7 +896,7 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
 
     chat_id_s = str(chat_id)
     umsg = LAST_USER_MSG.get(chat_id_s, "")
-    lang_hint = _status.CHAT_LANG_HINT.get(chat_id_s, "")
+    lang_hint = _i18n.resolve_lang(_status.CHAT_LANG_HINT.get(chat_id_s, ""))
     meta_dict = metadata if isinstance(metadata, dict) else {}
 
     _status.suppress_slow_status(chat_id_s)
@@ -1435,9 +1435,9 @@ async def on_pre_gateway_dispatch(
         LAST_SOURCES[chat_id] = source
         LAST_SESSION_KEYS[chat_id] = skey
         _register_session_aliases(chat_id, skey, source, gateway, session_store=session_store)
-        detected_lang = _i18n.detect_chat_lang(text) or _i18n.extract_telegram_lang(event)
-        if detected_lang:
-            _status.CHAT_LANG_HINT[chat_id] = detected_lang
+        tg_lang = _i18n.extract_telegram_lang(event)
+        if tg_lang:
+            _status.CHAT_LANG_HINT[chat_id] = tg_lang
 
     adapter = _resolve_adapter(gateway, source)
     metadata = _resolve_metadata(gateway, source)
@@ -1594,7 +1594,7 @@ def on_transform_llm_output(
         return None
     cid = chat_for_session(session_id, session_key) or LAST_ACTIVE_CHAT_ID
     umsg = user_message or (LAST_USER_MSG.get(cid, "") if cid else "")
-    lang = _status.CHAT_LANG_HINT.get(cid, "") if cid else ""
+    lang = _i18n.resolve_lang(_status.CHAT_LANG_HINT.get(cid, "") if cid else "")
     cleaned = _leak.sanitize_outbound_text(text, user_message=umsg, lang=lang)
     return cleaned if cleaned != text else None
 

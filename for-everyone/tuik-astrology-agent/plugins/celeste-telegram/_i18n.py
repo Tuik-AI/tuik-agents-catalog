@@ -8,7 +8,6 @@ from functools import lru_cache
 import json
 import os
 from pathlib import Path
-import re
 from typing import Any
 
 from . import _constants  # noqa: F401
@@ -299,17 +298,6 @@ def _match_locale_alias(raw: str | None) -> str:
             return _LOCALE_ALIASES[two]
     return _LOCALE_ALIASES.get(parts[0], "")
 
-_LANG_HINTS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("pt-PT", re.compile(r"\b(?:olá|previsão|mapa\s+astral|signos|lembretes|hoje|obrigado|obrigada|caranguejo|carneiro|balança|escorpião|aquário|sagitário)\b", re.IGNORECASE)),
-    ("es-ES", re.compile(r"\b(?:hola|carta\s+natal|horóscopo|previsión|mañana|gracias|géminis|cáncer|escorpio|acuario|tránsitos|resúmenes)\b", re.IGNORECASE)),
-    ("fr-FR", re.compile(r"\b(?:bonjour|salut|thème\s+natal|prévisions|aujourd'hui|merci|bélier|taureau|gémeaux|vierge|verseau|poissons|résumés)\b", re.IGNORECASE)),
-    ("ko-KR", re.compile(r"[\uac00-\ud7af]")),
-    ("ja-JP", re.compile(r"[\u3040-\u30ff]")),
-    ("hi-IN", re.compile(r"[\u0900-\u097f]")),
-    ("th-TH", re.compile(r"[\u0e00-\u0e7f]")),
-    ("ar-SA", re.compile(r"[\u0600-\u06ff]")),
-    ("he-IL", re.compile(r"[\u0590-\u05ff]")),
-)
 
 _LOCALES_DIR = Path(__file__).resolve().parent / "locales"
 
@@ -404,11 +392,15 @@ def _read_env_lang() -> str:
     return get_env_var("TUIK_AGENT_LANG") or os.environ.get("TUIK_AGENT_LANG", "").strip()
 
 
-def resolve_lang(override: str = "") -> str:
-    explicit = normalize_lang(override)
-    if explicit:
-        return explicit
-    return normalize_lang(_read_env_lang()) or DEFAULT_LOCALE
+def resolve_lang(fallback: str = "") -> str:
+    """Resolve UI locale: configured TUIK_AGENT_LANG wins; fallback hint is used only if unset."""
+    configured = _read_env_lang()
+    if configured:
+        return normalize_lang(configured) or DEFAULT_LOCALE
+    hint = normalize_lang(fallback)
+    if hint:
+        return hint
+    return DEFAULT_LOCALE
 
 
 def extract_telegram_lang(event: Any) -> str:
@@ -422,20 +414,6 @@ def extract_telegram_lang(event: Any) -> str:
     source = getattr(event, "source", None)
     src_lang = getattr(source, "language_code", None)
     return normalize_lang(str(src_lang or ""))
-
-
-def detect_chat_lang(text: str) -> str:
-    sample = (text or "").strip()
-    if not sample or sample.startswith("/"):
-        return ""
-    env_loc = normalize_lang(_read_env_lang())
-    for locale, pattern in _LANG_HINTS:
-        if pattern.search(sample):
-            # Preserve configured regional variant (e.g. pt-BR vs pt-PT, es-MX vs es-ES)
-            if env_loc and env_loc.split("-", 1)[0] == locale.split("-", 1)[0]:
-                return env_loc
-            return locale
-    return ""
 
 
 class _LazySubtableProxy(Mapping[str, Any]):

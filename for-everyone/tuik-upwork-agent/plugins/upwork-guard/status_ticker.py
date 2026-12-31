@@ -90,7 +90,7 @@ DEFAULT_TOOL_LABELS: dict[str, str] = {
 def tool_label_for(tool_name: str, chat_id: str = "") -> str:
     """Return localized tool phase label, falling back to DEFAULT_TOOL_LABELS."""
     if _i18n is not None:
-        lbl = _i18n.tool_phase_label(tool_name, CHAT_LANG_HINT.get(chat_id, ""))
+        lbl = _i18n.tool_phase_label(tool_name, _lang_for(chat_id))
         if lbl:
             return str(lbl)
     return DEFAULT_TOOL_LABELS.get(str(tool_name or "").strip(), "")
@@ -108,7 +108,8 @@ def format_elapsed(seconds: float) -> str:
 
 
 def _lang_for(chat_id: str) -> str:
-    return CHAT_LANG_HINT.get(chat_id, "")
+    hint = CHAT_LANG_HINT.get(chat_id, "")
+    return _i18n.resolve_lang(hint) if _i18n is not None else hint
 
 
 def _steps_for(chat_id: str) -> tuple[str, ...]:

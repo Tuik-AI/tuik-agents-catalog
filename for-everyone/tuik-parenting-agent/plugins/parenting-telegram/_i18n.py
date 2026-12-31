@@ -385,13 +385,13 @@ def resolve_lang(hint: str = "") -> str:
     saved = normalize_lang((store.load_family_state().get("parent") or {}).get("language"))
     if saved:
         return saved
-    env_lang = default_env_lang()
-    if env_lang and env_lang != DEFAULT_LOCALE:
-        return env_lang
+    raw_env = store.get_env_var("TUIK_AGENT_LANG")
+    if raw_env:
+        return default_env_lang() or DEFAULT_LOCALE
     guessed = normalize_lang(hint)
     if guessed:
         return guessed
-    return env_lang or DEFAULT_LOCALE
+    return DEFAULT_LOCALE
 
 
 
@@ -443,13 +443,13 @@ TOOL_LABELS_BY_LANG: Mapping[str, dict[str, str]] = _LazySubtableProxy("_tool_la
 
 
 def status_steps(lang: str = "") -> tuple[str, ...]:
-    loc = normalize_lang(lang) or resolve_lang()
+    loc = resolve_lang(lang)
     steps = _load_locale(loc).get("_status_steps") or _load_locale(DEFAULT_LOCALE).get("_status_steps") or ()
     return tuple(steps)
 
 
 def tool_phase_label(tool_name: str, lang: str = "") -> str:
-    loc = normalize_lang(lang) or resolve_lang()
+    loc = resolve_lang(lang)
     bucket = _load_locale(loc).get("_tool_labels") or {}
     if tool_name in bucket:
         return str(bucket[tool_name])
@@ -458,7 +458,7 @@ def tool_phase_label(tool_name: str, lang: str = "") -> str:
 
 
 def t(key: str, lang: str = "") -> str:
-    loc = normalize_lang(lang) or resolve_lang()
+    loc = resolve_lang(lang)
     bucket = _load_locale(loc)
     val = bucket.get(key)
     if isinstance(val, str) and val:

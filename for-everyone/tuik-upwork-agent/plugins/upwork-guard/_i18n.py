@@ -7,7 +7,6 @@ from functools import lru_cache
 import json
 import os
 from pathlib import Path
-import re
 from typing import Any
 
 PROFILE_DIR = Path(__file__).resolve().parents[2]
@@ -280,19 +279,6 @@ _LOCALE_ALIASES: dict[str, str] = {
     "עברית": "he-IL",
 }
 
-_LANG_HINTS: tuple[tuple[str, re.Pattern[str]], ...] = (
-    ("pt-PT", re.compile(r"\b(?:olá|proposta|propostas|perfil|clientes|lembretes|obrigado|obrigada|relatório)\b", re.IGNORECASE)),
-    ("es-ES", re.compile(r"\b(?:hola|propuesta|propuestas|perfil|clientes|recordatorios|gracias|informe|reporte)\b", re.IGNORECASE)),
-    ("fr-FR", re.compile(r"\b(?:bonjour|salut|proposition|propositions|profil|clients|rappels|merci|rapport)\b", re.IGNORECASE)),
-    ("de-DE", re.compile(r"\b(?:hallo|angebot|angebote|profil|kunden|erinnerungen|danke|bericht)\b", re.IGNORECASE)),
-    ("ko-KR", re.compile(r"[\uac00-\ud7af]")),
-    ("ja-JP", re.compile(r"[\u3040-\u30ff]")),
-    ("hi-IN", re.compile(r"[\u0900-\u097f]")),
-    ("th-TH", re.compile(r"[\u0e00-\u0e7f]")),
-    ("ar-SA", re.compile(r"[\u0600-\u06ff]")),
-    ("he-IL", re.compile(r"[\u0590-\u05ff]")),
-)
-
 
 def _match_locale_alias(raw: str | None) -> str:
     if not raw:
@@ -464,8 +450,9 @@ def get_agent_locale(
     return DEFAULT_LOCALE
 
 
-def resolve_lang(override: str = "") -> str:
-    return get_agent_locale(explicit=override)
+def resolve_lang(fallback: str = "") -> str:
+    """Resolve UI locale: configured TUIK_AGENT_LANG wins; fallback hint is used only if unset."""
+    return get_agent_locale(fallback=fallback)
 
 
 def extract_telegram_lang(event: Any) -> str:
@@ -479,19 +466,6 @@ def extract_telegram_lang(event: Any) -> str:
     source = getattr(event, "source", None)
     src_lang = getattr(source, "language_code", None)
     return normalize_lang(str(src_lang or ""))
-
-
-def detect_chat_lang(text: str) -> str:
-    sample = (text or "").strip()
-    if not sample or sample.startswith("/"):
-        return ""
-    env_loc = normalize_lang(get_raw_configured_lang())
-    for locale, pattern in _LANG_HINTS:
-        if pattern.search(sample):
-            if env_loc and env_loc.split("-", 1)[0] == locale.split("-", 1)[0]:
-                return env_loc
-            return locale
-    return ""
 
 
 STRINGS: Mapping[str, dict[str, Any]] = _LazyStringsProxy(exclude_private=True)

@@ -193,9 +193,9 @@ def _prepare_dispatch_context(
         runtime.LAST_SOURCES[chat_id] = source
         runtime.LAST_SESSION_KEYS[chat_id] = skey
         _register_session_aliases(chat_id, skey, source, gateway, session_store=session_store)
-        detected_lang = i18n.detect_chat_lang(text) or i18n.extract_telegram_lang(event)
-        if detected_lang:
-            runtime.CHAT_LANG_HINT[chat_id] = detected_lang
+        tg_lang = i18n.extract_telegram_lang(event)
+        if tg_lang:
+            runtime.CHAT_LANG_HINT[chat_id] = tg_lang
     patch_silent_reset_info(gateway)
     adapter = _resolve_adapter(gateway, source)
     metadata = _resolve_metadata(gateway, source)
