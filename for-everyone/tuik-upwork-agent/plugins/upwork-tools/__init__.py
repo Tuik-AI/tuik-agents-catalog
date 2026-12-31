@@ -135,13 +135,30 @@ def _handle_enrich_contacts(args: dict[str, Any] | None = None, **_kw: Any) -> s
 
 def _handle_extract_contacts(args: dict[str, Any] | None = None, **_kw: Any) -> str:
     a = args or {}
-    return _json(_analytics.extract_contacts(
-        rooms=a.get("rooms") if isinstance(a.get("rooms"), list) else None,
-        reviews=a.get("reviews") if isinstance(a.get("reviews"), list) else None,
-        transcripts=a.get("transcripts") if isinstance(a.get("transcripts"), list) else None,
+    rooms = a.get("rooms") if isinstance(a.get("rooms"), list) else None
+    reviews = a.get("reviews") if isinstance(a.get("reviews"), list) else None
+    transcripts = a.get("transcripts") if isinstance(a.get("transcripts"), list) else None
+    res = _analytics.extract_contacts(
+        rooms=rooms,
+        reviews=reviews,
+        transcripts=transcripts,
         self_name=str(a.get("self_name") or ""),
         save=bool(a.get("save", True)),
-    ))
+    )
+    if not rooms and not reviews and not transcripts:
+        up_status = _upwork_oauth.upwork_connection_status()
+        res["upwork_connected"] = bool(up_status.get("connected"))
+        if not up_status.get("connected"):
+            res["hint"] = (
+                "No rooms, reviews, or transcripts were passed, and Upwork sign-in has expired. "
+                "Call up_upwork_auth_start immediately to send a 1-tap Upwork reconnect link instead of retrying."
+            )
+        else:
+            res["hint"] = (
+                "Pass rooms from upwork__get_messages, reviews from upwork__find_jobs, "
+                "or transcripts from up_meeting_notes into this tool rather than calling it empty."
+            )
+    return _json(res)
 
 
 def _handle_voice_manage(args: dict[str, Any] | None = None, **_kw: Any) -> str:

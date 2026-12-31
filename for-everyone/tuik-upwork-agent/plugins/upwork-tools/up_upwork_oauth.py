@@ -37,6 +37,9 @@ DEFAULT_CLIENT_NAME = "Upwork Copilot"
 PENDING_FILENAME = ".upwork_oauth_pending.json"
 PENDING_TTL_SECONDS = 15 * 60
 EXPIRY_GRACE_SECONDS = 30
+_REFRESH_FAIL_COOLDOWN_SEC = 60.0
+_REFRESH_LOCK = threading.Lock()
+_LAST_REFRESH_FAIL: dict[str, tuple[float, str]] = {}
 
 _CALLBACK_URL_RE = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
 _BARE_QUERY_RE = re.compile(r"(?:^|[\s\"'<(])(\??(?:[A-Za-z0-9_.-]+=[^\s&<>\"')]+&?)+)")
@@ -164,13 +167,98 @@ def _validate_https_endpoint(url: str) -> bool:
     return validate_public_http_url(s) is None
 
 
+def _try_refresh_upwork_token(pdir: Path, tok_data: dict[str, Any]) -> tuple[bool, int | None]:
+    """Attempt a real OAuth refresh when the Upwork access token has expired.
+
+    Returns ``(True, remaining_seconds)`` if refreshed and persisted cleanly,
+    or ``(False, None)`` if the refresh token was rejected or could not be refreshed.
+    """
+    refresh_token = str(tok_data.get("refresh_token") or "").strip()
+    if not refresh_token:
+        return False, None
+
+    cache_key = str(pdir)
+    now = time.time()
+    with _REFRESH_LOCK:
+        cached_fail = _LAST_REFRESH_FAIL.get(cache_key)
+        if cached_fail and (now - cached_fail[0]) < _REFRESH_FAIL_COOLDOWN_SEC and cached_fail[1] == refresh_token:
+            return False, None
+
+    tok_dir = _token_dir(pdir)
+    meta = _read_json_file(tok_dir / f"{UPWORK_SERVER_NAME}.meta.json") or {}
+    client_info = _read_json_file(tok_dir / f"{UPWORK_SERVER_NAME}.client.json") or {}
+    token_endpoint = str(meta.get("token_endpoint") or "").strip()
+    client_id = str(client_info.get("client_id") or "").strip()
+    client_secret = str(client_info.get("client_secret") or "").strip()
+    auth_method = str(client_info.get("token_endpoint_auth_method") or "none").strip()
+
+    if not (_validate_https_endpoint(token_endpoint) and client_id):
+        return False, None
+
+    form_data: dict[str, str] = {
+        "grant_type": "refresh_token",
+        "refresh_token": refresh_token,
+        "client_id": client_id,
+        "resource": UPWORK_MCP_RESOURCE,
+    }
+    headers: dict[str, str] = {
+        "Content-Type": "application/x-www-form-urlencoded",
+        "Accept": "application/json",
+    }
+    if client_secret:
+        if auth_method == "client_secret_basic":
+            creds = f"{quote(client_id, safe='')}:{quote(client_secret, safe='')}"
+            headers["Authorization"] = f"Basic {base64.b64encode(creds.encode('ascii')).decode('ascii')}"
+        else:
+            form_data["client_secret"] = client_secret
+
+    raw = http_raw_request(
+        token_endpoint,
+        method="POST",
+        headers=headers,
+        body_bytes=urlencode(form_data).encode("utf-8"),
+        timeout=12,
+    )
+    parsed, _ = _parse_json_response(raw)
+    if parsed and str(parsed.get("access_token") or "").strip():
+        new_access = str(parsed["access_token"]).strip()
+        raw_tt = str(parsed.get("token_type") or tok_data.get("token_type") or "Bearer").strip()
+        token_type = "Bearer" if raw_tt.lower() == "bearer" else raw_tt
+        expires_in = _coerce_positive_int(parsed.get("expires_in"))
+        new_refresh = str(parsed.get("refresh_token") or refresh_token).strip()
+        updated = {
+            **tok_data,
+            "access_token": new_access,
+            "token_type": token_type,
+            "refresh_token": new_refresh,
+        }
+        if expires_in is not None:
+            updated["expires_in"] = expires_in
+            updated["expires_at"] = time.time() + expires_in
+        if parsed.get("scope"):
+            updated["scope"] = str(parsed["scope"]).strip()
+        with contextlib.suppress(OSError):
+            _atomic_write_json_0600(tok_dir / f"{UPWORK_SERVER_NAME}.json", updated, dir_mode=0o700)
+        with _REFRESH_LOCK:
+            _LAST_REFRESH_FAIL.pop(cache_key, None)
+        _notify_hermes_mcp_live(pdir)
+        return True, expires_in
+
+    with _REFRESH_LOCK:
+        _LAST_REFRESH_FAIL[cache_key] = (time.time(), refresh_token)
+    return False, None
+
+
 def upwork_connection_status(profile_dir: str | Path | None = None) -> dict[str, Any]:
     """Check ``<profile_dir>/mcp-tokens/upwork.json`` cleanly.
 
     Returns a dictionary whose ``state`` is one of:
-    ``"connected"``, ``"expired_with_refresh"``, or ``"needs_signin"``.
+    ``"connected"`` or ``"needs_signin"``. If the access token has expired and a
+    refresh token exists, actively attempts a refresh so stale or revoked tokens
+    are reported honestly as ``needs_signin`` rather than falsely connected.
     """
-    tok_path = _token_dir(profile_dir) / f"{UPWORK_SERVER_NAME}.json"
+    pdir = _resolve_profile_dir(profile_dir)
+    tok_path = _token_dir(pdir) / f"{UPWORK_SERVER_NAME}.json"
     data = _read_json_file(tok_path)
     if not data:
         return {
@@ -180,7 +268,7 @@ def upwork_connection_status(profile_dir: str | Path | None = None) -> dict[str,
             "has_refresh_token": False,
             "expires_at": None,
             "expires_in_seconds": 0,
-            "message": "Upwork is not connected yet. Ask to sign in to Upwork to get a 1-tap sign-in button.",
+            "message": "Upwork is not connected yet. Call up_upwork_auth_start to send a 1-tap Upwork sign-in button.",
         }
 
     access_token = str(data.get("access_token") or "").strip()
@@ -192,7 +280,7 @@ def upwork_connection_status(profile_dir: str | Path | None = None) -> dict[str,
             "has_refresh_token": False,
             "expires_at": None,
             "expires_in_seconds": 0,
-            "message": "Upwork is not connected yet. Ask to sign in to Upwork to get a 1-tap sign-in button.",
+            "message": "Upwork is not connected yet. Call up_upwork_auth_start to send a 1-tap Upwork sign-in button.",
         }
 
     has_refresh = bool(str(data.get("refresh_token") or "").strip())
@@ -228,14 +316,25 @@ def upwork_connection_status(profile_dir: str | Path | None = None) -> dict[str,
         }
 
     if has_refresh:
+        refreshed, new_rem = _try_refresh_upwork_token(pdir, data)
+        if refreshed:
+            return {
+                "connected": True,
+                "state": "connected",
+                "status": "Connected",
+                "has_refresh_token": True,
+                "expires_at": (time.time() + new_rem) if new_rem is not None else None,
+                "expires_in_seconds": int(new_rem or 0),
+                "message": "Your Upwork account is connected and ready.",
+            }
         return {
-            "connected": True,
-            "state": "expired_with_refresh",
-            "status": "Connected (refreshes automatically)",
+            "connected": False,
+            "state": "needs_signin",
+            "status": "Sign-in expired (reconnect needed)",
             "has_refresh_token": True,
             "expires_at": expires_at,
             "expires_in_seconds": 0,
-            "message": "Your Upwork account is connected and will refresh your session automatically.",
+            "message": "Your Upwork sign-in expired and needs a quick reconnect. Call up_upwork_auth_start now to share a 1-tap Upwork sign-in link.",
         }
 
     return {
@@ -245,7 +344,7 @@ def upwork_connection_status(profile_dir: str | Path | None = None) -> dict[str,
         "has_refresh_token": False,
         "expires_at": expires_at,
         "expires_in_seconds": 0,
-        "message": "Your Upwork sign-in expired. Ask for a fresh sign-in link to reconnect.",
+        "message": "Your Upwork sign-in expired. Call up_upwork_auth_start now to share a 1-tap Upwork sign-in link.",
     }
 
 
