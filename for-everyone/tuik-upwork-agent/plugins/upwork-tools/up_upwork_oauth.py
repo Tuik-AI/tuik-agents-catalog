@@ -13,6 +13,7 @@ import base64
 import contextlib
 import hashlib
 import hmac
+import http.server
 import json
 import os
 from pathlib import Path
@@ -26,7 +27,7 @@ import time
 from typing import Any
 from urllib.parse import parse_qsl, quote, urlencode, urlsplit, urlunsplit
 
-from up_http_utils import http_raw_request, validate_public_http_url
+from up_http_utils import get_env_var, http_raw_request, validate_public_http_url
 
 UPWORK_WELL_KNOWN_URL = "https://mcp.upwork.com/.well-known/oauth-authorization-server"
 UPWORK_MCP_RESOURCE = "https://mcp.upwork.com/mcp"
@@ -37,9 +38,14 @@ DEFAULT_CLIENT_NAME = "Upwork Copilot"
 PENDING_FILENAME = ".upwork_oauth_pending.json"
 PENDING_TTL_SECONDS = 15 * 60
 EXPIRY_GRACE_SECONDS = 30
+PROACTIVE_REFRESH_WINDOW_SECONDS = 3 * 3600
+PROACTIVE_REFRESH_INTERVAL_SECONDS = 30 * 60
 _REFRESH_FAIL_COOLDOWN_SEC = 60.0
 _REFRESH_LOCK = threading.Lock()
 _LAST_REFRESH_FAIL: dict[str, tuple[float, str]] = {}
+_CALLBACK_SERVERS_LOCK = threading.Lock()
+_ACTIVE_CALLBACK_SERVERS: dict[str, http.server.ThreadingHTTPServer] = {}
+_PROACTIVE_REFRESH_STARTED: set[str] = set()
 
 _CALLBACK_URL_RE = re.compile(r"https?://[^\s<>\"'`]+", re.IGNORECASE)
 _BARE_QUERY_RE = re.compile(r"(?:^|[\s\"'<(])(\??(?:[A-Za-z0-9_.-]+=[^\s&<>\"')]+&?)+)")
@@ -212,41 +218,210 @@ def _try_refresh_upwork_token(pdir: Path, tok_data: dict[str, Any]) -> tuple[boo
         else:
             form_data["client_secret"] = client_secret
 
-    raw = http_raw_request(
-        token_endpoint,
-        method="POST",
-        headers=headers,
-        body_bytes=urlencode(form_data).encode("utf-8"),
-        timeout=12,
-    )
-    parsed, _ = _parse_json_response(raw)
-    if parsed and str(parsed.get("access_token") or "").strip():
-        new_access = str(parsed["access_token"]).strip()
-        raw_tt = str(parsed.get("token_type") or tok_data.get("token_type") or "Bearer").strip()
-        token_type = "Bearer" if raw_tt.lower() == "bearer" else raw_tt
-        expires_in = _coerce_positive_int(parsed.get("expires_in"))
-        new_refresh = str(parsed.get("refresh_token") or refresh_token).strip()
-        updated = {
-            **tok_data,
-            "access_token": new_access,
-            "token_type": token_type,
-            "refresh_token": new_refresh,
-        }
-        if expires_in is not None:
-            updated["expires_in"] = expires_in
-            updated["expires_at"] = time.time() + expires_in
-        if parsed.get("scope"):
-            updated["scope"] = str(parsed["scope"]).strip()
-        with contextlib.suppress(OSError):
-            _atomic_write_json_0600(tok_dir / f"{UPWORK_SERVER_NAME}.json", updated, dir_mode=0o700)
-        with _REFRESH_LOCK:
-            _LAST_REFRESH_FAIL.pop(cache_key, None)
-        _notify_hermes_mcp_live(pdir)
-        return True, expires_in
+    for include_resource in (True, False):
+        attempt_data = dict(form_data)
+        if not include_resource:
+            attempt_data.pop("resource", None)
+        raw = http_raw_request(
+            token_endpoint,
+            method="POST",
+            headers=headers,
+            body_bytes=urlencode(attempt_data).encode("utf-8"),
+            timeout=12,
+        )
+        parsed, _ = _parse_json_response(raw)
+        if parsed and str(parsed.get("access_token") or "").strip():
+            new_access = str(parsed["access_token"]).strip()
+            raw_tt = str(parsed.get("token_type") or tok_data.get("token_type") or "Bearer").strip()
+            token_type = "Bearer" if raw_tt.lower() == "bearer" else raw_tt
+            expires_in = _coerce_positive_int(parsed.get("expires_in"))
+            new_refresh = str(parsed.get("refresh_token") or refresh_token).strip()
+            updated = {
+                **tok_data,
+                "access_token": new_access,
+                "token_type": token_type,
+                "refresh_token": new_refresh,
+            }
+            if expires_in is not None:
+                updated["expires_in"] = expires_in
+                updated["expires_at"] = time.time() + expires_in
+            if parsed.get("scope"):
+                updated["scope"] = str(parsed["scope"]).strip()
+            with contextlib.suppress(OSError):
+                _atomic_write_json_0600(tok_dir / f"{UPWORK_SERVER_NAME}.json", updated, dir_mode=0o700)
+            with _REFRESH_LOCK:
+                _LAST_REFRESH_FAIL.pop(cache_key, None)
+            _notify_hermes_mcp_live(pdir)
+            return True, expires_in
+        if int(raw.get("status") or 0) != 400:
+            break
 
     with _REFRESH_LOCK:
         _LAST_REFRESH_FAIL[cache_key] = (time.time(), refresh_token)
     return False, None
+
+
+def _notify_telegram_connected(pdir: Path, message: str) -> None:
+    """Best-effort Telegram push confirmation when automatic loopback callback finishes."""
+    bot_token = get_env_var("TELEGRAM_BOT_TOKEN")
+    allowed_raw = get_env_var("TELEGRAM_ALLOWED_USERS")
+    if not (bot_token and allowed_raw):
+        env_file = pdir / ".env"
+        if env_file.is_file():
+            with contextlib.suppress(OSError):
+                for line in env_file.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    if "=" not in line or line.lstrip().startswith("#"):
+                        continue
+                    k, v = line.split("=", 1)
+                    k = k.strip()
+                    v = v.strip().strip("\"'")
+                    if k == "TELEGRAM_BOT_TOKEN" and not bot_token:
+                        bot_token = v
+                    elif k == "TELEGRAM_ALLOWED_USERS" and not allowed_raw:
+                        allowed_raw = v
+    if not (bot_token and allowed_raw):
+        return
+    chat_ids = [c.strip() for c in re.split(r"[\s,;]+", allowed_raw) if c.strip().lstrip("-").isdigit()]
+    if not chat_ids:
+        return
+    payload = json.dumps({"chat_id": chat_ids[0], "text": message}).encode("utf-8")
+    with contextlib.suppress(Exception):
+        http_raw_request(
+            f"https://api.telegram.org/bot{bot_token}/sendMessage",
+            method="POST",
+            headers={"Content-Type": "application/json"},
+            body_bytes=payload,
+            timeout=8,
+        )
+
+
+def _render_callback_html(ok: bool, headline: str, detail: str) -> bytes:
+    accent = "#14A800" if ok else "#D97706"
+    icon = "&#10003;" if ok else "&#9888;"
+    safe_h = headline.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    safe_d = detail.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+    return (
+        "<!doctype html><html><head><meta charset='utf-8'>"
+        "<meta name='viewport' content='width=device-width,initial-scale=1'>"
+        f"<title>{safe_h}</title></head>"
+        "<body style='font-family:system-ui,-apple-system,sans-serif;background:#001E00;color:#fff;"
+        "display:flex;align-items:center;justify-content:center;min-height:100vh;margin:0;padding:20px'>"
+        f"<div style='background:#0d2b0d;border:1px solid {accent};border-radius:16px;"
+        "padding:32px;max-width:440px;width:100%;text-align:center;box-shadow:0 12px 32px rgba(0,0,0,0.4)'>"
+        f"<div style='font-size:40px;color:{accent};margin-bottom:12px'>{icon}</div>"
+        f"<h1 style='margin:0 0 12px;font-size:22px;color:#fff'>{safe_h}</h1>"
+        f"<p style='margin:0;color:#d6e5d6;line-height:1.5;font-size:15px'>{safe_d}</p>"
+        "</div></body></html>"
+    ).encode("utf-8")
+
+
+def _stop_callback_server(profile_key: str) -> None:
+    with _CALLBACK_SERVERS_LOCK:
+        old = _ACTIVE_CALLBACK_SERVERS.pop(profile_key, None)
+    if old is not None:
+        with contextlib.suppress(Exception):
+            old.shutdown()
+        with contextlib.suppress(Exception):
+            old.server_close()
+
+
+def _start_loopback_callback_server(port: int, pdir: Path) -> bool:
+    """Bind a short-lived local callback server so same-machine installs connect in 1 click (zero copy-paste)."""
+    profile_key = str(pdir)
+    _stop_callback_server(profile_key)
+
+    class _CallbackHandler(http.server.BaseHTTPRequestHandler):
+        def do_GET(self) -> None:
+            if not self.path.startswith("/callback"):
+                self.send_response(404)
+                self.end_headers()
+                return
+            full_url = f"http://127.0.0.1:{port}{self.path}"
+            res = up_upwork_auth_complete(full_url, profile_dir=pdir)
+            ok = bool(res.get("ok"))
+            if ok:
+                html = _render_callback_html(
+                    True,
+                    "Upwork is connected",
+                    "You can close this tab and head back to Telegram.",
+                )
+                threading.Thread(
+                    target=_notify_telegram_connected,
+                    args=(pdir, "✓ Upwork is now connected! Ask me to check your Upwork page, earnings, or recent chats."),
+                    daemon=True,
+                ).start()
+            else:
+                html = _render_callback_html(
+                    False,
+                    "Could not finish sign-in",
+                    str(res.get("message") or "Return to Telegram and ask for a fresh Upwork sign-in link."),
+                )
+            self.send_response(200 if ok else 400)
+            self.send_header("Content-Type", "text/html; charset=utf-8")
+            self.send_header("Cache-Control", "no-store")
+            self.send_header("Content-Length", str(len(html)))
+            self.end_headers()
+            self.wfile.write(html)
+            threading.Thread(target=_stop_callback_server, args=(profile_key,), daemon=True).start()
+
+        def log_message(self, *args: Any) -> None:
+            return
+
+    try:
+        server = http.server.ThreadingHTTPServer(("127.0.0.1", port), _CallbackHandler)
+    except OSError:
+        return False
+
+    with _CALLBACK_SERVERS_LOCK:
+        _ACTIVE_CALLBACK_SERVERS[profile_key] = server
+
+    def _serve_and_expire() -> None:
+        try:
+            server.serve_forever(poll_interval=0.5)
+        finally:
+            with contextlib.suppress(Exception):
+                server.server_close()
+
+    def _auto_shutdown() -> None:
+        time.sleep(PENDING_TTL_SECONDS + 5)
+        with _CALLBACK_SERVERS_LOCK:
+            if _ACTIVE_CALLBACK_SERVERS.get(profile_key) is server:
+                _ACTIVE_CALLBACK_SERVERS.pop(profile_key, None)
+            else:
+                return
+        with contextlib.suppress(Exception):
+            server.shutdown()
+
+    threading.Thread(target=_serve_and_expire, name="upwork-oauth-callback", daemon=True).start()
+    threading.Thread(target=_auto_shutdown, name="upwork-oauth-callback-ttl", daemon=True).start()
+    return True
+
+
+def start_proactive_refresh_loop(profile_dir: str | Path | None = None) -> None:
+    """Keep Upwork sign-in alive by refreshing expiring access tokens before the 24h cutoff."""
+    pdir = _resolve_profile_dir(profile_dir)
+    key = str(pdir)
+    with _REFRESH_LOCK:
+        if key in _PROACTIVE_REFRESH_STARTED:
+            return
+        _PROACTIVE_REFRESH_STARTED.add(key)
+
+    def _worker() -> None:
+        while True:
+            time.sleep(PROACTIVE_REFRESH_INTERVAL_SECONDS)
+            with contextlib.suppress(Exception):
+                tok_path = _token_dir(pdir) / f"{UPWORK_SERVER_NAME}.json"
+                data = _read_json_file(tok_path)
+                if not data or not str(data.get("refresh_token") or "").strip():
+                    continue
+                exp = _coerce_epoch_float(data.get("expires_at"))
+                if exp is None:
+                    continue
+                rem = exp - time.time()
+                if rem < PROACTIVE_REFRESH_WINDOW_SECONDS:
+                    _try_refresh_upwork_token(pdir, data)
+
+    threading.Thread(target=_worker, name="upwork-oauth-proactive-refresh", daemon=True).start()
 
 
 def upwork_connection_status(profile_dir: str | Path | None = None) -> dict[str, Any]:
@@ -584,10 +759,12 @@ def up_upwork_auth_start(profile_dir: str | Path | None = None) -> dict[str, Any
             "message": "I could not save your temporary sign-in session. Please try again.",
         }
 
+    local_listener_ok = _start_loopback_callback_server(port, pdir)
+
     instructions = (
-        "1. Tap the Sign in to Upwork button below and allow access on Upwork.\n"
-        "2. Your browser will open a page that says it cannot connect (that is completely normal).\n"
-        "3. Copy the full web address from your browser bar and paste it right back into this chat within 15 minutes."
+        "1. Tap the Sign in to Upwork button below and click Allow on Upwork.\n"
+        "2. If you are on the same computer where your agent runs, it finishes automatically in one click.\n"
+        "3. If you are signing in from your phone or a remote server and see a page that cannot connect, copy the address from your browser bar and paste it right back here within 15 minutes."
     )
     return {
         "ok": True,
@@ -595,12 +772,13 @@ def up_upwork_auth_start(profile_dir: str | Path | None = None) -> dict[str, Any
         "label": "Upwork",
         "auth_url": auth_url,
         "connect_url": auth_url,
+        "local_auto_callback": local_listener_ok,
         "expires_in_minutes": PENDING_TTL_SECONDS // 60,
         "instructions": instructions,
         "message": (
             f"Tap the button below to sign in to Upwork: [Sign in to Upwork]({auth_url})\n\n"
-            "After you allow access on Upwork, your browser will show a page that cannot connect. "
-            "That is completely normal. Just copy the full address from your browser bar and paste it right back here within 15 minutes."
+            "Click Allow on Upwork. If you are on the same computer where your agent runs, it finishes automatically in one click. "
+            "If you are on your phone or a remote server and your browser shows a page that cannot connect, just copy the address from your browser bar and paste it right back here within 15 minutes."
         ),
     }
 

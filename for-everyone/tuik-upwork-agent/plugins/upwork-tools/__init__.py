@@ -710,6 +710,11 @@ def register(ctx: Any) -> None:
         )
 
     try:
+        _upwork_oauth.start_proactive_refresh_loop()
+    except Exception as exc:
+        logger.debug("Could not start proactive Upwork token refresh loop: %s", exc)
+
+    try:
         import up_report_server  # noqa: E402
 
         reg_fn = getattr(up_report_server, "register_report_tools", None)
