@@ -53,6 +53,8 @@ CRON_TOOLS = frozenset({
 ALLOWED_TOOLS = SEO_TOOLS | CRON_TOOLS | frozenset({
     "memory",
     "skill_view",
+    "web_search",
+    "web_extract",
     "skills_list",
     "vision_analyze",
     "tool_call",

@@ -60,7 +60,6 @@ ALLOWED_TOOLS = {
     "linkedin_zernio_cancel_post",
     "linkedin_zernio_analytics",
     "linkedin_export_csv",
-    "delegate_task",
     "skill_view",
     "web_search",
     "web_extract",
@@ -341,6 +340,16 @@ def _check_confirmed_actions(tool_name: str, args: dict[str, Any], payload: dict
     if handler is not None:
         handler(profile_dir, args, payload, chat_id)
         return
+    if tool_name == "clarify":
+        raw_qs = args.get("questions")
+        qs: list[Any] = raw_qs if isinstance(raw_qs, list) else []
+        q_text = " ".join(str(q.get("question") or "") for q in qs if isinstance(q, dict)).lower()
+        has_empty_choices = any(isinstance(q, dict) and not (q.get("choices") or []) for q in qs)
+        if has_empty_choices or any(k in q_text for k in ("reminder", "schedule", "cron", "remove", "delete")):
+            block(
+                "BLOCKED: Do not use buttonless clarify() for reminder removals or confirmations. "
+                "Call cronjob_manage(action='remove', job_id=...) directly so Cancel/Approve buttons appear."
+            )
     if tool_name in {"remove_cronjob", "cronjob_manage", "cronjob"}:
         _confirm_reminder_delete(profile_dir, tool_name, args, payload, chat_id)
 

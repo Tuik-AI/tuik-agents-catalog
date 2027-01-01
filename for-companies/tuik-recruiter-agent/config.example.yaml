@@ -2,6 +2,10 @@ model:
   default: meta/muse-ember-1.1
   provider: openrouter-everything
 providers:
+  openrouter-everything:
+    models:
+      meta/muse-ember-1.1:
+        timeout_seconds: 25
   openrouter:
     api_key: ${OPENROUTER_API_KEY}
 fallback_providers:
@@ -64,7 +68,6 @@ agent:
   - memory
   - onboarding
   - project
-  - search
   - session_search
   - terminal
   - todo
@@ -132,7 +135,7 @@ display:
   long_running_notifications: 'off'
   busy_ack_enabled: false
   busy_steer_ack_enabled: false
-  busy_input_mode: steer
+  busy_input_mode: queue
   runtime_footer:
     enabled: false
   sections:

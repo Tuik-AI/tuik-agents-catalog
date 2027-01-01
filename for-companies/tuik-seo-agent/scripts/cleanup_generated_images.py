@@ -11,7 +11,6 @@ from __future__ import annotations
 import argparse
 import os
 from pathlib import Path
-import sys
 import time
 
 PROFILE_DIR = Path(__file__).resolve().parents[1]

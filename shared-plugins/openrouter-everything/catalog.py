@@ -190,12 +190,76 @@ _VIDEO_CATALOG_CACHE: tuple[float, list[dict[str, Any]]] | None = None
 _IMAGE_CATALOG_CACHE: tuple[float, list[dict[str, Any]]] | None = None
 
 
+def _read_profile_dotenv_key(name: str) -> str:
+    """Read *name* strictly from the active Hermes profile's own .env file (never sibling profiles)."""
+    from pathlib import Path
+
+    candidate_homes: list[Path] = []
+    try:
+        from hermes_constants import get_hermes_home
+        candidate_homes.append(Path(get_hermes_home()))
+    except Exception:
+        pass
+    # Plugin directory layout: <profile>/plugins/openrouter-everything/catalog.py
+    plugin_home = Path(__file__).resolve().parents[2]
+    if plugin_home not in candidate_homes and (plugin_home / "config.yaml").is_file():
+        candidate_homes.append(plugin_home)
+
+    for home in candidate_homes:
+        env_path = home / ".env"
+        if not env_path.is_file():
+            continue
+        try:
+            from hermes_cli.profile_env import load_env_file
+            val = str(load_env_file(env_path).get(name) or "").strip()
+            if val:
+                return val
+        except Exception:
+            try:
+                for raw in env_path.read_text(encoding="utf-8", errors="ignore").splitlines():
+                    line = raw.strip()
+                    if not line or line.startswith("#") or "=" not in line:
+                        continue
+                    k, v = line.split("=", 1)
+                    if k.strip() == name:
+                        cleaned = v.strip().strip('"').strip("'")
+                        if cleaned:
+                            return cleaned
+            except OSError:
+                pass
+    return ""
+
+
+def _resolve_secret_safe(name: str) -> str:
+    """Resolve *name* via Hermes' profile-scoped secret routes, safely handling unscoped registry probes."""
+    import agent.secret_scope as secret_scope
+
+    get_secret_fn = secret_scope.get_secret
+    is_real_fn = getattr(get_secret_fn, "__module__", "") == "agent.secret_scope"
+    try:
+        val = str(get_secret_fn(name) or "").strip()
+        if val:
+            return val
+    except Exception:
+        # UnscopedSecretError during multiplexed gateway tool-registry probing (before a turn binds scope)
+        try:
+            override_val = str(secret_scope.override_home_secret(name) or "").strip()
+            if override_val:
+                return override_val
+        except Exception:
+            pass
+        if is_real_fn:
+            return _read_profile_dotenv_key(name)
+        return ""
+    if is_real_fn:
+        return _read_profile_dotenv_key(name)
+    return ""
+
+
 def resolve_credentials() -> tuple[str, str]:
     """Return ``(api_key, base_url)`` for OpenRouter using Hermes' profile-scoped secret routes."""
-    from agent.secret_scope import get_secret
-
-    api_key = str(get_secret("OPENROUTER_API_KEY") or "").strip()
-    base_url = str(get_secret("OPENROUTER_BASE_URL") or "").strip().rstrip("/") or DEFAULT_BASE_URL
+    api_key = _resolve_secret_safe("OPENROUTER_API_KEY")
+    base_url = _resolve_secret_safe("OPENROUTER_BASE_URL").rstrip("/") or DEFAULT_BASE_URL
     return api_key, base_url
 
 
@@ -280,11 +344,7 @@ def save_plugin_config_key(key: str, value: Any) -> None:
 
 def _read_env_model_override(capability: str) -> str:
     env_key = f"OPENROUTER_{capability.upper()}_MODEL"
-    try:
-        from agent.secret_scope import get_secret
-        return str(get_secret(env_key) or "").strip()
-    except Exception:
-        return str(os.environ.get(env_key, "") or "").strip()
+    return _resolve_secret_safe(env_key)
 
 
 def _native_section_model(capability: str) -> str:

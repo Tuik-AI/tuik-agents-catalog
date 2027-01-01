@@ -1,3 +1,8 @@
+providers:
+  openrouter-everything:
+    models:
+      meta/muse-ember-1.1:
+        timeout_seconds: 25
 model:
   default: meta/muse-ember-1.1
   provider: openrouter-everything
@@ -28,6 +33,10 @@ openrouter_everything:
   stt: openai/whisper-large-v3-turbo
   tts: fish-audio/drama-3
   tts_voice: bf322df2096a46f18c579d0baa36f41d
+  web_search: meta/muse-ember-1.1
+  web_search_engine: auto
+  web_fetch: meta/muse-ember-1.1
+  web_fetch_engine: openrouter
 stt:
   enabled: true
   openrouter-everything:
@@ -126,7 +135,6 @@ agent:
     - video
     - video_gen
     - vision
-    - web
     - x_search
   reasoning_effort: medium
 delegation:
@@ -166,12 +174,14 @@ platform_toolsets:
     - session_search
     - skills
     - tts
+    - web
   telegram:
     - coach_tools
     - lingua
     - session_search
     - skills
     - tts
+    - web
 display:
   personality: concise
   suppress_warning_notifications: true
@@ -186,7 +196,7 @@ display:
   background_process_notifications: 'off'
   long_running_notifications: 'off'
   busy_ack_enabled: false
-  busy_input_mode: steer
+  busy_input_mode: queue
   busy_steer_ack_enabled: false
 approvals:
   destructive_slash_confirm: false
@@ -240,3 +250,5 @@ platforms:
           - credits
           - keys
           - help
+web:
+  backend: openrouter-everything

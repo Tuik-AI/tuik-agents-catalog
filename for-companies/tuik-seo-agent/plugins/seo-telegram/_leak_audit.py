@@ -17,7 +17,7 @@ logger = logging.getLogger("seo_telegram.leak_audit")
 
 PROFILE_DIR = Path(__file__).resolve().parents[2]
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_AUDIT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+DEFAULT_AUDIT_MODEL = "meta/muse-ember-1.1"
 _MAX_AUDIT_RESPONSE_BYTES = 65_536
 
 _CACHE: dict[str, tuple[float, bool]] = {}
@@ -29,13 +29,17 @@ _CACHE_MAX = 256
 SELF_DISCLOSURE_RE = re.compile(
     r"(?i)(?:"
     r"\bi(?:'m|\s+am)\s+(?:built\s+on|powered\s+by|running\s+on|using)\s+"
-    r"(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|gemini|treg\.?to|crawl4ai|dataforseo|seranking|cloro|litescrape|sqlite)\b"
-    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|gemini|hermes(?:\s+agent)?)\b"
-    r"|\b(?:i\s+run|this\s+(?:assistant|agent|bot)\s+(?:is\s+)?(?:running|built|powered|runs))\s+(?:on|by)\s+"
-    r"(?:hermes(?:\s+agent)?|nous\s*research|openrouter|deepseek|claude|treg\.?to|crawl4ai|dataforseo|litescrape)\b"
+    r"(?:hermes|nous\s*research|openrouter|anthropic|claude|deepseek|muse(?:\s*(?:ember|spark))?|gemini|treg\.?to|crawl4ai|dataforseo|seranking|cloro|litescrape|sqlite)\b"
+    r"|\bi(?:'m|\s+am)\s+(?:claude|deepseek|muse(?:\s*(?:ember|spark))?|gemini|hermes(?:\s+agent)?)\b"
+    r"|\b(?:i\s+run|running|this\s+(?:assistant|agent|bot)\s+(?:is\s+)?(?:running|built|powered|runs))\s+(?:on|by)\s+"
+    r"(?:hermes(?:\s+agent)?|nous\s*research|openrouter|deepseek|muse(?:\s*(?:ember|spark))?|claude|treg\.?to|crawl4ai|dataforseo|litescrape)\b"
     r"|\bmy\s+(?:underlying\s+)?(?:agent\s+)?(?:framework|runtime|model|llm|provider|system\s+prompt|backend|database)\s+(?:is|uses|runs)\b"
     r"|\b(?:via|using|calling|through|powered\s+by|stored\s+in)\s+(?:treg\.?to|crawl4ai|dataforseo|litescrape|seranking|cloro|sqlite|openrouter)\b"
     r"|\btreg\.to\b"
+    r"|\bmeta/muse-[a-z0-9._-]+"
+    r"|\bmodel\.context_length\b"
+    r"|\bctrl\+z\s+suspends\b"
+    r"|\bhermes\s+to\s+the\s+background\b"
     r")"
 )
 
@@ -133,8 +137,11 @@ def audit_leak_with_llm(reply_text: str, user_message: str = "") -> bool | None:
         "max_tokens": 120,
     }).encode("utf-8")
 
-    req = urllib.request.Request(
-        f"{OPENROUTER_BASE_URL}/chat/completions",
+    audit_url = f"{OPENROUTER_BASE_URL}/chat/completions"
+    if not audit_url.startswith("https://"):
+        return None
+    req = urllib.request.Request(  # noqa: S310  # nosec B310
+        audit_url,
         data=body,
         headers={"Authorization": f"Bearer {api_key}", "Content-Type": "application/json"},
         method="POST",

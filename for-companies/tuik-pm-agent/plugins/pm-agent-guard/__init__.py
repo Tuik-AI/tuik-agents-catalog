@@ -1387,6 +1387,9 @@ def _ensure_outbound_guard(adapter: Any) -> None:
     global _SLACK_ADAPTER_REF
     if adapter is None or not callable(getattr(adapter, "send", None)):
         return
+    owner = getattr(adapter, "_owner_profile", None) or getattr(adapter, "_hermes_profile_name", None)
+    if owner and str(owner).strip() != PROFILE_HOME.name:
+        return
     _SLACK_ADAPTER_REF = adapter
     if _adapter_already_wrapped(adapter):
         return
@@ -2456,8 +2459,10 @@ def _patch_silent_reset_info(gateway: Any) -> None:
         @functools.wraps(orig_reset)
         async def _clean_reset(event: Any, *args: Any, **kwargs: Any):
             res = await orig_reset(event, *args, **kwargs)
-            if isinstance(res, str):
-                return _build_fresh_session_banner()
+            src = getattr(event, "source", None)
+            prof = getattr(src, "profile", None)
+            if prof == PROFILE_HOME.name or (not prof and getattr(gateway, "_profile", None) in (None, PROFILE_HOME.name)):
+                return _build_fresh_session_banner() if isinstance(res, str) else res
             return res
 
         gateway._handle_reset_command = _clean_reset

@@ -14,7 +14,7 @@ CRITICAL RULES:
 from __future__ import annotations
 
 import contextlib
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import hashlib
 import json
 import logging
@@ -344,7 +344,7 @@ def _store_cache_get(store: Any, cache_key: str) -> Any | None:
     conn = _get_store_connection(store)
     if conn is None:
         return None
-    now_iso = datetime.now(timezone.utc).strftime("%Y-%m-%d %H:%M:%S")
+    now_iso = datetime.now(UTC).strftime("%Y-%m-%d %H:%M:%S")
     try:
         cur = conn.execute(
             "SELECT response_json FROM api_cache WHERE cache_key = ? AND expires_at > ?",
@@ -397,7 +397,7 @@ def _store_cache_put(
     conn = _get_store_connection(store)
     if conn is None:
         return
-    expires_iso = (datetime.now(timezone.utc) + timedelta(seconds=int(ttl_s))).strftime("%Y-%m-%d %H:%M:%S")
+    expires_iso = (datetime.now(UTC) + timedelta(seconds=int(ttl_s))).strftime("%Y-%m-%d %H:%M:%S")
     try:
         conn.execute(
             """
@@ -475,7 +475,7 @@ def _store_check_optional_daily_budget(store: Any, project_id: int | None) -> tu
     if budget_usd is None or budget_usd <= 0.0:
         return True, None, 0.0
 
-    today_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    today_utc = datetime.now(UTC).strftime("%Y-%m-%d")
     get_spend = getattr(store, "get_daily_spend_usd", None) or getattr(store, "get_today_spend_usd", None)
     if callable(get_spend):
         with contextlib.suppress(Exception):
@@ -508,7 +508,7 @@ def _store_record_spend(
 ) -> None:
     if store is None:
         return
-    date_utc = datetime.now(timezone.utc).strftime("%Y-%m-%d")
+    date_utc = datetime.now(UTC).strftime("%Y-%m-%d")
     for method_name in ("log_treg_spend", "record_treg_spend", "record_spend", "log_spend"):
         fn = getattr(store, method_name, None)
         if callable(fn):

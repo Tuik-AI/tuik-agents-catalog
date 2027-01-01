@@ -365,7 +365,7 @@ def _safe_json_loads(raw: str | None, default: Any) -> Any:
 def _row_to_dict(row: sqlite3.Row | None) -> dict[str, Any] | None:
     if row is None:
         return None
-    return {k: row[k] for k in row.keys()}
+    return dict(row)
 
 
 def resolve_db_path(db_path: str | Path | None = None) -> Path:
@@ -431,13 +431,16 @@ class SeoStore:
         clean_lang = (language or "en").strip().lower()[:12] or "en"
         clean_country = (country_code or "US").strip().upper()[:4] or "US"
 
+        def _valid_tg_id(raw_val: Any) -> str | None:
+            s = str(raw_val or "").strip()
+            return s if (s and s.lstrip("-").isdigit()) else None
+
+        clean_tg_id = _valid_tg_id(telegram_chat_id) or _valid_tg_id(chat_id)
+
         budget_val: float | None = None
         if not clear_daily_budget and daily_budget_usd is not None:
             parsed = float(daily_budget_usd)
-            if parsed <= 0:
-                budget_val = None
-            else:
-                budget_val = round(parsed, 4)
+            budget_val = None if parsed <= 0 else round(parsed, 4)
 
         now = utc_now_str()
         with self._connect() as conn:
@@ -475,7 +478,7 @@ class SeoStore:
                     (
                         clean_name if name else existing["name"],
                         clean_base if base_url else existing["base_url"],
-                        str(telegram_chat_id) if telegram_chat_id else None,
+                        clean_tg_id,
                         clean_lang if language else existing["language"],
                         clean_country if country_code else existing["country_code"],
                         clean_cadence if cadence_mode else existing["cadence_mode"],
@@ -511,7 +514,7 @@ class SeoStore:
                         clean_name,
                         norm_dom,
                         clean_base,
-                        str(telegram_chat_id) if telegram_chat_id else (str(chat_id) if chat_id else None),
+                        clean_tg_id,
                         clean_lang,
                         clean_country,
                         clean_cadence,
@@ -526,7 +529,7 @@ class SeoStore:
                 )
                 proj_id = int(cur.lastrowid)
 
-            target_chat = str(chat_id or telegram_chat_id or "default")
+            target_chat = clean_tg_id or "default"
             if set_active:
                 conn.execute(
                     """
@@ -670,7 +673,7 @@ class SeoStore:
         set_sql = ", ".join(f"{col} = ?" for col in updates)
         params = list(updates.values()) + [int(project_id)]
         with self._connect() as conn:
-            conn.execute(f"UPDATE projects SET {set_sql} WHERE id = ?", params)
+            conn.execute(f"UPDATE projects SET {set_sql} WHERE id = ?", params)  # noqa: S608  # nosec B608
         return self.get_project(project_id=project_id)
 
     def delete_project(self, project_id: int) -> bool:
@@ -2017,22 +2020,34 @@ class SeoStore:
         today = utc_today_str()
         cutoff_7 = (datetime.now(UTC) - timedelta(days=max(1, int(days)) - 1)).strftime("%Y-%m-%d")
         cutoff_30 = (datetime.now(UTC) - timedelta(days=29)).strftime("%Y-%m-%d")
-        where_proj = " AND project_id = ?" if project_id is not None else ""
-        p_args = [int(project_id)] if project_id is not None else []
-
         with self._connect() as conn:
-            r_today = conn.execute(
-                f"SELECT COALESCE(SUM(cost_micro), 0) AS m, COUNT(*) AS c FROM treg_spend_ledger WHERE date_utc = ?{where_proj}",
-                [today] + p_args,
-            ).fetchone()
-            r_7 = conn.execute(
-                f"SELECT COALESCE(SUM(cost_micro), 0) AS m, COUNT(*) AS c, COALESCE(SUM(cache_hit), 0) AS ch FROM treg_spend_ledger WHERE date_utc >= ?{where_proj}",
-                [cutoff_7] + p_args,
-            ).fetchone()
-            r_30 = conn.execute(
-                f"SELECT COALESCE(SUM(cost_micro), 0) AS m, COUNT(*) AS c FROM treg_spend_ledger WHERE date_utc >= ?{where_proj}",
-                [cutoff_30] + p_args,
-            ).fetchone()
+            if project_id is not None:
+                pid_i = int(project_id)
+                r_today = conn.execute(
+                    "SELECT COALESCE(SUM(cost_micro), 0) AS m, COUNT(*) AS c FROM treg_spend_ledger WHERE date_utc = ? AND project_id = ?",
+                    (today, pid_i),
+                ).fetchone()
+                r_7 = conn.execute(
+                    "SELECT COALESCE(SUM(cost_micro), 0) AS m, COUNT(*) AS c, COALESCE(SUM(cache_hit), 0) AS ch FROM treg_spend_ledger WHERE date_utc >= ? AND project_id = ?",
+                    (cutoff_7, pid_i),
+                ).fetchone()
+                r_30 = conn.execute(
+                    "SELECT COALESCE(SUM(cost_micro), 0) AS m, COUNT(*) AS c FROM treg_spend_ledger WHERE date_utc >= ? AND project_id = ?",
+                    (cutoff_30, pid_i),
+                ).fetchone()
+            else:
+                r_today = conn.execute(
+                    "SELECT COALESCE(SUM(cost_micro), 0) AS m, COUNT(*) AS c FROM treg_spend_ledger WHERE date_utc = ?",
+                    (today,),
+                ).fetchone()
+                r_7 = conn.execute(
+                    "SELECT COALESCE(SUM(cost_micro), 0) AS m, COUNT(*) AS c, COALESCE(SUM(cache_hit), 0) AS ch FROM treg_spend_ledger WHERE date_utc >= ?",
+                    (cutoff_7,),
+                ).fetchone()
+                r_30 = conn.execute(
+                    "SELECT COALESCE(SUM(cost_micro), 0) AS m, COUNT(*) AS c FROM treg_spend_ledger WHERE date_utc >= ?",
+                    (cutoff_30,),
+                ).fetchone()
 
         daily_budget: float | None = None
         if project_id is not None:

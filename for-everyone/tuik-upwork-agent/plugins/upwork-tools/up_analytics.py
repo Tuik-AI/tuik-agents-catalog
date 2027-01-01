@@ -1770,9 +1770,76 @@ def up_read_invoice_file(
 read_invoice_file = up_read_invoice_file
 
 
+_HOURS_HM_RE = re.compile(r"\b(\d{1,3}):(\d{2})\s*hrs?\b", re.IGNORECASE)
+_HOURS_DEC_RE = re.compile(r"\b(\d{1,3}(?:\.\d{1,2})?)\s*hrs?\b", re.IGNORECASE)
+
+
+def _tx_description_text(tx: dict[str, Any]) -> str:
+    raw_val = tx.get("raw")
+    raw: dict[str, Any] = raw_val if isinstance(raw_val, dict) else {}
+    return " ".join(
+        str(x or "").strip()
+        for x in (tx.get("description"), raw.get("description"), raw.get("type"), tx.get("invoice_ref"))
+        if str(x or "").strip()
+    )
+
+
+def _is_period_summary_row(tx: dict[str, Any]) -> bool:
+    raw_val = tx.get("raw")
+    raw: dict[str, Any] = raw_val if isinstance(raw_val, dict) else {}
+    if str(raw.get("row_kind") or tx.get("row_kind") or "").lower() == "period_summary":
+        return True
+    desc = _tx_description_text(tx).lower()
+    client = str(tx.get("client_name") or "").strip().lower()
+    if desc.startswith("summary ") or client.startswith("summary "):
+        return True
+    return bool(re.search(r"\bsummary\s+[a-z]{3,9}\s+(?:to|-|–)\s+[a-z]{3,9}\b", desc))
+
+
+def _is_connects_row(tx: dict[str, Any]) -> bool:
+    t_type = str(tx.get("tx_type") or "").strip().lower()
+    if t_type == "connects":
+        return True
+    desc = _tx_description_text(tx).lower()
+    return "connects" in desc and t_type in {"fee", "other", "connects", ""}
+
+
+def _is_tax_fee_row(tx: dict[str, Any]) -> bool:
+    t_type = str(tx.get("tx_type") or "").strip().lower()
+    desc = _tx_description_text(tx).lower()
+    return t_type in {"fee", "tax", "vat"} and any(k in desc for k in ("vat", "tax", "gst", "iva"))
+
+
+def _effective_hours_for_tx(tx: dict[str, Any]) -> float:
+    hrs = float(tx.get("hours") or 0.0)
+    if hrs > 0:
+        return hrs
+    desc = _tx_description_text(tx)
+    if not desc:
+        return 0.0
+    m_hm = _HOURS_HM_RE.search(desc)
+    if m_hm:
+        return round(int(m_hm.group(1)) + int(m_hm.group(2)) / 60.0, 2)
+    m_dec = _HOURS_DEC_RE.search(desc)
+    if m_dec:
+        return round(float(m_dec.group(1)), 2)
+    return 0.0
+
+
+def _filter_period_summaries(txs: list[dict[str, Any]], *, date_bounded: bool) -> list[dict[str, Any]]:
+    """Exclude multi-month cumulative summary rows whenever itemized entries exist in a date-bounded range."""
+    if not txs:
+        return []
+    itemized = [tx for tx in txs if not _is_period_summary_row(tx)]
+    if itemized and (date_bounded or len(itemized) < len(txs)):
+        return itemized
+    return list(txs)
+
+
 def _compute_tx_totals(txs: list[dict[str, Any]]) -> dict[str, Any]:
     total_billed = 0.0
-    upwork_fees_paid = 0.0
+    service_fees_usd = 0.0
+    tax_on_fees_usd = 0.0
     connects_cost_usd = 0.0
     refunds_total = 0.0
     total_hours = 0.0
@@ -1786,12 +1853,14 @@ def _compute_tx_totals(txs: list[dict[str, Any]]) -> dict[str, Any]:
         gross = float(tx.get("gross_amount") or 0.0)
         fee = float(tx.get("fee_amount") or 0.0)
         net = float(tx.get("net_amount") or 0.0)
-        hrs = float(tx.get("hours") or 0.0)
+        hrs = _effective_hours_for_tx(tx)
 
-        if t_type == "connects":
-            connects_cost_usd += abs(fee or net)
+        if _is_connects_row(tx):
+            connects_cost_usd += abs(fee or net or gross)
+        elif _is_tax_fee_row(tx):
+            tax_on_fees_usd += abs(fee or net or gross)
         elif t_type == "fee":
-            upwork_fees_paid += abs(fee or net)
+            service_fees_usd += abs(fee or net or gross)
         elif t_type == "refund":
             refunds_total += abs(net or gross)
         elif t_type == "withdrawal":
@@ -1800,17 +1869,22 @@ def _compute_tx_totals(txs: list[dict[str, Any]]) -> dict[str, Any]:
             amt = gross if gross > 0 else max(0.0, net)
             if amt > 0 or hrs > 0:
                 total_billed += amt
-                upwork_fees_paid += max(0.0, abs(fee))
+                service_fees_usd += max(0.0, abs(fee))
                 total_hours += max(0.0, hrs)
                 if t_type in {"hourly", "fixed", "bonus"} or (str(tx.get("invoice_ref") or "").strip() and amt > 0):
                     invoice_count += 1
 
-    net_take_home = max(0.0, total_billed - upwork_fees_paid - refunds_total)
+    total_fees_and_tax = service_fees_usd + tax_on_fees_usd
+    net_after_fees_and_tax = max(0.0, total_billed - total_fees_and_tax - refunds_total)
     return {
         "total_billed": round(total_billed, 2),
-        "upwork_fees_paid": round(upwork_fees_paid, 2),
+        "gross_billed_usd": round(total_billed, 2),
+        "service_fees_usd": round(service_fees_usd, 2),
+        "tax_on_fees_usd": round(tax_on_fees_usd, 2),
+        "upwork_fees_paid": round(total_fees_and_tax, 2),
         "connects_cost_usd": round(connects_cost_usd, 2),
-        "net_take_home": round(net_take_home, 2),
+        "net_take_home": round(net_after_fees_and_tax, 2),
+        "net_after_fees_and_tax_usd": round(net_after_fees_and_tax, 2),
         "total_hours": round(total_hours, 2),
         "invoice_count": int(invoice_count),
     }
@@ -1839,7 +1913,7 @@ def format_transactions_csv(rows: list[dict[str, Any]], totals: dict[str, Any] |
         tp_label = _friendly_tx_type(raw_tp) if str(raw_tp).islower() else str(raw_tp)
         ref = r.get("invoice_ref") or ""
         desc = r.get("description") or ""
-        hrs = float(r.get("hours") or 0.0)
+        hrs = _effective_hours_for_tx(r)
         gross = float(r.get("gross_amount") if "gross_amount" in r else (r.get("gross") or 0.0))
         fee = float(r.get("fee_amount") if "fee_amount" in r else (r.get("fee") or 0.0))
         net = float(r.get("net_amount") if "net_amount" in r else (r.get("net") or 0.0))
@@ -1890,7 +1964,7 @@ def up_export_transactions_csv(
     clean_type = sanitize_untrusted_text(tx_type, max_len=40).lower()
     clean_period = sanitize_untrusted_text(period_label, max_len=80)
 
-    matched = list_transactions(
+    matched_raw = list_transactions(
         limit=10000,
         start_date=clean_start,
         end_date=clean_end,
@@ -1899,6 +1973,7 @@ def up_export_transactions_csv(
         order_desc=True,
         db_path=db_path,
     )
+    matched = _filter_period_summaries(matched_raw, date_bounded=bool(clean_start or clean_end))
     totals = _compute_tx_totals(matched)
     csv_content = format_transactions_csv(matched, totals=totals)
 

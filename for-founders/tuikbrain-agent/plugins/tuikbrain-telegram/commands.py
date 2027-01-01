@@ -822,15 +822,17 @@ def _format_account_identity(acct: dict[str, Any]) -> str:
         return f"**{name}**"
     if alias:
         return f"**{alias}**"
-    return f"`{acct.get('id') or 'account'}`"
+    app_lbl = str(acct.get("provider_label") or acct.get("provider") or "Connected").replace("_", " ").title()
+    return f"**{app_lbl} account**"
 
 
 def _account_fallback_desc(acct: dict[str, Any]) -> str:
-    for key in ("email", "account_name", "alias", "id"):
+    for key in ("email", "account_name", "alias"):
         val = str(acct.get(key) or "").strip()
         if val:
             return val
-    return "account"
+    app_lbl = str(acct.get("provider_label") or acct.get("provider") or "Connected").replace("_", " ").title()
+    return f"{app_lbl} account"
 
 
 def _format_account_plain_desc(acct: dict[str, Any], *, compact: bool = False) -> str:

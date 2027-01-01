@@ -49,24 +49,47 @@ def _producthunt(company_name: str, reviews: list[dict[str, Any]], sources: list
     return None
 
 
-def _google_maps(company_name: str, limit: int, reviews: list[dict[str, Any]], sources: list[str]) -> dict[str, Any] | None:
+def _root_domain(url_or_dom: str) -> str:
+    raw = (url_or_dom or "").strip().lower()
+    if not raw:
+        return ""
+    if "://" in raw:
+        raw = raw.split("://", 1)[1]
+    raw = raw.split("/", 1)[0].split("?", 1)[0].split(":", 1)[0]
+    return raw[4:] if raw.startswith("www.") else raw
+
+
+def _google_maps(
+    company_name: str,
+    domain: str,
+    limit: int,
+    reviews: list[dict[str, Any]],
+    sources: list[str],
+) -> dict[str, Any] | None:
     if not company_name:
         return None
-    # Step 1: resolve Google Maps place_id via treg.google.serp.maps ({q}) because treg.google.maps.reviews requires {place_id}
+    target_dom = _root_domain(domain)
+    query = f"{company_name} {target_dom}".strip() if target_dom else company_name
     maps_res = call_treg(
         "treg.google.serp.maps",
-        {"q": company_name},
+        {"q": query},
         extra_headers={"X-Treg-Route-Max-Cost": "0.02"},
     )
     if maps_res.get("credits_exhausted") or maps_res.get("budget_reached"):
         return maps_res
     place_id = ""
     if maps_res.get("ok"):
-        for item in _unwrap_items(maps_res.get("data"))[:3]:
+        for item in _unwrap_items(maps_res.get("data"))[:5]:
             pid = str(_first(item, "place_id", "placeId", "data_id")).strip()
-            if pid:
-                place_id = pid
-                break
+            if not pid:
+                continue
+            if target_dom:
+                place_url = str(_first(item, "website", "url", "link", "domain")).strip()
+                place_dom = _root_domain(place_url)
+                if not place_dom or (place_dom != target_dom and not place_dom.endswith(f".{target_dom}")):
+                    continue
+            place_id = pid
+            break
     if not place_id:
         return None
     res = call_treg("treg.google.maps.reviews", {"place_id": place_id, "limit": limit})
@@ -120,7 +143,7 @@ def fetch_reviews_via_treg(company_name: str, domain: str = "", limit: int = 10)
     for step in (
         lambda: _trustpilot(domain, limit, reviews, sources_used),
         lambda: _producthunt(company_name, reviews, sources_used),
-        lambda: _google_maps(company_name, limit, reviews, sources_used),
+        lambda: _google_maps(company_name, domain, limit, reviews, sources_used),
         lambda: _web_reviews_fallback(company_name, domain, limit, reviews, sources_used),
     ):
         stop_res = step()

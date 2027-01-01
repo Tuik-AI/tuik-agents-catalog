@@ -1,3 +1,8 @@
+providers:
+  openrouter-everything:
+    models:
+      meta/muse-ember-1.1:
+        timeout_seconds: 25
 model:
   default: meta/muse-ember-1.1
   provider: openrouter-everything
@@ -6,7 +11,6 @@ _config_version: 57
 plugins:
   enabled:
     - tuik-ops-commands
-    - advanced-delegation
     - openrouter-everything
     - linkedin-tools
     - linkedin-telegram
@@ -139,6 +143,7 @@ agent:
   reasoning_effort: medium
   environment_hint: Dedicated exclusively to creating, humanizing, researching, illustrating, and publishing LinkedIn content in the user's own writing voice.
   disabled_toolsets:
+    - delegation
     - browser
     - code_execution
     - computer_use
@@ -185,7 +190,6 @@ platform_toolsets:
   cli:
     - clarify
     - cronjob
-    - delegation
     - image_gen
     - linkedin_tools
     - session_search
@@ -195,7 +199,6 @@ platform_toolsets:
   telegram:
     - clarify
     - cronjob
-    - delegation
     - image_gen
     - linkedin_tools
     - session_search
@@ -213,7 +216,7 @@ display:
   background_process_notifications: 'off'
   long_running_notifications: 'off'
   busy_ack_enabled: false
-  busy_input_mode: steer
+  busy_input_mode: queue
   busy_steer_ack_enabled: false
 approvals:
   destructive_slash_confirm: false

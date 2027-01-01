@@ -641,7 +641,7 @@ def _classify_reply_ui_mode(
     tools_called: list[str] | tuple[str, ...],
     gate_blocked: bool,
     extracted_urls: list[list[dict[str, str]]],
-) -> tuple[str, str]:
+) -> tuple[str, str, str]:
     api_key = _decision.resolve_openrouter_key(PROFILE_DIR) if _decision is not None else ""
     if api_key and _decision is not None and _decision.decisions_enabled():
         answers = _decision.call_decision_api(
@@ -658,7 +658,9 @@ def _classify_reply_ui_mode(
                     "criteria": _UI_MODE_CRITERIA,
                     "instructions": (
                         "Choose 'none' by default for normal mid-conversation replies. Choose 'confirmation' ONLY when "
-                        "showing a concrete write/send/paid preview. Choose 'competitor_filters' ONLY when asking the "
+                        "ALL required fields (including recipient email/target) are finalized and ready to execute on one tap. "
+                        "NEVER choose 'confirmation' if any required field is missing/unconfirmed (e.g. 'email address still to confirm') "
+                        "or if the reply ends with an either-or clarifying question. Choose 'competitor_filters' ONLY when asking the "
                         "user which competitor/freelancer comparison filters to apply before searching. Choose "
                         "'capability_overview' ONLY when giving a general overview of what Upwork Agent can do and "
                         "inviting the user to pick where to start."
@@ -669,6 +671,20 @@ def _classify_reply_ui_mode(
                     "criteria": _PREVIEW_KIND_CRITERIA,
                     "instructions": "If ui_mode is 'confirmation', classify the pending action; otherwise 'none'.",
                 },
+                "reply_language": {
+                    "type": "choice",
+                    "criteria": {
+                        "en-US": "Reply is written in English.",
+                        "pt-PT": "Reply is written in European Portuguese.",
+                        "pt-BR": "Reply is written in Brazilian Portuguese.",
+                        "es-ES": "Reply is written in Spanish.",
+                        "fr-FR": "Reply is written in French.",
+                        "de-DE": "Reply is written in German.",
+                        "it-IT": "Reply is written in Italian.",
+                        "other": "Reply is written in another language.",
+                    },
+                    "instructions": "Detect the actual language of assistant_reply so inline button labels match the conversation language.",
+                },
             },
             timeout=3.2,
             title="Upwork Agent UI Selector",
@@ -676,11 +692,12 @@ def _classify_reply_ui_mode(
         if answers is not None:
             mode = _decision.choice_value(answers, "ui_mode", min_confidence=0.62, default="none")
             pkind = _decision.choice_value(answers, "preview_kind", default="generic_write") if mode == "confirmation" else "none"
-            return mode, pkind
+            detected_lang = _decision.choice_value(answers, "reply_language", min_confidence=0.55, default="")
+            return mode, pkind, ("" if detected_lang == "other" else detected_lang)
 
     if gate_blocked:
-        return "confirmation", "generic_write"
-    return "none", "none"
+        return "confirmation", "generic_write", ""
+    return "none", "none", ""
 
 
 def _rows_for_ui_mode(
@@ -734,20 +751,21 @@ def select_buttons_for_reply(
     if _has_signin_url_button(extracted_urls) and not gate_blocked:
         return cap_rows(extracted_urls, MAX_INLINE_BUTTONS), None
 
-    mode, preview_kind = _classify_reply_ui_mode(
+    mode, preview_kind, detected_lang = _classify_reply_ui_mode(
         text,
         user_message=user_message,
         tools_called=tools_called,
         gate_blocked=gate_blocked,
         extracted_urls=extracted_urls,
     )
+    eff_lang = detected_lang or lang
     return _rows_for_ui_mode(
         mode,
         preview_kind,
         user_message=user_message,
         tools_called=tools_called,
         extracted_urls=extracted_urls,
-        lang=lang,
+        lang=eff_lang,
     )
 
 

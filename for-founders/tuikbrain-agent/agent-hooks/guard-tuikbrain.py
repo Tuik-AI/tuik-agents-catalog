@@ -199,11 +199,13 @@ def _allowed_media_roots(media_kind: str) -> list[Path]:
         rel_dirs = (
             ("cache", "images"),
             ("cache", "generated", "images"),
+            ("cache", "documents", "native-inputs"),
             ("image_cache",),
         )
     else:
         rel_dirs = (
             ("cache", "audio"),
+            ("cache", "documents", "native-inputs"),
             ("audio_cache",),
         )
     bases = [PROFILE_DIR, Path.home() / ".hermes"]

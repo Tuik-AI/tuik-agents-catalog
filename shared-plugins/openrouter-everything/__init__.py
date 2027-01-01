@@ -34,6 +34,11 @@ def register(ctx) -> None:
     ctx.register_video_gen_provider(OpenRouterEverythingVideoProvider())
     ctx.register_tts_provider(OpenRouterEverythingTTSProvider())
     ctx.register_transcription_provider(OpenRouterEverythingSTTProvider())
+    try:
+        from tools.registry import invalidate_check_fn_cache
+        invalidate_check_fn_cache()
+    except Exception:
+        pass
 
     # 2. Specialized OpenRouter System-1 & Data tools + model switcher/validator
     ctx.register_tool(

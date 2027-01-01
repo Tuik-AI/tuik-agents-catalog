@@ -16,7 +16,6 @@ from __future__ import annotations
 
 import contextlib
 from datetime import UTC, datetime
-import math
 from pathlib import Path
 import re
 from typing import Any
@@ -203,6 +202,179 @@ def _draw_dot(draw: ImageDraw.ImageDraw, cx: int, cy: int, radius: int, color: t
     draw.ellipse((cx - radius, cy - radius, cx + radius, cy + radius), fill=color)
 
 
+def _draw_scorecard_footer(
+    draw: Any,
+    width: int,
+    project: dict[str, Any],
+    spend_7d: dict[str, Any] | float | None,
+    is_pro: bool,
+    f_small: Any,
+) -> None:
+    _draw_rounded_card(draw, (36, 690, width - 36, 738), fill=CARD_INNER, outline=BORDER_COLOR, radius=12, width=1)
+    if isinstance(spend_7d, dict):
+        usd_7d = float(spend_7d.get("last_7d_usd") or 0.0)
+        calls_7d = int(spend_7d.get("calls_7d") or 0)
+        cap = spend_7d.get("daily_budget_usd")
+    else:
+        usd_7d = float(spend_7d or 0.0)
+        calls_7d = 0
+        cap = project.get("daily_budget_usd")
+
+    google_connected = bool(project.get("gsc_site_url") or project.get("ga4_property_id"))
+    google_note = (
+        "Free Google search report connected"
+        if google_connected
+        else "Tip: Connect your free Google search report anytime"
+    )
+    if is_pro:
+        footer_left = f"7-day live data usage: ${usd_7d:.3f} ({calls_7d} checks)"
+        if cap is not None:
+            footer_left += f"  |  User cap: ${float(cap):.2f}/day"
+    else:
+        footer_left = f"7-day live data usage: ${usd_7d:.2f}"
+        if cap is not None:
+            footer_left += f"  |  Your daily limit: ${float(cap):.2f}"
+    draw.text((58, 704), footer_left, font=f_small, fill=TEXT_SECONDARY)
+    gw, _ = _text_size(draw, google_note, f_small)
+    draw.text((width - 58 - gw, 704), google_note, font=f_small, fill=EMERALD if google_connected else TEXT_MUTED)
+
+
+def _draw_scorecard_vault_panel(
+    draw: Any,
+    width: int,
+    vault_stats: dict[str, Any],
+    is_pro: bool,
+    f_h2: Any,
+    f_stat: Any,
+    f_small: Any,
+    f_pill: Any,
+) -> None:
+    right_box = (728, 226, width - 36, 672)
+    _draw_rounded_card(draw, right_box, fill=CARD_BG, outline=BORDER_COLOR, radius=20)
+    vault_title = "Shipped Asset Vault" if is_pro else "Completed Work Vault"
+    draw.text((756, 250), vault_title, font=f_h2, fill=TEXT_PRIMARY)
+
+    stat_items = [
+        (str(int(vault_stats.get("wins_shipped") or 0)), "Wins Shipped", EMERALD),
+        (str(int(vault_stats.get("verified_live") or 0)), "Verified Live", SKY),
+        (str(int(vault_stats.get("ai_recommendations_won") or 0)), "AI Picks Won", VIOLET),
+        (str(int(vault_stats.get("buyer_threads_answered") or 0)), "Buyer Threads", AMBER),
+    ]
+    tile_w, tile_h = 186, 104
+    positions = [
+        (756, 298),
+        (756 + tile_w + 16, 298),
+        (756, 298 + tile_h + 16),
+        (756 + tile_w + 16, 298 + tile_h + 16),
+    ]
+    for (val_txt, cap_txt, accent), (tx, ty) in zip(stat_items, positions, strict=True):
+        _draw_rounded_card(draw, (tx, ty, tx + tile_w, ty + tile_h), fill=CARD_INNER, outline=BORDER_COLOR, radius=14, width=1)
+        draw.text((tx + 18, ty + 16), val_txt, font=f_stat, fill=accent)
+        draw.text((tx + 18, ty + 62), cap_txt, font=f_small, fill=TEXT_SECONDARY)
+
+    cb_box = (756, 536, width - 64, 648)
+    _draw_rounded_card(draw, cb_box, fill=CARD_INNER, outline=EMERALD, radius=14, width=1)
+    cb_heading = "Latest Verified Win" if not is_pro else "Verified Ship Checkback"
+    draw.text((774, 550), cb_heading, font=f_pill, fill=EMERALD)
+    cb_note = str(vault_stats.get("latest_checkback") or "").strip() or (
+        "Complete your first weekly task and verify it live to track compounding results."
+    )
+    for idx, ln in enumerate(_wrap_text(draw, cb_note, f_small, (width - 64) - 792, max_lines=3)):
+        draw.text((774, 576 + idx * 21), ln, font=f_small, fill=TEXT_PRIMARY)
+
+
+def _draw_ai_vis_callout(
+    draw: Any,
+    width: int,
+    brand_name: str,
+    avg_mention: float,
+    avg_cited: float,
+    avg_unlinked: float,
+    avg_ghost: float,
+    is_pro: bool,
+    f_body: Any,
+    f_small: Any,
+) -> None:
+    note_box = (36, 540, width - 36, 654)
+    _draw_rounded_card(draw, note_box, fill=AMBER_BG, outline=AMBER, radius=16, width=2)
+    if is_pro:
+        note_title = "Unlinked AI Mentions & Ghost Citation Diagnostics"
+        note_body = (
+            f"Avg Mention Share: {avg_mention:.1f}% | Cited URL Share: {avg_cited:.1f}% | "
+            f"Unlinked Brand Mentions: {avg_unlinked:.1f}% | Ghost Citations (URL in refs only): {avg_ghost:.1f}%. "
+            "Prioritize Q&A H2s, comparison tables, Organization sameAs + disambiguatingDescription, and Page-1 Reddit/YouTube threads."
+        )
+    else:
+        note_title = "What This Means for Your Traffic (Unlinked AI Mentions)"
+        if avg_mention <= 0.1 and avg_cited <= 0.1:
+            note_body = (
+                "AI assistants aren't recommending your site for these buyer questions yet. "
+                "Start by publishing clear answers, comparison pages, and helpful replies in Google Page-1 community threads."
+            )
+        elif avg_unlinked > 5.0 or avg_ghost > 5.0:
+            note_body = (
+                f"AI named you in about {avg_mention:.0f}% of answers, but only linked your site {avg_cited:.0f}% of the time "
+                f"(about {avg_unlinked:.0f}% unlinked mentions). Add clear pricing/comparison tables and trusted web mentions so buyers can click straight through."
+            )
+        else:
+            note_body = (
+                f"Strong link match: when AI assistants recommend {brand_name} ({avg_mention:.0f}% of answers), "
+                f"they link straight to your website ({avg_cited:.0f}%). Keep answering real buyer questions to widen your lead."
+            )
+    draw.text((64, 558), note_title, font=f_body, fill=AMBER)
+    for idx, ln in enumerate(_wrap_text(draw, note_body, f_small, width - 128, max_lines=3)):
+        draw.text((64, 586 + idx * 21), ln, font=f_small, fill=TEXT_PRIMARY)
+
+
+def _draw_ai_vis_rivals(
+    draw: Any,
+    width: int,
+    brand_name: str,
+    domain: str,
+    avg_mention: float,
+    competitors: list[dict[str, Any]],
+    f_h2: Any,
+    f_pill: Any,
+) -> None:
+    right_box = (764, 154, width - 36, 520)
+    _draw_rounded_card(draw, right_box, fill=CARD_BG, outline=BORDER_COLOR, radius=18)
+    draw.text((790, 176), "You vs. Top Rivals", font=f_h2, fill=TEXT_PRIMARY)
+
+    dom_clean = domain.strip().lower().removeprefix("www.")
+    self_keys = {brand_name.strip().lower(), domain.strip().lower(), dom_clean, dom_clean.split(".", 1)[0]}
+    self_keys.discard("")
+
+    race_rows: list[tuple[str, float, bool]] = [(f"{brand_name} (You)", avg_mention, True)]
+    seen_rivals: set[str] = set()
+    for comp in competitors or []:
+        if not isinstance(comp, dict) or comp.get("is_self"):
+            continue
+        cname = str(comp.get("name") or comp.get("domain") or "").strip()
+        cdom = str(comp.get("domain") or "").strip().lower().removeprefix("www.")
+        cname_low = cname.lower()
+        if not cname or cname_low in self_keys or (cdom and cdom in self_keys) or cname_low in seen_rivals:
+            continue
+        seen_rivals.add(cname_low)
+        cpct = max(0.0, min(100.0, float(comp.get("mention_pct") or 0.0)))
+        race_rows.append((cname, cpct, False))
+        if len(race_rows) >= 5:
+            break
+
+    race_rows.sort(key=lambda item: item[1], reverse=True)
+    ry, r_bar_w = 228, 342
+    for name_lbl, pct_val, is_self in race_rows[:5]:
+        col = EMERALD if is_self else VIOLET
+        draw.text((790, ry), _truncate_text(draw, name_lbl, f_pill, 270), font=f_pill, fill=TEXT_PRIMARY if is_self else TEXT_SECONDARY)
+        p_txt = f"{pct_val:.0f}%"
+        pw, _ = _text_size(draw, p_txt, f_pill)
+        draw.text((790 + r_bar_w - pw, ry), p_txt, font=f_pill, fill=col)
+        draw.rounded_rectangle((790, ry + 24, 790 + r_bar_w, ry + 40), radius=7, fill=BAR_TRACK)
+        rw = max(8 if pct_val > 0 else 0, int(r_bar_w * (pct_val / 100.0)))
+        if rw > 0:
+            draw.rounded_rectangle((790, ry + 24, 790 + rw, ry + 40), radius=7, fill=col)
+        ry += 56
+
+
 # ----------------------------------------------------------------------
 # Card 1: Weekly Growth Score Card (1200 x 760)
 # ----------------------------------------------------------------------
@@ -312,69 +484,10 @@ def render_growth_scorecard(
         row_y += 90
 
     # --- Right Column: Shipped Work Vault + Past-Win Checkback ---
-    right_box = (728, 226, width - 36, 672)
-    _draw_rounded_card(draw, right_box, fill=CARD_BG, outline=BORDER_COLOR, radius=20)
-    vault_title = "Shipped Asset Vault" if is_pro else "Completed Work Vault"
-    draw.text((756, 250), vault_title, font=f_h2, fill=TEXT_PRIMARY)
-
-    stat_items = [
-        (str(int(vault_stats.get("wins_shipped") or 0)), "Wins Shipped", EMERALD),
-        (str(int(vault_stats.get("verified_live") or 0)), "Verified Live", SKY),
-        (str(int(vault_stats.get("ai_recommendations_won") or 0)), "AI Picks Won", VIOLET),
-        (str(int(vault_stats.get("buyer_threads_answered") or 0)), "Buyer Threads", AMBER),
-    ]
-    tile_w = 186
-    tile_h = 104
-    positions = [
-        (756, 298),
-        (756 + tile_w + 16, 298),
-        (756, 298 + tile_h + 16),
-        (756 + tile_w + 16, 298 + tile_h + 16),
-    ]
-    for (val_txt, cap_txt, accent), (tx, ty) in zip(stat_items, positions):
-        _draw_rounded_card(draw, (tx, ty, tx + tile_w, ty + tile_h), fill=CARD_INNER, outline=BORDER_COLOR, radius=14, width=1)
-        draw.text((tx + 18, ty + 16), val_txt, font=f_stat, fill=accent)
-        draw.text((tx + 18, ty + 62), cap_txt, font=f_small, fill=TEXT_SECONDARY)
-
-    # Past-Win Checkback highlight box
-    cb_box = (756, 536, width - 64, 648)
-    _draw_rounded_card(draw, cb_box, fill=CARD_INNER, outline=EMERALD, radius=14, width=1)
-    cb_heading = "Latest Verified Win" if not is_pro else "Verified Ship Checkback"
-    draw.text((774, 550), cb_heading, font=f_pill, fill=EMERALD)
-    cb_note = str(vault_stats.get("latest_checkback") or "").strip()
-    if not cb_note:
-        cb_note = "Complete your first weekly task and verify it live to track compounding results."
-    for idx, ln in enumerate(_wrap_text(draw, cb_note, f_small, (width - 64) - 792, max_lines=3)):
-        draw.text((774, 576 + idx * 21), ln, font=f_small, fill=TEXT_PRIMARY)
+    _draw_scorecard_vault_panel(draw, width, vault_stats, is_pro, f_h2, f_stat, f_small, f_pill)
 
     # --- Transparent Usage Footer (NO default cap language!) ---
-    _draw_rounded_card(draw, (36, 690, width - 36, 738), fill=CARD_INNER, outline=BORDER_COLOR, radius=12, width=1)
-    if isinstance(spend_7d, dict):
-        usd_7d = float(spend_7d.get("last_7d_usd") or 0.0)
-        calls_7d = int(spend_7d.get("calls_7d") or 0)
-        cap = spend_7d.get("daily_budget_usd")
-    else:
-        usd_7d = float(spend_7d or 0.0)
-        calls_7d = 0
-        cap = project.get("daily_budget_usd")
-
-    google_connected = bool(project.get("gsc_site_url") or project.get("ga4_property_id"))
-    google_note = (
-        "Free Google search report connected"
-        if google_connected
-        else "Tip: Connect your free Google search report anytime"
-    )
-    if is_pro:
-        footer_left = f"7-day live data usage: ${usd_7d:.3f} ({calls_7d} checks)"
-        if cap is not None:
-            footer_left += f"  |  User cap: ${float(cap):.2f}/day"
-    else:
-        footer_left = f"7-day live data usage: ${usd_7d:.2f}"
-        if cap is not None:
-            footer_left += f"  |  Your daily limit: ${float(cap):.2f}"
-    draw.text((58, 704), footer_left, font=f_small, fill=TEXT_SECONDARY)
-    gw, _ = _text_size(draw, google_note, f_small)
-    draw.text((width - 58 - gw, 704), google_note, font=f_small, fill=EMERALD if google_connected else TEXT_MUTED)
+    _draw_scorecard_footer(draw, width, project, spend_7d, is_pro, f_small)
 
     out_path = _make_out_path("growth_scorecard", project, output_dir=output_dir)
     img.save(out_path, format="PNG", optimize=True)
@@ -519,83 +632,10 @@ def render_ai_visibility_card(
     avg_ghost = total_ghost / n_eng
 
     # --- Right Panel: You vs. Top Rivals ---
-    right_box = (764, 154, width - 36, 520)
-    _draw_rounded_card(draw, right_box, fill=CARD_BG, outline=BORDER_COLOR, radius=18)
-    draw.text((790, 176), "You vs. Top Rivals", font=f_h2, fill=TEXT_PRIMARY)
-
-    self_keys = {
-        brand_name.strip().lower(),
-        domain.strip().lower(),
-        domain.strip().lower().removeprefix("www."),
-        domain.strip().lower().removeprefix("www.").split(".", 1)[0],
-    }
-    self_keys.discard("")
-
-    race_rows: list[tuple[str, float, bool]] = [(f"{brand_name} (You)", avg_mention, True)]
-    seen_rivals: set[str] = set()
-    for comp in (competitors or []):
-        if not isinstance(comp, dict) or comp.get("is_self"):
-            continue
-        cname = str(comp.get("name") or comp.get("domain") or "").strip()
-        cdom = str(comp.get("domain") or "").strip().lower().removeprefix("www.")
-        if not cname:
-            continue
-        cname_low = cname.lower()
-        if cname_low in self_keys or (cdom and cdom in self_keys) or cname_low in seen_rivals:
-            continue
-        seen_rivals.add(cname_low)
-        cpct = max(0.0, min(100.0, float(comp.get("mention_pct") or 0.0)))
-        race_rows.append((cname, cpct, False))
-        if len(race_rows) >= 5:
-            break
-
-    race_rows.sort(key=lambda item: item[1], reverse=True)
-    ry = 228
-    r_bar_w = 342
-    for name_lbl, pct_val, is_self in race_rows[:5]:
-        col = EMERALD if is_self else VIOLET
-        draw.text((790, ry), _truncate_text(draw, name_lbl, f_pill, 270), font=f_pill, fill=TEXT_PRIMARY if is_self else TEXT_SECONDARY)
-        p_txt = f"{pct_val:.0f}%"
-        pw, _ = _text_size(draw, p_txt, f_pill)
-        draw.text((790 + r_bar_w - pw, ry), p_txt, font=f_pill, fill=col)
-
-        draw.rounded_rectangle((790, ry + 24, 790 + r_bar_w, ry + 40), radius=7, fill=BAR_TRACK)
-        rw = max(8 if pct_val > 0 else 0, int(r_bar_w * (pct_val / 100.0)))
-        if rw > 0:
-            draw.rounded_rectangle((790, ry + 24, 790 + rw, ry + 40), radius=7, fill=col)
-        ry += 56
+    _draw_ai_vis_rivals(draw, width, brand_name, domain, avg_mention, competitors, f_h2, f_pill)
 
     # --- Bottom Callout: Plain-English Unlinked AI Mentions & Ghost Citations Note ---
-    note_box = (36, 540, width - 36, 654)
-    _draw_rounded_card(draw, note_box, fill=AMBER_BG, outline=AMBER, radius=16, width=2)
-    if is_pro:
-        note_title = "Unlinked AI Mentions & Ghost Citation Diagnostics"
-        note_body = (
-            f"Avg Mention Share: {avg_mention:.1f}% | Cited URL Share: {avg_cited:.1f}% | "
-            f"Unlinked Brand Mentions: {avg_unlinked:.1f}% | Ghost Citations (URL in refs only): {avg_ghost:.1f}%. "
-            "Prioritize Q&A H2s, comparison tables, Organization sameAs + disambiguatingDescription, and Page-1 Reddit/YouTube threads."
-        )
-    else:
-        note_title = "What This Means for Your Traffic (Unlinked AI Mentions)"
-        if avg_mention <= 0.1 and avg_cited <= 0.1:
-            note_body = (
-                "AI assistants aren't recommending your site for these buyer questions yet. "
-                "Start by publishing clear answers, comparison pages, and helpful replies in Google Page-1 community threads."
-            )
-        elif avg_unlinked > 5.0 or avg_ghost > 5.0:
-            note_body = (
-                f"AI named you in about {avg_mention:.0f}% of answers, but only linked your site {avg_cited:.0f}% of the time "
-                f"(about {avg_unlinked:.0f}% unlinked mentions). Add clear pricing/comparison tables and trusted web mentions so buyers can click straight through."
-            )
-        else:
-            note_body = (
-                f"Strong link match: when AI assistants recommend {brand_name} ({avg_mention:.0f}% of answers), "
-                f"they link straight to your website ({avg_cited:.0f}%). Keep answering real buyer questions to widen your lead."
-            )
-
-    draw.text((64, 558), note_title, font=f_body, fill=AMBER)
-    for idx, ln in enumerate(_wrap_text(draw, note_body, f_small, width - 128, max_lines=3)):
-        draw.text((64, 586 + idx * 21), ln, font=f_small, fill=TEXT_PRIMARY)
+    _draw_ai_vis_callout(draw, width, brand_name, avg_mention, avg_cited, avg_unlinked, avg_ghost, is_pro, f_body, f_small)
 
     out_path = _make_out_path("ai_visibility", project, output_dir=output_dir)
     img.save(out_path, format="PNG", optimize=True)

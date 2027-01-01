@@ -261,26 +261,25 @@ def _rc_confirmation_buttons(preview_kind: str) -> list[dict[str, str]]:
             role="confirm_action",
             style="primary",
         )
+    cancel_btn = DynamicSlackButton(
+        label=_i18n.t("btn_cancel"),
+        emoji="❌",
+        prompt="Cancel this plan.",
+        role="cancel",
+        style="danger",
+    )
+    edit_btn = DynamicSlackButton(
+        label=_i18n.t("btn_edit_details"),
+        emoji="✏️",
+        prompt="I'd like to adjust the details before proceeding.",
+        role="edit_preview",
+        style="default",
+    )
+    ordered_buttons = [cancel_btn, edit_btn, confirm_btn] if preview_kind == "role_delete" else [confirm_btn, edit_btn, cancel_btn]
     fake_dec = SlackUIDecision(
         kind="confirmation",
         preview_kind=preview_kind if preview_kind in {"sourcing", "external_write", "role_delete"} else "sourcing",  # type: ignore[arg-type]
-        buttons=[
-            confirm_btn,
-            DynamicSlackButton(
-                label=_i18n.t("btn_edit_details"),
-                emoji="✏️",
-                prompt="I'd like to adjust the details before proceeding.",
-                role="edit_preview",
-                style="default",
-            ),
-            DynamicSlackButton(
-                label=_i18n.t("btn_cancel"),
-                emoji="❌",
-                prompt="Cancel this plan.",
-                role="cancel",
-                style="danger",
-            ),
-        ],
+        buttons=ordered_buttons,
     )
     return _build_decision_buttons(fake_dec, 0)
 
@@ -807,10 +806,13 @@ def rewrite_telegram_urls(text: str, max_buttons: int = 3) -> tuple[str, list[di
         m_only = re.fullmatch(r"(?:[-•*→👉]\s*)?\[([^\]\n]+)\]\((https?://[^)\s]+)\)[.,;!?]?", st)
         if m_only and _add(m_only.group(2).rstrip(".,;:!?"), m_only.group(1)):
             continue
-        rl = _MD_LINK_RE.sub(lambda m: m.group(1) if _add(m.group(2).rstrip(".,;:!?"), m.group(1)) else m.group(0), line)
-        rl = _BARE_URL_RE.sub(lambda m: "the Connect button below" if _add(m.group(0).rstrip(".,;:!?"), "") else m.group(0), rl)
-        rl = re.sub(r"(?i)\bhere\s*:\s*(?:the\s+)?Connect\s+button\s+below\b", "using the Connect button below", rl)
-        out_lines.append(rl)
+        rl = _MD_LINK_RE.sub(lambda m: "" if _add(m.group(2).rstrip(".,;:!?"), m.group(1)) else m.group(0), line)
+        rl = _BARE_URL_RE.sub(lambda m: "" if _add(m.group(0).rstrip(".,;:!?"), "") else m.group(0), rl)
+        rl = re.sub(r"\s*[·:–—-]+\s*$", "", rl)
+        rl = re.sub(r"(?i)\s*(?:here|below)\s*$", " using the button below.", rl)
+        rl = re.sub(r"[ \t]{2,}", " ", rl).rstrip()
+        if rl.strip() or not line.strip():
+            out_lines.append(rl)
     rewritten = re.sub(r"\n{3,}", "\n\n", "\n".join(out_lines)).strip()
     rewritten = re.sub(r"(?i)here:\s*$", "below:", rewritten)
     return rewritten, buttons

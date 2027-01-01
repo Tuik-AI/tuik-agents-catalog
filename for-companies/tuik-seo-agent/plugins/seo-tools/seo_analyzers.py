@@ -1491,8 +1491,17 @@ def _parse_sitemap_xml(xml_text: str) -> dict[str, Any]:
     """Parse <urlset> or <sitemapindex> XML safely using stdlib ElementTree."""
     if not xml_text or not xml_text.strip():
         return {"kind": "empty", "url_count": 0, "child_sitemaps": [], "sample_urls": [], "lastmod_count": 0}
+    if re.search(r"<!(?:DOCTYPE|ENTITY)\b", xml_text, re.IGNORECASE):
+        locs = re.findall(r"<loc>\s*([^<]+?)\s*</loc>", xml_text, re.IGNORECASE)
+        return {
+            "kind": "regex_fallback",
+            "url_count": len(locs),
+            "child_sitemaps": [],
+            "sample_urls": [sanitize_untrusted_text(u, 300) for u in locs[:50]],
+            "lastmod_count": 0,
+        }
     try:
-        root = ET.fromstring(xml_text.strip())
+        root = ET.fromstring(xml_text.strip())  # noqa: S314  # nosec B314
     except ET.ParseError:
         locs = re.findall(r"<loc>\s*([^<]+?)\s*</loc>", xml_text, re.IGNORECASE)
         return {

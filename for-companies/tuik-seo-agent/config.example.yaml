@@ -4,6 +4,10 @@ model:
   default: meta/muse-ember-1.1
   provider: openrouter-everything
 providers:
+  openrouter-everything:
+    models:
+      meta/muse-ember-1.1:
+        timeout_seconds: 25
   openrouter:
     api_key: ${OPENROUTER_API_KEY}
 fallback_providers:
@@ -12,6 +16,10 @@ fallback_providers:
 openrouter_everything:
   text: meta/muse-ember-1.1
   stt: openai/whisper-large-v3-turbo
+  web_search: meta/muse-ember-1.1
+  web_search_engine: auto
+  web_fetch: meta/muse-ember-1.1
+  web_fetch_engine: openrouter
 stt:
   enabled: true
   provider: openrouter-everything
@@ -114,7 +122,6 @@ agent:
     - tts
     - video
     - video_gen
-    - web
     - x_search
 hooks:
   pre_tool_call:
@@ -145,6 +152,7 @@ toolsets:
   - skills
   - vision
   - stt
+  - web
 platform_toolsets:
   cli:
     - seo_tools
@@ -153,6 +161,7 @@ platform_toolsets:
     - skills
     - vision
     - stt
+    - web
   telegram:
     - seo_tools
     - cronjob
@@ -160,6 +169,7 @@ platform_toolsets:
     - skills
     - vision
     - stt
+    - web
 display:
   personality: concise
   suppress_warning_notifications: true
@@ -174,7 +184,7 @@ display:
   background_process_notifications: 'off'
   long_running_notifications: 'off'
   busy_ack_enabled: false
-  busy_input_mode: steer
+  busy_input_mode: queue
   busy_steer_ack_enabled: false
   runtime_footer:
     enabled: false
@@ -238,8 +248,9 @@ platforms:
         - stop
       command_menu:
         priority_mode: replace
-        max_commands: 10
+        max_commands: 11
         priority:
+          - new
           - start
           - checkup
           - mission
@@ -263,3 +274,5 @@ platform_hints:
       Reply in text and PNG cards only (never audio). Never mention or enforce
       a default daily spending cap unless the user explicitly asks to set one.
       Never auto-post to external websites or communities.
+web:
+  backend: openrouter-everything

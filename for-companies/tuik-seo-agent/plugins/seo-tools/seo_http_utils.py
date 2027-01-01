@@ -11,7 +11,8 @@ import os
 from pathlib import Path
 import re
 import socket
-from typing import Any, Iterable
+from typing import Any
+from collections.abc import Iterable
 import unicodedata
 import urllib.error
 import urllib.request

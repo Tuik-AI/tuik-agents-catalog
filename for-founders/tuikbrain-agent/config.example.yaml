@@ -1,3 +1,8 @@
+providers:
+  openrouter-everything:
+    models:
+      meta/muse-ember-1.1:
+        timeout_seconds: 25
 model:
   default: meta/muse-ember-1.1
   provider: openrouter-everything
@@ -171,7 +176,7 @@ display:
   background_process_notifications: 'off'
   long_running_notifications: 'off'
   busy_ack_enabled: false
-  busy_input_mode: steer
+  busy_input_mode: queue
   busy_steer_ack_enabled: false
 platforms:
   telegram:

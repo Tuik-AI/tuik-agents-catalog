@@ -272,6 +272,34 @@ async def dispatch_pre_gateway_command(
     args = command_args(event)
     chat_id = str(getattr(source, "chat_id", "") or "")
 
+    if cmd in {"new", "reset"}:
+        reset_fn = getattr(gateway, "_handle_reset_command", None)
+        if callable(reset_fn):
+            with contextlib.suppress(Exception):
+                res = reset_fn(event)
+                if inspect.isawaitable(res):
+                    await res
+        fresh_text = "✨ **Fresh chat ready.** Send your website URL or ask what you want to work on next."
+        if adapter is not None:
+            bot = getattr(adapter, "_bot", None) or getattr(adapter, "bot", None)
+            if bot is not None and hasattr(bot, "send_message") and chat_id:
+                target: Any = int(chat_id) if chat_id.lstrip("-").isdigit() else chat_id
+                with contextlib.suppress(Exception):
+                    await bot.send_message(
+                        chat_id=target,
+                        text=markdown_to_telegram_html(fresh_text),
+                        parse_mode="HTML",
+                    )
+                    return {"action": "skip", "reason": f"seo_cmd_{cmd}"}
+            send_fn = getattr(adapter, "send", None)
+            if callable(send_fn):
+                with contextlib.suppress(Exception):
+                    res = send_fn(chat_id, fresh_text, metadata={"notify": True})
+                    if inspect.isawaitable(res):
+                        await res
+                    return {"action": "skip", "reason": f"seo_cmd_{cmd}"}
+        return {"action": "skip", "reason": f"seo_cmd_{cmd}"}
+
     card = resolve_instant_card(cmd, args, chat_id)
     if card is not None and adapter is not None:
         text, rows = card

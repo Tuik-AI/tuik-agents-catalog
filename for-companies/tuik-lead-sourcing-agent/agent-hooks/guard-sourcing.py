@@ -317,7 +317,6 @@ def _count_active_user_crons() -> int | None:
         1
         for job in jobs
         if isinstance(job, dict)
-        and job.get("enabled", True) is not False
         and not str(job.get("name", "")).startswith("system_")
     )
 

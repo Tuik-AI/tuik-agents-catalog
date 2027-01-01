@@ -20,6 +20,7 @@ MAX_INLINE_BUTTONS = 4
 
 # 10 friendly plain-English commands for Telegram's command menu (priority_mode: replace).
 TELEGRAM_MENU_COMMANDS: tuple[tuple[str, str], ...] = (
+    ("new", "Start a fresh conversation"),
     ("start", "Welcome menu and quick start"),
     ("checkup", "60-second website checkup with top 3 fixes"),
     ("mission", "This week's 1 high-impact copy-paste task"),

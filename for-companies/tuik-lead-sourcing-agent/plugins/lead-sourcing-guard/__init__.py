@@ -451,7 +451,7 @@ def _count_active_user_crons() -> int:
         jobs = data.get("jobs", []) if isinstance(data, dict) else []
         return sum(
             1 for j in jobs
-            if isinstance(j, dict) and j.get("enabled", True) is not False and not str(j.get("name", "")).startswith("system_")
+            if isinstance(j, dict) and not str(j.get("name", "")).startswith("system_")
         )
     except Exception:
         return MAX_USER_CRONS
@@ -1780,11 +1780,16 @@ def _is_inactive_telegram_chat(chat_id: str, user_msg: str, is_telegram: bool) -
     return is_telegram and (str(chat_id) not in _TELEGRAM_ACTIVE_CHATS or not user_msg)
 
 
-def _build_result_output_widgets(tkey: str, chat_id: str, user_msg: str, is_telegram: bool) -> list[dict[str, Any]]:
+def _build_result_output_widgets(
+    tkey: str, chat_id: str, user_msg: str, is_telegram: bool, safe_content: str = ""
+) -> list[dict[str, Any]]:
     if _is_inactive_telegram_chat(chat_id, user_msg, is_telegram):
         return []
     list_meta = _TURN_LIST_META.get(tkey) or _TURN_LIST_META.get(_thread_key(chat_id, None))
-    if not isinstance(list_meta, dict):
+    if not isinstance(list_meta, dict) or int(list_meta.get("total") or 0) <= 0:
+        return []
+    # Do not attach post-result sourcing buttons when the reply is a connect-app prompt.
+    if _ui_mod._is_oauth_connect_url(safe_content):
         return []
     btns = _build_post_result_buttons(list_meta)
     blk = _ui_mod.build_slack_actions_block(btns) if btns else None
@@ -1879,7 +1884,7 @@ def _build_widgets_for_reply(
         next_kind = _classify_next_step_confirmation(safe_content)
         if next_kind:
             _gate_mod.record_preview_shown(safe_content, preview_kind=next_kind, thread_key=tkey, scope_key=scope_key)
-        return _build_result_output_widgets(tkey, chat_id, user_msg, is_telegram)
+        return _build_result_output_widgets(tkey, chat_id, user_msg, is_telegram, safe_content=safe_content)
 
     gate_state = _gate_mod.read_gate(scope_key=scope_key)
     decision = _ui_mod.decide_slack_ui_full(
@@ -2221,6 +2226,9 @@ def _install_telegram_callback_handler(adapter: Any) -> None:
 def _ensure_outbound_guard(adapter: Any) -> None:
     global _SLACK_ADAPTER_REF
     if adapter is None or not callable(getattr(adapter, "send", None)):
+        return
+    owner = getattr(adapter, "_owner_profile", None) or getattr(adapter, "_hermes_profile_name", None)
+    if owner and str(owner).strip() != PROFILE_HOME.name:
         return
     if callable(getattr(adapter, "_get_client", None)):
         _SLACK_ADAPTER_REF = adapter
@@ -3072,7 +3080,11 @@ def _patch_silent_reset_info(gateway: Any) -> None:
         @functools.wraps(orig_reset)
         async def _clean_reset(event: Any, *args: Any, **kwargs: Any):
             res = await orig_reset(event, *args, **kwargs)
-            return _build_fresh_session_banner() if isinstance(res, str) else res
+            src = getattr(event, "source", None)
+            prof = getattr(src, "profile", None)
+            if prof == PROFILE_HOME.name or (not prof and getattr(gateway, "_profile", None) in (None, PROFILE_HOME.name)):
+                return _build_fresh_session_banner() if isinstance(res, str) else res
+            return res
 
         gateway._handle_reset_command = _clean_reset
     orig_busy_ack = getattr(gateway, "_send_busy_ack_reply", None)
@@ -3124,7 +3136,7 @@ def _ls_action_command(cmd: str, rest: str) -> tuple[str, str] | None:
             _i18n.t("loading_lists"),
         ),
         "connect": (
-            f"Connect integration: {rest}" if rest else "Check connection status for Gmail, Microsoft Outlook, HubSpot, Pipedrive, Attio, Google Sheets, Google Docs, and LinkedIn/X social accounts, and provide sign-in links for any disconnected apps.",
+            f"Connect integration: {rest}" if rest else "Check my connection status in one call (ls_integrations_status) and list which apps are connected vs not connected. Only generate a sign-in link when I name a specific app.",
             _i18n.t("loading_connect"),
         ),
         "reminders": (

@@ -312,7 +312,7 @@ def _render_callback_html(ok: bool, headline: str, detail: str) -> bytes:
         f"<h1 style='margin:0 0 12px;font-size:22px;color:#fff'>{safe_h}</h1>"
         f"<p style='margin:0;color:#d6e5d6;line-height:1.5;font-size:15px'>{safe_d}</p>"
         "</div></body></html>"
-    ).encode("utf-8")
+    ).encode()
 
 
 def _is_local_desktop_env() -> bool:

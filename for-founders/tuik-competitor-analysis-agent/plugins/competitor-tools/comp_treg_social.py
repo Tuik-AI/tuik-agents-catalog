@@ -182,20 +182,15 @@ def fetch_social_and_channels_via_treg(
     limit: int = 8,
     include_channels: bool = True,
 ) -> dict[str, Any]:
-    linkedin_posts: list[dict[str, Any]] = []
-    x_posts: list[dict[str, Any]] = []
-    sources_used: list[str] = []
-    channels: dict[str, Any] = {}
-    brand_q = f'"{company_name}"' if company_name else domain
+    from concurrent.futures import ThreadPoolExecutor
 
+    brand_q = f'"{company_name}"' if company_name else domain
     li_calls: list[tuple[str, dict[str, Any]]] = []
     if linkedin_url:
         li_calls.append(("treg.linkedin.company.posts", {"linkedin_url": linkedin_url, "limit": limit}))
     if brand_q:
         li_calls.append(("anyapi.linkedin.search.posts", {"query": brand_q, "limit": limit}))
         li_calls.append(("treg.web.search", {"q": f"site:linkedin.com/posts {brand_q}", "limit": limit}))
-    if err := _fetch_platform_posts("linkedin", li_calls, linkedin_posts, sources_used):
-        return _stop_or_partial(err, sources_used, linkedin_posts, x_posts, channels, limit)
 
     clean_x = x_handle.strip().lstrip("@")
     x_q = clean_x or domain or company_name
@@ -206,12 +201,37 @@ def fetch_social_and_channels_via_treg(
         x_calls.append(("treg.x.search.posts", {"q": x_q, "limit": limit}))
         x_calls.append(("anyapi.x.search.posts", {"query": x_q, "limit": limit}))
         x_calls.append(("treg.web.search", {"q": f'site:x.com "{x_q}"', "limit": limit}))
-    if err := _fetch_platform_posts("x", x_calls, x_posts, sources_used):
-        return _stop_or_partial(err, sources_used, linkedin_posts, x_posts, channels, limit)
 
-    if include_channels and (domain or company_name) and (
-        err := _channels_audit(company_name, domain, channels, sources_used)
-    ):
-        return _stop_or_partial(err, sources_used, linkedin_posts, x_posts, channels, limit)
+    def _run_li() -> tuple[list[dict[str, Any]], list[str], dict[str, Any] | None]:
+        posts: list[dict[str, Any]] = []
+        srcs: list[str] = []
+        err = _fetch_platform_posts("linkedin", li_calls, posts, srcs)
+        return posts, srcs, err
 
+    def _run_x() -> tuple[list[dict[str, Any]], list[str], dict[str, Any] | None]:
+        posts: list[dict[str, Any]] = []
+        srcs: list[str] = []
+        err = _fetch_platform_posts("x", x_calls, posts, srcs)
+        return posts, srcs, err
+
+    def _run_ch() -> tuple[dict[str, Any], list[str], dict[str, Any] | None]:
+        ch: dict[str, Any] = {}
+        srcs: list[str] = []
+        if not (include_channels and (domain or company_name)):
+            return ch, srcs, None
+        err = _channels_audit(company_name, domain, ch, srcs)
+        return ch, srcs, err
+
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        f_li = pool.submit(_run_li)
+        f_x = pool.submit(_run_x)
+        f_ch = pool.submit(_run_ch)
+        linkedin_posts, li_srcs, li_err = f_li.result(timeout=20)
+        x_posts, x_srcs, x_err = f_x.result(timeout=20)
+        channels, ch_srcs, ch_err = f_ch.result(timeout=20)
+
+    sources_used = list(dict.fromkeys(li_srcs + x_srcs + ch_srcs))
+    first_err = li_err or x_err or ch_err
+    if first_err:
+        return _stop_or_partial(first_err, sources_used, linkedin_posts, x_posts, channels, limit)
     return _social_response(sources_used, linkedin_posts, x_posts, channels, limit)

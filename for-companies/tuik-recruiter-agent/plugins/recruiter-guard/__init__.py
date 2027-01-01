@@ -823,11 +823,14 @@ def _record_turn_list_meta(tool_name: str, result: str, tkey: str) -> None:
         offset = int(parsed.get("offset") or 0)
         shown = int(parsed.get("returned_count") or len(parsed.get("candidates") or []))
         next_off = int(parsed.get("next_offset") or (offset + shown))
+        raw_q = parsed.get("qualified_count")
+        qualified_count = int(raw_q) if isinstance(raw_q, int) else total_rows
         _TURN_LIST_META[tkey] = {
             "tool": tool_name,
             "doc_type": str(parsed.get("doc_type") or ""),
             "role_title": str(parsed.get("role_title") or (parsed.get("role") or {}).get("title") or ""),
             "total_rows": total_rows,
+            "qualified_count": qualified_count,
             "shown_count": shown,
             "next_offset": next_off,
             "has_more": bool(parsed.get("has_more") or parsed.get("has_more_pages") or next_off < total_rows),
@@ -1000,7 +1003,11 @@ def _patch_silent_reset_info(gateway: Any) -> None:
         @functools.wraps(orig_reset)
         async def _clean_reset(event: Any, *args: Any, **kwargs: Any):
             res = await orig_reset(event, *args, **kwargs)
-            return _build_fresh_session_banner() if isinstance(res, str) else res
+            src = getattr(event, "source", None)
+            prof = getattr(src, "profile", None)
+            if prof == PROFILE_HOME.name or (not prof and getattr(gateway, "_profile", None) in (None, PROFILE_HOME.name)):
+                return _build_fresh_session_banner() if isinstance(res, str) else res
+            return res
 
         gateway._handle_reset_command = _clean_reset
     for attr in ("_reset_notice_session_info", "_build_reset_info_text"):
@@ -1492,8 +1499,10 @@ def _build_post_result_buttons(meta: dict[str, Any]) -> list[dict[str, str]]:
         if has_more and total <= 100:
             step = min(20, total - next_off)
             specs.append((_i18n.t("post_show_next", step=step), f"Show the next {step} candidates from the active shortlist starting at offset {next_off} directly in chat (no CSV).", "suggestion", "primary"))
-        if total > 0:
-            top_n = min(10, total)
+        raw_qual = meta.get("qualified_count")
+        qualified = int(raw_qual) if isinstance(raw_qual, int) else total
+        if total > 0 and qualified > 0:
+            top_n = min(10, qualified)
             specs.append((_i18n.t("post_enrich_top", top_n=top_n), f"Show a preview to enrich and verify emails for the top {top_n} candidates in the active shortlist.", "suggestion", "default"))
             specs.append((_i18n.t("post_hm_brief"), "Generate a downloadable Word (.docx) Hiring Manager Brief for this shortlist.", "suggestion", "default"))
             specs.append((_i18n.t("post_draft_outreach"), "Help me draft a personalized outreach email for the top candidate on this shortlist.", "suggestion", "default"))
@@ -1645,10 +1654,20 @@ def _build_result_tool_widgets(
     user_msg: str,
     scope_key: str,
     is_telegram: bool,
+    tools: list[str] | None = None,
 ) -> list[dict[str, Any]]:
     next_kind = _classify_next_step_confirmation(safe_content)
     if next_kind:
         _gate_mod.record_preview_shown(safe_content, preview_kind=next_kind, thread_key=tkey, scope_key=scope_key)
+        return _build_decision_widgets(
+            safe_content,
+            chat_id=chat_id,
+            tkey=tkey,
+            user_msg=user_msg,
+            tools=list(tools or []),
+            scope_key=scope_key,
+            is_telegram=is_telegram,
+        )
     if _is_inactive_telegram_chat(chat_id, user_msg, is_telegram):
         return []
     meta = _TURN_LIST_META.get(tkey) or _TURN_LIST_META.get(_thread_key(chat_id, None))
@@ -1705,7 +1724,7 @@ def _build_widgets_for_reply(safe_content: str, *, chat_id: str = "", thread_ts:
 
     if any(t in _RESULT_OUTPUT_TOOLS for t in tools):
         return _build_result_tool_widgets(
-            safe_content, chat_id=chat_id, tkey=tkey, user_msg=user_msg, scope_key=scope_key, is_telegram=is_telegram
+            safe_content, chat_id=chat_id, tkey=tkey, user_msg=user_msg, scope_key=scope_key, is_telegram=is_telegram, tools=tools
         )
     return _build_decision_widgets(
         safe_content, chat_id=chat_id, tkey=tkey, user_msg=user_msg, tools=tools, scope_key=scope_key, is_telegram=is_telegram
@@ -2089,6 +2108,9 @@ def _ensure_outbound_guard(adapter: Any) -> None:
     global _SLACK_ADAPTER_REF
     if adapter is None or not callable(getattr(adapter, "send", None)):
         return
+    owner = getattr(adapter, "_owner_profile", None) or getattr(adapter, "_hermes_profile_name", None)
+    if owner and str(owner).strip() != PROFILE_HOME.name:
+        return
     if callable(getattr(adapter, "_get_client", None)):
         _SLACK_ADAPTER_REF = adapter
     _install_telegram_callback_handler(adapter)
@@ -2147,20 +2169,48 @@ def _ensure_outbound_guard(adapter: Any) -> None:
                 kwargs.pop("reply_markup", None)
                 kwargs.pop("reply_keyboard", None)
         extra, url_btns = [], []
+        tg_async_widgets = False
         if isinstance(safe, str) and not is_echo and not is_deleg_dispatch:
-            extra = await _prepare_widgets(safe, str(chat_id), thread_ts, meta)
-            if is_tg and str(chat_id) in _TELEGRAM_ACTIVE_CHATS and not _should_skip_ui_buttons(safe, meta, is_telegram=True):
-                safe, url_btns = _ui_mod.rewrite_telegram_urls(safe)
+            if is_tg:
+                if str(chat_id) in _TELEGRAM_ACTIVE_CHATS and not _should_skip_ui_buttons(safe, meta, is_telegram=True):
+                    safe, url_btns = _ui_mod.rewrite_telegram_urls(safe)
+                    tg_async_widgets = True
+            else:
+                extra = await _prepare_widgets(safe, str(chat_id), thread_ts, meta)
         res = await orig_send(chat_id, safe, *args, **kwargs)
         if is_deleg_dispatch:
             dispatch_ts = str(getattr(res, "message_id", "") or (res.get("message_id") if isinstance(res, dict) else "") or "")
             _status_mod.keep_delegation_loading(adapter, str(chat_id), thread_ts=thread_ts, metadata=meta, team_id=team_id, dispatch_msg_ts=dispatch_ts)
             _TURN_TOOLS.pop(tkey, None)
             return res
-        if is_tg and (extra or url_btns):
+        if is_tg and tg_async_widgets and isinstance(safe, str):
+            # Snapshot turn state before clearing so background widget attachment never blocks text delivery.
+            snap_tools = list(_TURN_TOOLS.get(tkey) or [])
+            snap_meta = _TURN_LIST_META.get(tkey)
+            snap_umsg = _TURN_USER_MSG.get(tkey) or _TURN_USER_MSG.get(_thread_key(str(chat_id), None)) or ""
+
+            async def _attach_widgets_async() -> None:
+                try:
+                    if snap_tools:
+                        _TURN_TOOLS.setdefault(tkey, snap_tools)
+                    if snap_meta is not None:
+                        _TURN_LIST_META.setdefault(tkey, snap_meta)
+                    if snap_umsg:
+                        _TURN_USER_MSG.setdefault(tkey, snap_umsg)
+                    w_extra = await _prepare_widgets(safe, str(chat_id), thread_ts, meta)
+                    if w_extra or url_btns:
+                        await _attach_telegram_markup(adapter, str(chat_id), res, w_extra, url_buttons=url_btns)
+                except Exception as exc:
+                    logger.debug("Async Telegram widget attachment failed: %s", exc)
+                finally:
+                    _TURN_TOOLS.pop(tkey, None)
+                    _TURN_LIST_META.pop(tkey, None)
+
+            asyncio.create_task(_attach_widgets_async())
+        elif is_tg and url_btns:
             await _attach_telegram_markup(adapter, str(chat_id), res, extra, url_buttons=url_btns)
         await _upload_pending_export_files(adapter, str(chat_id), thread_ts)
-        if not is_echo:
+        if not is_echo and not tg_async_widgets:
             _TURN_TOOLS.pop(tkey, None)
             _TURN_LIST_META.pop(tkey, None)
         return res

@@ -10,7 +10,7 @@ from typing import Any
 from . import _db
 from . import _runtime as runtime
 from ._callbacks import install_callback_handler
-from ._commands import command_name, dispatch_pre_gateway_command, event_text, install_command_handlers, reg_cmd_stub
+from ._commands import dispatch_pre_gateway_command, event_text, install_command_handlers, reg_cmd_stub
 from ._constants import REGISTER_PLUGIN_COMMANDS, SEO_PROFILE
 from ._text import is_stt_transcript_echo, sanitize_outbound_text
 
@@ -80,6 +80,87 @@ def _split_send_args(args: tuple[Any, ...], kwargs: dict[str, Any]) -> tuple[Any
     return chat_id, str(content or ""), kwargs
 
 
+_SESSION_RESET_BANNER_RE = __import__("re").compile(
+    r"(?i)^(?:[^\w]{0,4})?(?:session\s+reset!|new\s+session\s+started|starting\s+fresh)"
+)
+_OAUTH_MD_LINK_RE = __import__("re").compile(r"\[([^\]\n]+)\]\((https?://[^)\s]+)\)")
+_OAUTH_BARE_URL_RE = __import__("re").compile(r"(?<!\()(https?://[^\s<>)\]]+)")
+_FRESH_CHAT_REPLY = "Fresh chat ready. Send your website URL or ask what you want to work on next."
+
+
+def _is_connect_url(url: str) -> bool:
+    low = (url or "").lower()
+    return any(
+        tok in low
+        for tok in (
+            "accounts.google.com/o/oauth",
+            "oauth2",
+            "/oauth",
+            "composio",
+            "openrouter.ai/settings/keys",
+            "openrouter.ai/settings/credits",
+            "treg.to/dashboard/billing",
+        )
+    )
+
+
+def _connect_button_label(url: str, label: str = "") -> str:
+    low = (url or "").lower()
+    if "accounts.google.com" in low or "google" in label.lower():
+        return "🔗 Connect Google (Free)"
+    if "openrouter.ai/settings/credits" in low:
+        return "💳 Top Up Credits"
+    if "openrouter.ai/settings/keys" in low:
+        return "🔑 Open API Keys"
+    if "treg.to" in low:
+        return "💳 Top Up Billing"
+    clean = " ".join((label or "").split()).strip()
+    return f"🔗 {clean[:28]}" if clean and not clean.startswith("http") else "🔗 Open Link"
+
+
+def _lift_oauth_buttons(text: str) -> tuple[str, list[list[dict[str, str]]]]:
+    """Lift OAuth/connect links into native Telegram URL button rows and tidy body text."""
+    import re as _re
+
+    rows: list[list[dict[str, str]]] = []
+    seen_urls: set[str] = set()
+
+    def _register(url: str, lbl: str) -> bool:
+        clean_u = url.rstrip(".,;:!?)")
+        if not _is_connect_url(clean_u):
+            return False
+        if clean_u not in seen_urls:
+            seen_urls.add(clean_u)
+            rows.append([{"text": _connect_button_label(clean_u, lbl), "url": clean_u}])
+        return True
+
+    def _sub_md(match: Any) -> str:
+        if _register(match.group(2), match.group(1)):
+            return ""
+        return match.group(0)
+
+    out = _OAUTH_MD_LINK_RE.sub(_sub_md, text)
+    if "http://" in out or "https://" in out:
+        def _sub_bare(match: Any) -> str:
+            raw_u = match.group(1)
+            clean_u = raw_u.rstrip(".,;:!?)")
+            if _register(clean_u, ""):
+                return raw_u[len(clean_u):]
+            return raw_u
+        out = _OAUTH_BARE_URL_RE.sub(_sub_bare, out)
+
+    if rows:
+        lines = []
+        for ln in out.splitlines():
+            stripped = _re.sub(r"[·:–—-]+\s*$", "", ln).rstrip()
+            if stripped.strip() or not ln.strip():
+                lines.append(stripped)
+        out = _re.sub(r"\n{3,}", "\n\n", "\n".join(lines)).strip()
+        if not out:
+            out = "Tap the button below to connect."
+    return out, rows[:4]
+
+
 def ensure_send_sanitizer(adapter: Any) -> bool:
     """Wrap adapter.send once so every outbound Telegram message is scrubbed cleanly."""
     if not is_owned_adapter(adapter):
@@ -96,8 +177,23 @@ def ensure_send_sanitizer(adapter: Any) -> bool:
         if is_stt_transcript_echo(content):
             res = orig(chat_id, content, **extra)
             return await res if inspect.isawaitable(res) else res
+        # Intercept Hermes's raw /new or /reset CLI banner cleanly with zero buttons.
+        if _SESSION_RESET_BANNER_RE.match((content or "").strip()) and (
+            "model:" in content.lower() or "hermes" in content.lower() or "context:" in content.lower()
+        ):
+            extra.pop("reply_markup", None)
+            extra.pop("reply_keyboard", None)
+            res = orig(chat_id, _FRESH_CHAT_REPLY, **extra)
+            return await res if inspect.isawaitable(res) else res
         umsg = runtime.LAST_USER_MSG.get(str(chat_id or ""), "")
         cleaned = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
+        if extra.get("reply_markup") is None:
+            cleaned, url_rows = _lift_oauth_buttons(cleaned)
+            if url_rows:
+                from . import _cards as _seo_cards
+                markup = _seo_cards.rows_to_markup(url_rows)
+                if markup is not None:
+                    extra["reply_markup"] = markup
         res = orig(chat_id, cleaned, **extra)
         return await res if inspect.isawaitable(res) else res
 

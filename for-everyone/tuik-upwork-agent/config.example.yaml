@@ -4,6 +4,10 @@ model:
   default: meta/muse-ember-1.1
   provider: openrouter-everything
 providers:
+  openrouter-everything:
+    models:
+      meta/muse-ember-1.1:
+        timeout_seconds: 25
   openrouter:
     api_key: ${OPENROUTER_API_KEY}
 fallback_providers:
@@ -89,7 +93,7 @@ display:
   background_process_notifications: 'off'
   long_running_notifications: 'off'
   busy_ack_enabled: false
-  busy_input_mode: steer
+  busy_input_mode: queue
   busy_steer_ack_enabled: false
   runtime_footer:
     enabled: false
@@ -157,7 +161,6 @@ agent:
     - memory
     - onboarding
     - project
-    - search
     - session_search
     - terminal
     - todo
@@ -257,8 +260,9 @@ platforms:
         - help
       command_menu:
         priority_mode: replace
-        max_commands: 15
+        max_commands: 16
         priority:
+          - new
           - start
           - profile
           - jobs
@@ -272,8 +276,8 @@ platforms:
           - reminders
           - credits
           - keys
-          - new
           - help
+          - reports
 plugins:
   enabled:
     - tuik-ops-commands

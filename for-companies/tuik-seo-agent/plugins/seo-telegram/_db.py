@@ -7,7 +7,7 @@ test rows on import, and integrates cleanly with `seo_store` when available.
 from __future__ import annotations
 
 import contextlib
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta, UTC
 import json
 import os
 from pathlib import Path
@@ -220,13 +220,13 @@ def get_missions(project_id: int, *, db_path: Path | str | None = None) -> list[
     if con is None:
         return []
     try:
-        for table in ("missions_and_assets", "weekly_missions"):
+        for table, sql in (
+            ("missions_and_assets", "SELECT * FROM missions_and_assets WHERE project_id = ? ORDER BY id DESC LIMIT 5"),
+            ("weekly_missions", "SELECT * FROM weekly_missions WHERE project_id = ? ORDER BY id DESC LIMIT 5"),
+        ):
             if not _table_exists(con, table):
                 continue
-            rows = con.execute(
-                f"SELECT * FROM {table} WHERE project_id = ? ORDER BY id DESC LIMIT 5",
-                (int(project_id),),
-            ).fetchall()
+            rows = con.execute(sql, (int(project_id),)).fetchall()
             return [dict(r) for r in rows]
         return []
     except Exception:
@@ -241,13 +241,13 @@ def get_latest_score(project_id: int, *, db_path: Path | str | None = None) -> d
     if con is None:
         return None
     try:
-        for table in ("momentum_scores", "momentum_snapshots"):
+        for table, sql in (
+            ("momentum_scores", "SELECT * FROM momentum_scores WHERE project_id = ? ORDER BY id DESC LIMIT 1"),
+            ("momentum_snapshots", "SELECT * FROM momentum_snapshots WHERE project_id = ? ORDER BY id DESC LIMIT 1"),
+        ):
             if not _table_exists(con, table):
                 continue
-            row = con.execute(
-                f"SELECT * FROM {table} WHERE project_id = ? ORDER BY id DESC LIMIT 1",
-                (int(project_id),),
-            ).fetchone()
+            row = con.execute(sql, (int(project_id),)).fetchone()
             if row:
                 return dict(row)
         return None
@@ -266,7 +266,7 @@ def get_spend_summary(project_id: int | None = None, *, db_path: Path | str | No
     try:
         if not _table_exists(con, "treg_spend_ledger"):
             return out
-        now = datetime.now(timezone.utc).date()
+        now = datetime.now(UTC).date()
         d_today = now.isoformat()
         d_7 = (now - timedelta(days=6)).isoformat()
         d_30 = (now - timedelta(days=29)).isoformat()

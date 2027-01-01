@@ -556,7 +556,7 @@ async def _send_via_original(adapter: Any, orig: Any, args: tuple[Any, ...], kwa
         return await orig(chat_id, final_text, **extra)
 
     curated = _cards.curated_rows_for(final_text)
-    is_automated = bool(meta_dict.get("is_cron") or meta_dict.get("cron_job_id") or meta_dict.get("notify"))
+    is_automated = bool(meta_dict.get("is_cron") or meta_dict.get("cron_job_id"))
     if curated is None and not is_automated:
         approval_result = await _try_send_approval_reply(adapter, orig, chat_id, chat_id_s, final_text, extra)
         if approval_result is not None:
@@ -682,17 +682,32 @@ def wire_telegram_ux(app: Any = None, adapter: Any = None) -> bool:
     return install_callback_handler(adapter)
 
 
+def _unwrap_orig_send(adapter: Any) -> Any:
+    saved = getattr(adapter, "_competitor_orig_send", None)
+    if callable(saved):
+        return saved
+    cur = getattr(adapter, "send", None)
+    if callable(cur) and getattr(adapter, "_competitor_ux_patched", False):
+        # Recover original send from prior wrapper closure across plugin reloads
+        for cell in getattr(cur, "__closure__", None) or ():
+            val = cell.cell_contents
+            if callable(val) and getattr(val, "__name__", "") != "_patched_send":
+                return val
+    return cur
+
+
 def ensure_telegram_ux_hooks(adapter: Any) -> bool:
-    """Patch the adapter's outbound send/typing once, so replies get sanitized + curated keyboards."""
+    """Patch the adapter's outbound send/typing idempotently (safe across hot reloads)."""
     if adapter is None:
         return False
     runtime.LATEST_ADAPTER = adapter
-    orig = getattr(adapter, "send", None)
-    if callable(orig) and not getattr(adapter, "_competitor_ux_patched", False):
+    orig = _unwrap_orig_send(adapter)
+    if callable(orig):
         async def _patched_send(*args: Any, **kwargs: Any) -> Any:
             return await _send_via_original(adapter, orig, args, kwargs)
 
         try:
+            adapter._competitor_orig_send = orig
             adapter.send = _patched_send
             adapter._competitor_ux_patched = True
         except Exception:

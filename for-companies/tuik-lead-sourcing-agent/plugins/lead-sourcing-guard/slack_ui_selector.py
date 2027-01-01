@@ -620,10 +620,10 @@ def decide_slack_ui_full(
         "RULES:\n"
         "1. CONFIRMATIONS (kind='confirmation'):\n"
         "   When the reply presents a concrete sourcing/search plan, enrichment plan, CRM push, Google Sheet/Doc export, "
-        "   email outreach draft/send, social DM/comment/post, or ICP delete and asks the user for approval to run/proceed:\n"
-        "   - Set preview_kind='crm_write' for CRM/Sheets/Docs writes or email/social outreach, 'icp_delete' for ICP deletion, or 'sourcing' for search/signals/enrichment.\n"
-        "   - Emit 3 buttons: primary confirm ('Approve & Run' or 'Sync Now', role='confirm_action', style='primary'), "
-        "     'Edit Filters' (role='edit_preview', style='default'), and 'Cancel' (role='cancel', style='danger').\n"
+        "   email outreach draft/send, social DM/comment/post, scheduled watch, or ICP delete and asks the user for approval to run/proceed:\n"
+        "   - IMPORTANT: NEVER return kind='confirmation' (and NEVER emit 'Sync Now' or 'Approve & Run') if the reply states the required app/account is NOT connected yet or asks the user to connect an app first; return kind='none' (the Connect URL button handles sign-in).\n"
+        "   - Set preview_kind='crm_write' for CRM/Sheets/Docs writes or email/social outreach, 'icp_delete' for ICP deletion, or 'sourcing' for search/signals/enrichment/watches.\n"
+        "   - Match the primary button label to the exact action ('Send Email' for email, 'Send DM' for social DM, 'Create Watch' for reminders/watches, 'Sync Now' for CRM/Sheets, 'Approve & Run' for sourcing/enrichment), with role='confirm_action', style='primary', plus 'Edit' (role='edit_preview') and 'Cancel' (role='cancel', style='danger').\n"
         "   - Do NOT emit kind='confirmation' if the reply is still asking for missing inputs (like timeframe, platform, or ICP).\n"
         "2. OPTIONS (kind='options'):\n"
         "   - When the reply asks the user to pick between 2 to 4 discrete choices (e.g. timeframes like 'Last 24 hours' / "
@@ -989,13 +989,13 @@ def rewrite_telegram_urls(text: str, max_buttons: int = 3) -> tuple[str, list[di
     def _sub_md(match: re.Match[str]) -> str:
         lbl, raw_url = match.group(1), match.group(2).rstrip(".,;:!?")
         if _add_oauth_url(raw_url, lbl):
-            return lbl
+            return ""
         return match.group(0)
 
     def _sub_bare(match: re.Match[str]) -> str:
         raw_url = match.group(0).rstrip(".,;:!?")
         if _add_oauth_url(raw_url, ""):
-            return "the Connect button below"
+            return ""
         return match.group(0)
 
     out_lines: list[str] = []
@@ -1006,12 +1006,11 @@ def rewrite_telegram_urls(text: str, max_buttons: int = 3) -> tuple[str, list[di
             continue
         rewritten_line = _MD_LINK_RE.sub(_sub_md, line)
         rewritten_line = _BARE_URL_RE.sub(_sub_bare, rewritten_line)
-        rewritten_line = re.sub(
-            r"(?i)\bhere\s*:\s*(?:the\s+)?Connect\s+button\s+below\b",
-            "using the Connect button below",
-            rewritten_line,
-        )
-        out_lines.append(rewritten_line)
+        rewritten_line = re.sub(r"\s*[·:–—-]+\s*$", "", rewritten_line)
+        rewritten_line = re.sub(r"(?i)\s*(?:here|below)\s*$", " using the button below.", rewritten_line)
+        rewritten_line = re.sub(r"[ \t]{2,}", " ", rewritten_line).rstrip()
+        if rewritten_line.strip() or not line.strip():
+            out_lines.append(rewritten_line)
     rewritten = re.sub(r"\n{3,}", "\n\n", "\n".join(out_lines)).strip()
     rewritten = re.sub(r"(?i)here:\s*$", "below:", rewritten)
     return rewritten, buttons

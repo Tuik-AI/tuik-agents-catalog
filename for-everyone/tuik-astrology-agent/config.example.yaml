@@ -1,3 +1,8 @@
+providers:
+  openrouter-everything:
+    models:
+      meta/muse-ember-1.1:
+        timeout_seconds: 25
 _config_version: 59
 name: tuik-astrology-agent
 model:
@@ -84,7 +89,7 @@ display:
   background_process_notifications: "off"
   long_running_notifications: "off"
   busy_ack_enabled: false
-  busy_input_mode: steer
+  busy_input_mode: queue
   busy_steer_ack_enabled: false
 memory:
   memory_enabled: true
@@ -211,6 +216,7 @@ platforms:
         priority_mode: replace
         max_commands: 16
         priority:
+          - new
           - start
           - chart
           - signs
@@ -224,7 +230,6 @@ platforms:
           - reminders
           - credits
           - keys
-          - new
           - stop
           - help
 plugins:

@@ -483,7 +483,9 @@ def _resolve_role_for_matching(a: dict[str, Any]) -> tuple[dict[str, Any] | None
     return role, None
 
 
-def _resolve_pool_for_matching(a: dict[str, Any], cand_ids: list[str], tkey: str) -> list[dict[str, Any]]:
+def _resolve_pool_for_matching(
+    a: dict[str, Any], cand_ids: list[str], tkey: str, *, role_id: str = ""
+) -> list[dict[str, Any]]:
     if cand_ids:
         return _store.get_candidates_by_ids(cand_ids, include_raw_cv=True)
     if bool(a.get("use_active_list", False)):
@@ -491,7 +493,19 @@ def _resolve_pool_for_matching(a: dict[str, Any], cand_ids: list[str], tkey: str
         rows = (active or {}).get("rows") or []
         ids = [r["candidate_id"] for r in rows if isinstance(r, dict) and r.get("candidate_id")]
         return _store.get_candidates_by_ids(ids, include_raw_cv=True) if ids else rows
-    return _store.list_candidates(source=str(a.get("source_filter") or ""), limit=int(a.get("limit") or 50), include_raw_cv=True)
+    # Always score the full eligible Talent Pool (never pre-slice by output top_k/limit before scoring).
+    pool_limit = max(1, min(300, int(a.get("pool_limit") or 150)))
+    pool = _store.list_candidates(source=str(a.get("source_filter") or ""), limit=pool_limit, include_raw_cv=True)
+    if role_id and hasattr(_store, "get_role_matches"):
+        seen = {str(c.get("candidate_id") or "") for c in pool if isinstance(c, dict)}
+        extra_ids = [
+            str(m.get("candidate_id") or "")
+            for m in (_store.get_role_matches(role_id, limit=pool_limit) or [])
+            if isinstance(m, dict) and str(m.get("candidate_id") or "") and str(m.get("candidate_id") or "") not in seen
+        ]
+        if extra_ids:
+            pool.extend(_store.get_candidates_by_ids(extra_ids, include_raw_cv=True))
+    return pool
 
 
 def _handle_match_candidates(args: dict[str, Any] | None = None, **kw: Any) -> str:
@@ -506,7 +520,7 @@ def _handle_match_candidates(args: dict[str, Any] | None = None, **kw: Any) -> s
     if err is not None or role is None:
         return _json(err or {"ok": False, "error": "No open Job Description found."})
 
-    pool = _resolve_pool_for_matching(a, cand_ids, tkey)
+    pool = _resolve_pool_for_matching(a, cand_ids, tkey, role_id=str(role.get("role_id") or ""))
     if not pool:
         return _json({"ok": False, "error": "No candidates in your Talent Pool yet. Upload CVs, pull from email, or search LinkedIn."})
 
@@ -516,6 +530,11 @@ def _handle_match_candidates(args: dict[str, Any] | None = None, **kw: Any) -> s
         if row.get("candidate_id"):
             _store.save_role_match(role["role_id"], row["candidate_id"], row)
         clean_scored.append({k: v for k, v in row.items() if k != "raw_cv_text"})
+
+    top_k_raw = a.get("top_k") or a.get("limit")
+    top_k = max(1, min(100, int(top_k_raw))) if top_k_raw else 25
+    ranked_out = clean_scored[:top_k]
+    qualified_count = sum(1 for r in clean_scored if str(r.get("tier") or "").strip().lower() != "reject")
 
     _store.save_active_list(
         thread_key=tkey, list_name=f"Matches: {role['title']} ({len(clean_scored)})",
@@ -527,11 +546,13 @@ def _handle_match_candidates(args: dict[str, Any] | None = None, **kw: Any) -> s
         "role_id": role["role_id"],
         "role_title": role["title"],
         "scoring": meta,
-        "count": len(clean_scored),
+        "pool_evaluated": len(pool),
+        "qualified_count": qualified_count,
+        "count": len(ranked_out),
         "total_saved_in_list": len(clean_scored),
         "has_more_pages": len(clean_scored) > 20,
         "csv_recommended": len(clean_scored) > 100,
-        "candidates": clean_scored[:25],
+        "candidates": ranked_out[:25],
     })
 
 
@@ -668,16 +689,26 @@ def _handle_shortlist_manage(args: dict[str, Any] | None = None, **kw: Any) -> s
 
 def _handle_export_shortlist(args: dict[str, Any] | None = None, **kw: Any) -> str:
     a = args or {}
+    tkey = _thread_key(kw)
+    only_qual = bool(a.get("only_qualified", True))
+    active = _store.get_active_list_for_chat(tkey, list_key=str(a.get("list_key") or ""))
+    if only_qual and isinstance(active, dict) and active.get("rows"):
+        rows = active.get("rows") or []
+        if rows and all(str(r.get("tier") or "").strip().lower() == "reject" for r in rows if isinstance(r, dict)):
+            return _json({
+                "ok": False,
+                "error": "No qualified candidates in the active shortlist (all rows are Reject tier). Run matching across the full pool or widen criteria before exporting a Hiring Manager Brief.",
+            })
     return _json(_comp.export_shortlist(
         export_format=str(a.get("format") or "csv"),
         title=str(a.get("title") or ""),
         filename_prefix=str(a.get("filename_prefix") or "candidates"),
         role_id=str(a.get("role_id") or ""),
-        thread_key=_thread_key(kw),
+        thread_key=tkey,
         list_key=str(a.get("list_key") or ""),
         spreadsheet_id=str(a.get("spreadsheet_id") or ""),
         explicit_request=bool(a.get("explicit_request", False)),
-        only_qualified=bool(a.get("only_qualified", True)),
+        only_qualified=only_qual,
     ))
 
 

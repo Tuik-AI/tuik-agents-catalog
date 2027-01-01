@@ -257,7 +257,7 @@ def _process_link_line(
         line,
     )
     line = re.sub(
-        r"\s*(?:→|->|👉|—|:)?\s*(?:\*{1,2})?\[(?:tap|click)\s+here\s+to\s+connect\s+linkedin\]\((https?://[^)\s]+)\)(?:\*{1,2})?\.?\s*",
+        r"\s*(?:→|->|👉|—|:)?\s*(?:\*{1,2})?\[(?:tap|click)\s+here\s+to\s+(?:re)?connect(?:\s+your)?\s+linkedin(?:\s+account)?\]\((https?://[^)\s]+)\)(?:\*{1,2})?\.?\s*",
         _strip_connect_md,
         line,
         flags=re.IGNORECASE,

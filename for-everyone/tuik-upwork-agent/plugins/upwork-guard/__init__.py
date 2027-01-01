@@ -1437,7 +1437,7 @@ async def on_pre_gateway_dispatch(
         _register_session_aliases(chat_id, skey, source, gateway, session_store=session_store)
         tg_lang = _i18n.extract_telegram_lang(event)
         if tg_lang:
-            _status.CHAT_LANG_HINT[chat_id] = tg_lang
+            _status.CHAT_LANG_HINT.setdefault(chat_id, tg_lang)
 
     adapter = _resolve_adapter(gateway, source)
     metadata = _resolve_metadata(gateway, source)

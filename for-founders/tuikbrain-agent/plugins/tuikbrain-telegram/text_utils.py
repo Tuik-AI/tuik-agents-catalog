@@ -478,7 +478,13 @@ def _strip_links_on_line(line: str, register_approved: Any, replacements: dict[s
         if not approved_u:
             return m.group(0)
         clean_lbl = re.sub(r"[*_`]+", "", lbl).strip()
-        if clean_lbl.lower() in _GENERIC_LINK_LABELS or clean_lbl.lower().startswith(("http://", "https://")):
+        bare_target = re.sub(r"^https?://(?:www\.)?", "", approved_u, flags=re.I).rstrip("/").lower()
+        clean_low = clean_lbl.lower().rstrip("/")
+        if (
+            clean_low in _GENERIC_LINK_LABELS
+            or clean_low.startswith(("http://", "https://"))
+            or (bare_target and clean_low == bare_target)
+        ):
             return replacements.get(approved_u, "Use the button below")
         return clean_lbl
 
@@ -487,6 +493,15 @@ def _strip_links_on_line(line: str, register_approved: Any, replacements: dict[s
     if after_bare is None:
         return None
     cleaned_line = re.sub(r"[ \t]{2,}", " ", after_bare).rstrip()
+    # Tidy unpunctuated dangling deictic tails left after link stripping.
+    if re.search(r"(?i)\b(?:tap|click)\s+here(?:\s+to\s+sign\s+in)?$", cleaned_line):
+        cleaned_line = re.sub(
+            r"(?i)\b(?:just\s+)?(?:tap|click)\s+here(\s+to\s+sign\s+in)?$",
+            lambda mm: f"use the button below{mm.group(1) or ''}.",
+            cleaned_line,
+        )
+    elif re.search(r"(?i)\s+here$", cleaned_line):
+        cleaned_line = re.sub(r"(?i)\s+here$", " via the button below.", cleaned_line)
     if not cleaned_line.strip() or _STANDALONE_PREFIX_RE.match(cleaned_line):
         return None
     return cleaned_line

@@ -30,6 +30,8 @@ ALLOWED_TOOLS = {
     "lingua_stats",
     "text_to_speech",
     "skill_view",
+    "web_search",
+    "web_extract",
     "session_search",
     "tool_search",
     "tool_describe",

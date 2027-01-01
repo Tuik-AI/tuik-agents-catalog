@@ -14,12 +14,17 @@ Non-negotiable design rules:
 
 from __future__ import annotations
 
+import contextlib
 from datetime import UTC, datetime, timedelta
 import hashlib
 import json
+import logging
 import re
+import sys
 from typing import Any
 from urllib.parse import urlparse
+
+logger = logging.getLogger(__name__)
 
 import seo_analyzers as _analyzers
 from seo_card_renderer import (
@@ -40,7 +45,6 @@ from seo_constants import (
     VERIFIED_TREG_TOOLS,
     classify_page_type,
     health_dot_and_band,
-    plain_label,
 )
 import seo_http_utils as _http
 from seo_store import (
@@ -48,7 +52,6 @@ from seo_store import (
     current_week_iso,
     get_store,
     normalize_domain,
-    utc_today_str,
 )
 import seo_treg_client as _treg
 
@@ -56,14 +59,42 @@ import seo_treg_client as _treg
 # ----------------------------------------------------------------------
 # Shared Helpers
 # ----------------------------------------------------------------------
+_SESSION_ID_RE = re.compile(r"^\d{8}_\d{6}_[0-9a-f]+$", re.IGNORECASE)
+
+
+def _is_numeric_chat_id(val: str) -> bool:
+    s = (val or "").strip()
+    return bool(s and s.lstrip("-").isdigit())
+
+
 def _chat_id_from(args: dict[str, Any], kwargs: dict[str, Any]) -> str:
-    return str(
-        args.get("chat_id")
-        or kwargs.get("chat_id")
-        or kwargs.get("thread_key")
-        or kwargs.get("session_id")
-        or "default"
-    )
+    """Resolve a stable numeric Telegram chat_id; never store a Hermes session_id in seo.db."""
+    for raw in (args.get("chat_id"), kwargs.get("chat_id"), kwargs.get("thread_key")):
+        s = str(raw or "").strip()
+        if _is_numeric_chat_id(s):
+            return s
+        if ":telegram:" in s:
+            tail = s.rsplit(":", 1)[-1].strip()
+            if _is_numeric_chat_id(tail):
+                return tail
+
+    # Fall back to active chat map maintained by seo-telegram runtime (if loaded)
+    sess = str(kwargs.get("session_id") or kwargs.get("session_key") or "").strip()
+    for mod in list(sys.modules.values()):
+        mname = getattr(mod, "__name__", "")
+        if mname.endswith("._runtime") and hasattr(mod, "ACTIVE_CHAT_BY_SESSION") and hasattr(mod, "LAST_ACTIVE_CHAT_ID"):
+            mapped = str(getattr(mod, "ACTIVE_CHAT_BY_SESSION", {}).get(sess) or "").strip()
+            if _is_numeric_chat_id(mapped):
+                return mapped
+            last_cid = str(getattr(mod, "LAST_ACTIVE_CHAT_ID", "") or "").strip()
+            if _is_numeric_chat_id(last_cid):
+                return last_cid
+
+    for raw in (args.get("chat_id"), kwargs.get("chat_id"), kwargs.get("thread_key")):
+        s = str(raw or "").strip()
+        if s and not _SESSION_ID_RE.match(s):
+            return s
+    return "default"
 
 
 def _json_out(payload: dict[str, Any]) -> str:
@@ -933,7 +964,8 @@ def handle_site_crawl_and_links(args: dict[str, Any], **kwargs: Any) -> str:
     for page_url in to_crawl:
         try:
             safe_u = _validate_url(page_url)
-        except Exception:
+        except Exception as exc:
+            logger.debug("Skipping invalid crawl URL %r: %s", page_url, exc)
             continue
         sc_resp = _treg.call_treg(
             VERIFIED_TREG_TOOLS["fetch"]["scrape"],
@@ -991,7 +1023,7 @@ def handle_site_crawl_and_links(args: dict[str, Any], **kwargs: Any) -> str:
     click_depths = link_graph.get("click_depth") or {}
     if pid is not None and isinstance(inlink_counts, dict):
         for target_u, cnt in inlink_counts.items():
-            try:
+            with contextlib.suppress(Exception):
                 store.upsert_crawled_page(
                     pid,
                     str(target_u),
@@ -1000,8 +1032,6 @@ def handle_site_crawl_and_links(args: dict[str, Any], **kwargs: Any) -> str:
                         "click_depth": click_depths.get(target_u),
                     },
                 )
-            except Exception:
-                pass
 
     return _json_out(
         {
@@ -1299,35 +1329,48 @@ def handle_check_ai_visibility(args: dict[str, Any], **kwargs: Any) -> str:
             return {"preset": "fast", "input": prompt_text, "max_steps": 1, "max_output_tokens": 300}
         return {"prompt": prompt_text, "country": country}
 
+    from concurrent.futures import ThreadPoolExecutor
+
+    tasks: list[tuple[dict[str, Any], str, int, str, str | None]] = []
     for prow in prompt_rows[:8]:
-        prompt_txt = str(prow["prompt_text"])
         for eng in engines:
             meta = AI_ENGINES[eng]
-            primary_id = meta["primary_tool_id"]
-            fallback_id = meta.get("fallback_tool_id")
             for run_idx in range(1, runs + 1):
-                params = _ai_engine_payload(primary_id, prompt_txt)
-                resp = _treg.call_treg(
-                    primary_id,
-                    params,
-                    store=store,
-                    project_id=pid,
-                    cache_ttl_s=ttl if run_idx == 1 else 0,
-                    force_refresh=force or run_idx > 1,
-                )
-                answer_text, cited_urls = _extract_text_from_ai_response(resp)
-                if not answer_text and fallback_id:
-                    fb_params = _ai_engine_payload(fallback_id, prompt_txt)
-                    resp = _treg.call_treg(
-                        fallback_id,
-                        fb_params,
-                        store=store,
-                        project_id=pid,
-                        cache_ttl_s=ttl if run_idx == 1 else 0,
-                        force_refresh=force or run_idx > 1,
-                    )
-                    answer_text, cited_urls = _extract_text_from_ai_response(resp)
+                tasks.append((prow, eng, run_idx, meta["primary_tool_id"], meta.get("fallback_tool_id")))
 
+    def _run_ai_probe(task: tuple[dict[str, Any], str, int, str, str | None]) -> tuple[dict[str, Any], str, int, str, list[str]]:
+        prow, eng, run_idx, primary_id, fallback_id = task
+        prompt_txt = str(prow["prompt_text"])
+        params = _ai_engine_payload(primary_id, prompt_txt)
+        resp = _treg.call_treg(
+            primary_id,
+            params,
+            store=store,
+            project_id=pid,
+            cache_ttl_s=ttl if run_idx == 1 else 0,
+            force_refresh=force or run_idx > 1,
+        )
+        answer_text, cited_urls = _extract_text_from_ai_response(resp)
+        if not answer_text and fallback_id:
+            fb_params = _ai_engine_payload(fallback_id, prompt_txt)
+            resp = _treg.call_treg(
+                fallback_id,
+                fb_params,
+                store=store,
+                project_id=pid,
+                cache_ttl_s=ttl if run_idx == 1 else 0,
+                force_refresh=force or run_idx > 1,
+            )
+            answer_text, cited_urls = _extract_text_from_ai_response(resp)
+        return prow, eng, run_idx, answer_text, cited_urls
+
+    probe_results: list[tuple[dict[str, Any], str, int, str, list[str]]] = []
+    if tasks:
+        with ThreadPoolExecutor(max_workers=min(6, len(tasks))) as pool:
+            probe_results = list(pool.map(_run_ai_probe, tasks))
+
+    for prow, eng, run_idx, answer_text, cited_urls in probe_results:
+                prompt_txt = str(prow["prompt_text"])
                 clean_answer = _sanitize(answer_text, max_len=3500)
                 ans_low = clean_answer.lower()
                 mentioned = bool(brand_lower in ans_low or domain_lower in ans_low)

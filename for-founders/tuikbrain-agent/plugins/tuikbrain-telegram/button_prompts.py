@@ -81,7 +81,7 @@ Rules for `url_buttons`:
 - For ALL OTHER links (search results, LinkedIn/X profiles & posts, articles, websites, docs, `127.0.0.1`/localhost): ALWAYS set `include: false` so links stay highlighted and clickable inline in the message. Buttons are ONLY for continuing the conversation (actions, options, OAuth/billing), NEVER for presenting results or content links.
 
 Rules for `action_buttons` (verified keys ONLY, max 3):
-- "save_to_brain" + "discard_save": ONLY when the reply presents unsaved research, web info, contact lookup, or pasted text and offers/asks whether to save it to Tuik Brain. NEVER include if `brain_remember` or `brain_capture_voice` just saved it, or on OAuth sign-in prompts.
+- "save_to_brain" + "discard_save": ONLY when the reply presents unsaved research, web info, contact lookup, brainstorming ideas, or pasted text and offers/asks whether to save it to Tuik Brain. NEVER include if `brain_remember` or `brain_capture_voice` just saved it, or on OAuth sign-in prompts.
 - "clean_these_up": ONLY when reviewing duplicate contacts, stale follow-ups, or Brain Health tidy-up items and offering to clean/merge/review them.
 - "undo_last": ONLY when `mutated_brain` is true in this turn AND the reply confirms saving/editing/archiving/updating a note or follow-up. Never include on read-only replies.
 - "todays_summary" + "open_follow_ups": on welcome cards or brief status cards (never on fresh conversation resets, and avoid if the reply already IS a summary or already lists follow-ups).
