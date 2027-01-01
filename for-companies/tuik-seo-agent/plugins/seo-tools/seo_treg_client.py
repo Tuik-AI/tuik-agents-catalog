@@ -755,6 +755,122 @@ def _prepare_request(
     return url, body_bytes
 
 
+def _treg_error_envelope(
+    tool_id: str,
+    error_code: str,
+    message: str,
+    *,
+    status: int = 0,
+    call_id: str = "",
+    cost_micro: int = 0,
+) -> dict[str, Any]:
+    return {
+        "ok": False,
+        "tool_id": tool_id,
+        "status": status,
+        "error_code": error_code,
+        "message": message,
+        "call_id": call_id,
+        "cost_micro": cost_micro,
+        "cost_usd": round(cost_micro / 1_000_000.0, 6) if cost_micro else 0.0,
+        "data": None,
+        "rows": [],
+    }
+
+
+def _validate_treg_call(
+    tool_id: str,
+    params: dict[str, Any] | list[Any] | None,
+    query_params: dict[str, Any] | None,
+    end_user_id: str | None,
+) -> tuple[str, str | None, dict[str, Any] | None]:
+    clean_tool_id = str(tool_id or "").strip()
+    if not clean_tool_id:
+        return "", None, _treg_error_envelope("", "missing_tool_id", "No data endpoint was specified.")
+    if clean_tool_id in _BLOCKED_DEAD_OR_BYOK or clean_tool_id.startswith(_BLOCKED_PREFIXES):
+        hint = _BLOCKED_DEAD_OR_BYOK.get(clean_tool_id, "This provider is unavailable on the unified data gateway.")
+        return clean_tool_id, None, _treg_error_envelope(clean_tool_id, "unsupported_endpoint", hint)
+    if end_user_id is not None:
+        clean_euid = str(end_user_id).strip()
+        if clean_euid and not _END_USER_ID_RE.match(clean_euid):
+            return clean_tool_id, None, _treg_error_envelope(
+                clean_tool_id, "invalid_end_user_id", "Invalid end-user identifier format."
+            )
+        end_user_id = clean_euid or None
+    url_err = _validate_param_urls(params) or _validate_param_urls(query_params)
+    if url_err:
+        return clean_tool_id, end_user_id, _treg_error_envelope(clean_tool_id, "blocked_url", url_err)
+    return clean_tool_id, end_user_id, None
+
+
+def _process_treg_http_success(
+    resp: Any,
+    *,
+    clean_tool_id: str,
+    http_method: str,
+    store: Any,
+    project_id: int | None,
+    cache_key: str,
+    cache_project_id: int | None,
+    cache_ttl_s: int,
+    sanitize_response: bool,
+) -> dict[str, Any]:
+    status = int(getattr(resp, "status", 200) or 200)
+    resp_headers = {str(k).lower(): str(v) for k, v in resp.headers.items()}
+    raw_text = resp.read().decode("utf-8", errors="replace")
+    try:
+        parsed: Any = json.loads(raw_text) if raw_text.strip() else {}
+    except json.JSONDecodeError:
+        parsed = {"text": raw_text}
+
+    cost_micro = _parse_cost_micro(resp_headers, parsed)
+    treg_cache_hit = resp_headers.get("x-treg-cache", "").lower() == "hit"
+    call_id = resp_headers.get("x-treg-call-id", "")
+    result_state = resp_headers.get("x-treg-result-state", "")
+    upstream_failed = resp_headers.get("x-treg-upstream-failed", "").lower() in ("1", "true", "yes")
+    treg_error_flag = resp_headers.get("x-treg-error", "").lower() in ("1", "true", "yes")
+
+    _store_record_spend(
+        store,
+        project_id=project_id,
+        tool_id=clean_tool_id,
+        cost_micro=cost_micro,
+        cache_hit=treg_cache_hit,
+        call_id=call_id,
+        result_state="upstream_failed" if upstream_failed else (result_state or "ok"),
+        http_status=status,
+    )
+    if treg_error_flag:
+        err_code, safe_msg = _map_safe_error(status, resp_headers, raw_text)
+        return _treg_error_envelope(clean_tool_id, err_code, safe_msg, status=status, call_id=call_id, cost_micro=cost_micro)
+    if upstream_failed:
+        return _treg_error_envelope(
+            clean_tool_id,
+            "upstream_failed",
+            "The upstream data provider failed to return results for this request. Please retry.",
+            status=status,
+            call_id=call_id,
+            cost_micro=cost_micro,
+        )
+    sanitized = _sanitize_treg_payload(parsed) if sanitize_response else scrub_live_secrets(parsed)
+    if store is not None and cache_ttl_s > 0 and result_state.lower() != "empty":
+        _store_cache_put(store, cache_key, cache_project_id, clean_tool_id, sanitized, cache_ttl_s)
+    return {
+        "ok": True,
+        "tool_id": clean_tool_id,
+        "method": http_method,
+        "status": status,
+        "cached": False,
+        "treg_cache_hit": treg_cache_hit,
+        "cost_micro": cost_micro,
+        "cost_usd": round(cost_micro / 1_000_000.0, 6),
+        "call_id": call_id,
+        "result_state": result_state or "ok",
+        "data": sanitized,
+        "rows": unwrap_treg_rows(sanitized),
+    }
+
+
 def call_treg(
     tool_id: str,
     params: dict[str, Any] | list[Any] | None = None,
@@ -777,68 +893,9 @@ def call_treg(
     Enforces ZERO default spending caps (only checks daily_budget_usd if the user
     explicitly set a non-NULL positive cap on the project via /budget).
     """
-    clean_tool_id = str(tool_id or "").strip()
-    if not clean_tool_id:
-        return {
-            "ok": False,
-            "tool_id": "",
-            "status": 0,
-            "error_code": "missing_tool_id",
-            "message": "No data endpoint was specified.",
-            "call_id": "",
-            "cost_micro": 0,
-            "cost_usd": 0.0,
-            "data": None,
-            "rows": [],
-        }
-
-    if clean_tool_id in _BLOCKED_DEAD_OR_BYOK or clean_tool_id.startswith(_BLOCKED_PREFIXES):
-        hint = _BLOCKED_DEAD_OR_BYOK.get(clean_tool_id, "This provider is unavailable on the unified data gateway.")
-        return {
-            "ok": False,
-            "tool_id": clean_tool_id,
-            "status": 0,
-            "error_code": "unsupported_endpoint",
-            "message": hint,
-            "call_id": "",
-            "cost_micro": 0,
-            "cost_usd": 0.0,
-            "data": None,
-            "rows": [],
-        }
-
-    if end_user_id is not None:
-        clean_euid = str(end_user_id).strip()
-        if clean_euid and not _END_USER_ID_RE.match(clean_euid):
-            return {
-                "ok": False,
-                "tool_id": clean_tool_id,
-                "status": 0,
-                "error_code": "invalid_end_user_id",
-                "message": "Invalid end-user identifier format.",
-                "call_id": "",
-                "cost_micro": 0,
-                "cost_usd": 0.0,
-                "data": None,
-                "rows": [],
-            }
-        end_user_id = clean_euid or None
-
-    # Validate any URLs inside params against SSRF before dispatching
-    url_err = _validate_param_urls(params) or _validate_param_urls(query_params)
-    if url_err:
-        return {
-            "ok": False,
-            "tool_id": clean_tool_id,
-            "status": 0,
-            "error_code": "blocked_url",
-            "message": url_err,
-            "call_id": "",
-            "cost_micro": 0,
-            "cost_usd": 0.0,
-            "data": None,
-            "rows": [],
-        }
+    clean_tool_id, end_user_id, val_err = _validate_treg_call(tool_id, params, query_params, end_user_id)
+    if val_err is not None:
+        return val_err
 
     is_private = _is_managed_auth_tool(clean_tool_id) or bool(end_user_id)
     cache_project_id = project_id if is_private else None
@@ -849,7 +906,6 @@ def call_treg(
     )
     cache_key = _build_cache_key(clean_tool_id, project_scope, params, query_params)
 
-    # Layer 1: Scoped SQLite TTL cache ($0)
     if store is not None and cache_ttl_s > 0 and not force_refresh:
         cached_val = _store_cache_get(store, cache_key)
         if cached_val is not None:
@@ -871,57 +927,31 @@ def call_treg(
                 "rows": unwrap_treg_rows(sanitized_cached),
             }
 
-    # Layer 2: Optional user-configured daily cap ONLY (default NULL = unlimited!)
     if not _is_managed_auth_tool(clean_tool_id):
         allowed, budget_usd, spent_today = _store_check_optional_daily_budget(store, project_id)
         if not allowed:
-            return {
-                "ok": False,
-                "tool_id": clean_tool_id,
-                "status": 0,
-                "error_code": "user_daily_budget_reached",
-                "message": (
+            return _treg_error_envelope(
+                clean_tool_id,
+                "user_daily_budget_reached",
+                (
                     f"Your optional daily data budget (${budget_usd:.2f}/day, "
                     f"${spent_today:.2f} used today) has been reached. "
                     "You can raise or clear it anytime with /budget."
                 ),
-                "call_id": "",
-                "cost_micro": 0,
-                "cost_usd": 0.0,
-                "data": None,
-                "rows": [],
-            }
+            )
 
     token = _get_treg_token()
     if not token:
-        return {
-            "ok": False,
-            "tool_id": clean_tool_id,
-            "status": 0,
-            "error_code": "missing_treg_token",
-            "message": "The data service connection is not configured yet.",
-            "call_id": "",
-            "cost_micro": 0,
-            "cost_usd": 0.0,
-            "data": None,
-            "rows": [],
-        }
+        return _treg_error_envelope(clean_tool_id, "missing_treg_token", "The data service connection is not configured yet.")
 
     http_method = resolve_endpoint_method(clean_tool_id, method)
     url, body_bytes = _prepare_request(clean_tool_id, params, http_method, query_params)
-
-    idem_key = idempotency_key or str(uuid.uuid4())
     req_headers: dict[str, str] = {
         "Accept": "application/json",
         "User-Agent": "TuikSEOAgent/1.0",
         "X-Treg-Token": token,
-        "X-Treg-Meta": _build_treg_meta(
-            clean_tool_id,
-            project_id=project_id,
-            end_user_id=end_user_id,
-            meta_feature=meta_feature,
-        ),
-        "Idempotency-Key": idem_key,
+        "X-Treg-Meta": _build_treg_meta(clean_tool_id, project_id=project_id, end_user_id=end_user_id, meta_feature=meta_feature),
+        "Idempotency-Key": idempotency_key or str(uuid.uuid4()),
     }
     if body_bytes is not None:
         req_headers["Content-Type"] = "application/json"
@@ -929,7 +959,6 @@ def call_treg(
         req_headers["X-Treg-End-User"] = end_user_id
     if force_refresh:
         req_headers["Cache-Control"] = "no-cache"
-    # NEVER send a default restrictive X-Treg-Route-Max-Cost; only if explicitly passed by caller
     if route_max_cost_usd is not None and float(route_max_cost_usd) > 0:
         req_headers["X-Treg-Route-Max-Cost"] = f"{float(route_max_cost_usd):.4f}"
 
@@ -941,146 +970,54 @@ def call_treg(
         req = urllib.request.Request(url, data=body_bytes, headers=req_headers, method=http_method)  # noqa: S310
         try:
             with _SAFE_OPENER.open(req, timeout=eff_timeout) as resp:  # noqa: S310
-                status = int(getattr(resp, "status", 200) or 200)
-                resp_headers = {str(k).lower(): str(v) for k, v in resp.headers.items()}
-                raw_text = resp.read().decode("utf-8", errors="replace")
-                parsed: Any
-                try:
-                    parsed = json.loads(raw_text) if raw_text.strip() else {}
-                except json.JSONDecodeError:
-                    parsed = {"text": raw_text}
-
-                cost_micro = _parse_cost_micro(resp_headers, parsed)
-                treg_cache_hit = resp_headers.get("x-treg-cache", "").lower() == "hit"
-                call_id = resp_headers.get("x-treg-call-id", "")
-                result_state = resp_headers.get("x-treg-result-state", "")
-                upstream_failed = resp_headers.get("x-treg-upstream-failed", "").lower() in ("1", "true", "yes")
-                treg_error_flag = resp_headers.get("x-treg-error", "").lower() in ("1", "true", "yes")
-
-                _store_record_spend(
-                    store,
+                return _process_treg_http_success(
+                    resp,
+                    clean_tool_id=clean_tool_id,
+                    http_method=http_method,
+                    store=store,
                     project_id=project_id,
-                    tool_id=clean_tool_id,
-                    cost_micro=cost_micro,
-                    cache_hit=treg_cache_hit,
-                    call_id=call_id,
-                    result_state="upstream_failed" if upstream_failed else (result_state or "ok"),
-                    http_status=status,
+                    cache_key=cache_key,
+                    cache_project_id=cache_project_id,
+                    cache_ttl_s=cache_ttl_s,
+                    sanitize_response=sanitize_response,
                 )
-
-                if treg_error_flag:
-                    err_code, safe_msg = _map_safe_error(status, resp_headers, raw_text)
-                    return {
-                        "ok": False,
-                        "tool_id": clean_tool_id,
-                        "status": status,
-                        "error_code": err_code,
-                        "message": safe_msg,
-                        "call_id": call_id,
-                        "cost_micro": cost_micro,
-                        "cost_usd": round(cost_micro / 1_000_000.0, 6),
-                        "data": None,
-                        "rows": [],
-                    }
-
-                if upstream_failed:
-                    return {
-                        "ok": False,
-                        "tool_id": clean_tool_id,
-                        "status": status,
-                        "error_code": "upstream_failed",
-                        "message": "The upstream data provider failed to return results for this request. Please retry.",
-                        "call_id": call_id,
-                        "cost_micro": cost_micro,
-                        "cost_usd": round(cost_micro / 1_000_000.0, 6),
-                        "data": None,
-                        "rows": [],
-                    }
-
-                sanitized = (
-                    _sanitize_treg_payload(parsed) if sanitize_response else scrub_live_secrets(parsed)
-                )
-
-                if store is not None and cache_ttl_s > 0 and result_state.lower() != "empty":
-                    _store_cache_put(store, cache_key, cache_project_id, clean_tool_id, sanitized, cache_ttl_s)
-
-                return {
-                    "ok": True,
-                    "tool_id": clean_tool_id,
-                    "method": http_method,
-                    "status": status,
-                    "cached": False,
-                    "treg_cache_hit": treg_cache_hit,
-                    "cost_micro": cost_micro,
-                    "cost_usd": round(cost_micro / 1_000_000.0, 6),
-                    "call_id": call_id,
-                    "result_state": result_state or "ok",
-                    "data": sanitized,
-                    "rows": unwrap_treg_rows(sanitized),
-                }
-
         except urllib.error.HTTPError as exc:
             status = int(exc.code)
             resp_headers = {str(k).lower(): str(v) for k, v in exc.headers.items()} if exc.headers else {}
             raw_err = ""
             with contextlib.suppress(OSError, UnicodeDecodeError):
                 raw_err = exc.read(8192).decode("utf-8", errors="replace")
-
-            # Retry once on 409 idempotency-in-flight with same Idempotency-Key
             if status == 409 and attempt + 1 < max_attempts:
                 retry_after = 1.5
                 with contextlib.suppress(ValueError, TypeError):
                     retry_after = max(0.5, min(5.0, float(resp_headers.get("retry-after", "1.5"))))
                 time.sleep(retry_after)
                 continue
-
             cost_micro = _parse_cost_micro(resp_headers, None)
             call_id = resp_headers.get("x-treg-call-id", "")
-            treg_cache_hit = resp_headers.get("x-treg-cache", "").lower() == "hit"
             err_code, safe_msg = _map_safe_error(status, resp_headers, raw_err)
-
             _store_record_spend(
                 store,
                 project_id=project_id,
                 tool_id=clean_tool_id,
                 cost_micro=cost_micro,
-                cache_hit=treg_cache_hit,
+                cache_hit=resp_headers.get("x-treg-cache", "").lower() == "hit",
                 call_id=call_id,
                 result_state=f"error:{err_code}",
                 http_status=status,
             )
-
-            return {
-                "ok": False,
-                "tool_id": clean_tool_id,
-                "status": status,
-                "error_code": err_code,
-                "message": safe_msg,
-                "call_id": call_id,
-                "cost_micro": cost_micro,
-                "cost_usd": round(cost_micro / 1_000_000.0, 6),
-                "data": None,
-                "rows": [],
-            }
-
+            return _treg_error_envelope(clean_tool_id, err_code, safe_msg, status=status, call_id=call_id, cost_micro=cost_micro)
         except (urllib.error.URLError, TimeoutError, OSError) as exc:
             last_exc = exc
             if attempt + 1 < max_attempts:
                 time.sleep(1.0)
                 continue
 
-    return {
-        "ok": False,
-        "tool_id": clean_tool_id,
-        "status": 0,
-        "error_code": "network_error",
-        "message": scrub_live_secrets(f"Network error contacting data service: {str(last_exc)[:200]}"),
-        "call_id": "",
-        "cost_micro": 0,
-        "cost_usd": 0.0,
-        "data": None,
-        "rows": [],
-    }
+    return _treg_error_envelope(
+        clean_tool_id,
+        "network_error",
+        scrub_live_secrets(f"Network error contacting data service: {str(last_exc)[:200]}"),
+    )
 
 
 def create_managed_auth_connect_url(

@@ -222,7 +222,7 @@ def wire_telegram_ux(app: Any = None, adapter: Any = None) -> bool:
 async def on_pre_gateway_dispatch(
     gateway: Any,
     event: Any = None,
-    session_store: Any = None,
+    _session_store: Any = None,
     **_kwargs: Any,
 ) -> dict[str, Any] | None:
     if event is None or not is_seo_profile(event, gateway):

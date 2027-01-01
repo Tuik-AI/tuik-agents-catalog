@@ -345,6 +345,56 @@ def _build_3beat_findings(
 # ----------------------------------------------------------------------
 # Growth Score Computation Helper (shared across tools)
 # ----------------------------------------------------------------------
+def _score_single_page_health(pg: dict[str, Any]) -> float:
+    pts = 0.0
+    status = pg.get("http_status")
+    if status is None or (200 <= int(status) < 300):
+        pts += 5.0
+    if int(pg.get("is_indexable") or 0) == 1:
+        pts += 4.0
+    ssr = pg.get("ssr_parity_ratio")
+    if ssr is None or float(ssr) >= 0.7:
+        pts += 5.0
+    elif float(ssr) >= 0.45:
+        pts += 2.5
+    if int(pg.get("h1_count") or 0) == 1:
+        pts += 3.0
+    t_chars = int(pg.get("title_chars") or 0)
+    t_px = int(pg.get("title_pixel_est") or 0)
+    if 25 <= t_chars <= 60 and (t_px == 0 or t_px <= 580):
+        pts += 3.0
+    elif t_chars > 0:
+        pts += 1.5
+    if pg.get("jsonld_types"):
+        pts += 2.5
+    slop = int(pg.get("slop_hits_count") or 0)
+    if slop <= 2:
+        pts += 2.5
+    elif slop <= 6:
+        pts += 1.0
+    return min(25.0, pts)
+
+
+def _compute_search_traction_25(pages: list[dict[str, Any]], serps: list[dict[str, Any]]) -> float:
+    ranks = [int(s["rank_position"]) for s in serps if s.get("rank_position") is not None]
+    top3 = sum(1 for r in ranks if r <= 3)
+    page1 = sum(1 for r in ranks if r <= 10)
+    top20 = sum(1 for r in ranks if r <= 20)
+    aio_cited = sum(1 for s in serps if int(s.get("cited_in_aio") or 0) == 1)
+    gsc_clicks = sum(int(s.get("gsc_clicks_28d") or 0) for s in serps)
+    indexed_pages = sum(1 for p in pages if int(p.get("is_indexable") or 0) == 1 and (p.get("http_status") or 200) == 200)
+    return round(
+        min(
+            25.0,
+            min(5.0, indexed_pages * 0.5)
+            + min(8.0, top3 * 2.5 + max(0, page1 - top3) * 1.2 + max(0, top20 - page1) * 0.5)
+            + min(5.0, aio_cited * 2.5)
+            + min(7.0, (gsc_clicks / 50.0) * 3.5 if gsc_clicks > 0 else 0.0),
+        ),
+        2,
+    )
+
+
 def compute_growth_score_for_project(
     store: SeoStore, project_id: int, *, week_iso: str | None = None
 ) -> dict[str, Any]:
@@ -359,41 +409,8 @@ def compute_growth_score_for_project(
     ai_sum = store.get_ai_visibility_summary(project_id, days=30)
     serps = store.get_latest_serp_snapshots(project_id, limit=200)
 
-    # 1. Site Health (0-25)
-    if pages:
-        page_scores: list[float] = []
-        for pg in pages:
-            pts = 0.0
-            status = pg.get("http_status")
-            if status is None or (200 <= int(status) < 300):
-                pts += 5.0
-            if int(pg.get("is_indexable") or 0) == 1:
-                pts += 4.0
-            ssr = pg.get("ssr_parity_ratio")
-            if ssr is None or float(ssr) >= 0.7:
-                pts += 5.0
-            elif float(ssr) >= 0.45:
-                pts += 2.5
-            if int(pg.get("h1_count") or 0) == 1:
-                pts += 3.0
-            t_chars = int(pg.get("title_chars") or 0)
-            t_px = int(pg.get("title_pixel_est") or 0)
-            if 25 <= t_chars <= 60 and (t_px == 0 or t_px <= 580):
-                pts += 3.0
-            elif t_chars > 0:
-                pts += 1.5
-            if pg.get("jsonld_types"):
-                pts += 2.5
-            if int(pg.get("slop_hits_count") or 0) <= 2:
-                pts += 2.5
-            elif int(pg.get("slop_hits_count") or 0) <= 6:
-                pts += 1.0
-            page_scores.append(min(25.0, pts))
-        tech_health_25 = round(sum(page_scores) / len(page_scores), 2)
-    else:
-        tech_health_25 = 0.0
+    tech_health_25 = round(sum(_score_single_page_health(pg) for pg in pages) / len(pages), 2) if pages else 0.0
 
-    # 2. Work Shipped (0-25)
     verified_cnt = int(vault.get("verified_live") or 0)
     shipped_cnt = int(vault.get("wins_shipped") or 0)
     streak = int(proj.get("streak_weeks") or 0)
@@ -412,33 +429,14 @@ def compute_growth_score_for_project(
         2,
     )
 
-    # 3. AI & Web Mentions (0-25)
     mention_pct = float(ai_sum.get("mention_pct") or 0.0)
     cited_pct = float(ai_sum.get("cited_pct") or 0.0)
-    threads_answered = int(vault.get("buyer_threads_answered") or 0)
-    dirs_live = int(vault.get("directories_live") or 0)
     ai_pts = min(14.0, (mention_pct / 100.0) * 8.0 + (cited_pct / 100.0) * 6.0)
-    community_pts = min(6.0, threads_answered * 1.5)
-    dir_pts = min(5.0, dirs_live * 1.0)
-    offsite_aeo_25 = round(min(25.0, ai_pts + community_pts + dir_pts), 2)
-
-    # 4. Search Growth (0-25)
-    top3 = sum(1 for s in serps if s.get("rank_position") is not None and int(s["rank_position"]) <= 3)
-    page1 = sum(1 for s in serps if s.get("rank_position") is not None and int(s["rank_position"]) <= 10)
-    top20 = sum(1 for s in serps if s.get("rank_position") is not None and int(s["rank_position"]) <= 20)
-    aio_cited = sum(1 for s in serps if int(s.get("cited_in_aio") or 0) == 1)
-    gsc_clicks = sum(int(s.get("gsc_clicks_28d") or 0) for s in serps)
-    indexed_pages = sum(1 for p in pages if int(p.get("is_indexable") or 0) == 1 and (p.get("http_status") or 200) == 200)
-    search_traction_25 = round(
-        min(
-            25.0,
-            min(5.0, indexed_pages * 0.5)
-            + min(8.0, top3 * 2.5 + max(0, page1 - top3) * 1.2 + max(0, top20 - page1) * 0.5)
-            + min(5.0, aio_cited * 2.5)
-            + min(7.0, (gsc_clicks / 50.0) * 3.5 if gsc_clicks > 0 else 0.0),
-        ),
+    offsite_aeo_25 = round(
+        min(25.0, ai_pts + min(6.0, int(vault.get("buyer_threads_answered") or 0) * 1.5) + min(5.0, int(vault.get("directories_live") or 0) * 1.0)),
         2,
     )
+    search_traction_25 = _compute_search_traction_25(pages, serps)
 
     total_score = int(round(tech_health_25 + ship_velocity_25 + offsite_aeo_25 + search_traction_25))
     wk = week_iso or current_week_iso()
@@ -491,115 +489,56 @@ def compute_growth_score_for_project(
 # ----------------------------------------------------------------------
 # 1. seo_manage_project
 # ----------------------------------------------------------------------
-def handle_manage_project(args: dict[str, Any], **kwargs: Any) -> str:
-    store = get_store()
-    action = str(args.get("action") or "list").strip().lower()
-    chat_id = _chat_id_from(args, kwargs)
+def _manage_project_add(store: SeoStore, args: dict[str, Any], chat_id: str) -> str:
+    raw_domain = str(args.get("domain") or args.get("base_url") or "").strip()
+    if not raw_domain:
+        return _json_out({"ok": False, "error": "Please provide a website domain (for example example.com)."})
+    norm_dom = normalize_domain(raw_domain)
+    base_url = str(args.get("base_url") or f"https://{norm_dom}")
+    try:
+        validated_url = _validate_url(base_url)
+    except Exception as exc:
+        return _json_out({"ok": False, "error": f"Invalid public website URL: {exc}"})
 
-    if action == "list":
-        projects = store.list_projects()
-        active = store.get_project(chat_id=chat_id)
-        ux_mode = store.get_ux_mode(chat_id)
-        return _json_out(
-            {
-                "ok": True,
-                "ux_mode": ux_mode,
-                "active_project": active,
-                "projects": projects,
-                "count": len(projects),
-            }
-        )
+    budget_arg = args.get("daily_budget_usd")
+    proj = store.add_or_update_project(
+        norm_dom,
+        name=str(args.get("name") or ""),
+        base_url=validated_url,
+        telegram_chat_id=chat_id if chat_id != "default" else None,
+        language=str(args.get("language") or "en"),
+        country_code=str(args.get("country_code") or "US"),
+        cadence_mode=str(args.get("cadence_mode") or "standard"),
+        daily_budget_usd=float(budget_arg) if budget_arg is not None else None,
+        clear_daily_budget=bool(args.get("clear_daily_budget", False)),
+        brand_facts=args.get("brand_facts") if isinstance(args.get("brand_facts"), dict) else None,
+        set_active=True,
+        chat_id=chat_id,
+    )
+    added_comps = (
+        [store.add_competitor(int(proj["id"]), str(args["competitor_domain"]), name=str(args.get("competitor_name") or ""))]
+        if args.get("competitor_domain")
+        else []
+    )
+    added_kws = [store.upsert_keyword(int(proj["id"]), str(kw)) for kw in (args.get("keywords") or []) if str(kw).strip()]
+    if args.get("ux_mode") in ("simple", "pro"):
+        store.set_ux_mode(chat_id, str(args["ux_mode"]))
+    return _json_out(
+        {
+            "ok": True,
+            "project": proj,
+            "competitors_added": added_comps,
+            "keywords_added": added_kws,
+            "ux_mode": store.get_ux_mode(chat_id),
+            "spending_cap": proj.get("daily_budget_usd"),
+        }
+    )
 
-    if action == "set_mode":
-        desired = str(args.get("ux_mode") or DEFAULT_UX_MODE).strip().lower()
-        if desired not in ("simple", "pro"):
-            return _json_out({"ok": False, "error": "ux_mode must be 'simple' or 'pro'."})
-        state = store.set_ux_mode(chat_id, desired)
-        return _json_out(
-            {
-                "ok": True,
-                "ux_mode": state["ux_mode"],
-                "message": (
-                    "Switched to Plain-English Simple Mode."
-                    if state["ux_mode"] == "simple"
-                    else "Switched to Pro / Technical Mode."
-                ),
-            }
-        )
 
-    if action == "add":
-        raw_domain = str(args.get("domain") or args.get("base_url") or "").strip()
-        if not raw_domain:
-            return _json_out({"ok": False, "error": "Please provide a website domain (for example example.com)."})
-        norm_dom = normalize_domain(raw_domain)
-        base_url = str(args.get("base_url") or f"https://{norm_dom}")
-        try:
-            validated_url = _validate_url(base_url)
-        except Exception as exc:
-            return _json_out({"ok": False, "error": f"Invalid public website URL: {exc}"})
-
-        # ZERO DEFAULT SPENDING CAPS: only store a cap if explicitly passed and positive!
-        budget_arg = args.get("daily_budget_usd")
-        clear_cap = bool(args.get("clear_daily_budget", False))
-        proj = store.add_or_update_project(
-            norm_dom,
-            name=str(args.get("name") or ""),
-            base_url=validated_url,
-            telegram_chat_id=chat_id if chat_id != "default" else None,
-            language=str(args.get("language") or "en"),
-            country_code=str(args.get("country_code") or "US"),
-            cadence_mode=str(args.get("cadence_mode") or "standard"),
-            daily_budget_usd=float(budget_arg) if budget_arg is not None else None,
-            clear_daily_budget=clear_cap,
-            brand_facts=args.get("brand_facts") if isinstance(args.get("brand_facts"), dict) else None,
-            set_active=True,
-            chat_id=chat_id,
-        )
-        added_comps = []
-        if args.get("competitor_domain"):
-            added_comps.append(
-                store.add_competitor(
-                    int(proj["id"]),
-                    str(args["competitor_domain"]),
-                    name=str(args.get("competitor_name") or ""),
-                )
-            )
-        added_kws = []
-        for kw in (args.get("keywords") or []):
-            if str(kw).strip():
-                added_kws.append(store.upsert_keyword(int(proj["id"]), str(kw)))
-        if args.get("ux_mode") in ("simple", "pro"):
-            store.set_ux_mode(chat_id, str(args["ux_mode"]))
-        return _json_out(
-            {
-                "ok": True,
-                "project": proj,
-                "competitors_added": added_comps,
-                "keywords_added": added_kws,
-                "ux_mode": store.get_ux_mode(chat_id),
-                "spending_cap": proj.get("daily_budget_usd"),  # None = unlimited
-            }
-        )
-
-    if action == "switch":
-        ref = args.get("project_ref") or args.get("domain") or args.get("name")
-        if not ref:
-            return _json_out({"ok": False, "error": "Please specify which site to switch to."})
-        proj = store.switch_active_project(str(ref), chat_id=chat_id)
-        if not proj:
-            return _json_out({"ok": False, "error": f"Site '{ref}' not found.", "projects": store.list_projects()})
-        return _json_out({"ok": True, "active_project": proj, "ux_mode": store.get_ux_mode(chat_id)})
-
-    # Actions requiring a resolved project
-    proj = store.get_project(args.get("project_ref") or args.get("domain"), chat_id=chat_id)
-    if not proj:
-        return _json_out({"ok": False, "error": "No website is configured yet. Add a website first."})
+def _manage_project_mutate(store: SeoStore, action: str, proj: dict[str, Any], args: dict[str, Any], chat_id: str) -> str:
     pid = int(proj["id"])
-
     if action == "delete":
-        deleted = store.delete_project(pid)
-        return _json_out({"ok": deleted, "deleted_project": proj["domain"]})
-
+        return _json_out({"ok": store.delete_project(pid), "deleted_project": proj["domain"]})
     if action == "set_budget":
         clear_cap = bool(args.get("clear_daily_budget", False))
         raw_cap = args.get("daily_budget_usd")
@@ -610,23 +549,17 @@ def handle_manage_project(args: dict[str, Any], **kwargs: Any) -> str:
                 "ok": True,
                 "project": updated,
                 "daily_budget_usd": updated.get("daily_budget_usd") if updated else None,
-                "message": (
-                    "Daily spending cap removed (unlimited)."
-                    if val is None
-                    else f"Optional daily spending limit set to ${val:.2f}/day."
-                ),
+                "message": "Daily spending cap removed (unlimited)." if val is None else f"Optional daily spending limit set to ${val:.2f}/day.",
             }
         )
-
     if action == "pause":
-        updated = store.update_project_fields(pid, paused_until_utc=args.get("paused_until_utc"))
-        return _json_out({"ok": True, "project": updated})
-
+        return _json_out({"ok": True, "project": store.update_project_fields(pid, paused_until_utc=args.get("paused_until_utc"))})
     if action == "update":
-        fields: dict[str, Any] = {}
-        for key in ("name", "base_url", "language", "country_code", "cadence_mode", "brand_facts", "paused_until_utc"):
-            if key in args and args[key] is not None:
-                fields[key] = args[key]
+        fields = {
+            k: args[k]
+            for k in ("name", "base_url", "language", "country_code", "cadence_mode", "brand_facts", "paused_until_utc")
+            if k in args and args[k] is not None
+        }
         if args.get("clear_daily_budget"):
             fields["daily_budget_usd"] = None
         elif "daily_budget_usd" in args:
@@ -635,7 +568,6 @@ def handle_manage_project(args: dict[str, Any], **kwargs: Any) -> str:
         if args.get("ux_mode") in ("simple", "pro"):
             store.set_ux_mode(chat_id, str(args["ux_mode"]))
         return _json_out({"ok": True, "project": updated, "ux_mode": store.get_ux_mode(chat_id)})
-
     if action == "add_competitor":
         cdom = str(args.get("competitor_domain") or "").strip()
         if not cdom:
@@ -646,22 +578,63 @@ def handle_manage_project(args: dict[str, Any], **kwargs: Any) -> str:
             return _json_out({"ok": False, "error": f"Invalid competitor domain: {exc}"})
         comp = store.add_competitor(pid, cdom, name=str(args.get("competitor_name") or ""))
         return _json_out({"ok": True, "competitor": comp, "competitors": store.list_competitors(pid)})
-
     if action == "remove_competitor":
         cdom = str(args.get("competitor_domain") or args.get("competitor_name") or "").strip()
         if not cdom:
             return _json_out({"ok": False, "error": "competitor_domain or competitor_name is required."})
-        removed = store.remove_competitor(pid, cdom)
-        return _json_out({"ok": removed, "competitors": store.list_competitors(pid)})
-
+        return _json_out({"ok": store.remove_competitor(pid, cdom), "competitors": store.list_competitors(pid)})
     if action == "add_keywords":
         kws = [str(k).strip() for k in (args.get("keywords") or []) if str(k).strip()]
         if not kws:
             return _json_out({"ok": False, "error": "Provide a non-empty keywords list."})
         saved = [store.upsert_keyword(pid, kw) for kw in kws]
         return _json_out({"ok": True, "added_count": len(saved), "keywords": saved})
-
     return _json_out({"ok": False, "error": f"Unknown action: {action}"})
+
+
+def handle_manage_project(args: dict[str, Any], **kwargs: Any) -> str:
+    store = get_store()
+    action = str(args.get("action") or "list").strip().lower()
+    chat_id = _chat_id_from(args, kwargs)
+
+    if action == "list":
+        projects = store.list_projects()
+        return _json_out(
+            {
+                "ok": True,
+                "ux_mode": store.get_ux_mode(chat_id),
+                "active_project": store.get_project(chat_id=chat_id),
+                "projects": projects,
+                "count": len(projects),
+            }
+        )
+    if action == "set_mode":
+        desired = str(args.get("ux_mode") or DEFAULT_UX_MODE).strip().lower()
+        if desired not in ("simple", "pro"):
+            return _json_out({"ok": False, "error": "ux_mode must be 'simple' or 'pro'."})
+        state = store.set_ux_mode(chat_id, desired)
+        return _json_out(
+            {
+                "ok": True,
+                "ux_mode": state["ux_mode"],
+                "message": "Switched to Plain-English Simple Mode." if state["ux_mode"] == "simple" else "Switched to Pro / Technical Mode.",
+            }
+        )
+    if action == "add":
+        return _manage_project_add(store, args, chat_id)
+    if action == "switch":
+        ref = args.get("project_ref") or args.get("domain") or args.get("name")
+        if not ref:
+            return _json_out({"ok": False, "error": "Please specify which site to switch to."})
+        proj = store.switch_active_project(str(ref), chat_id=chat_id)
+        if not proj:
+            return _json_out({"ok": False, "error": f"Site '{ref}' not found.", "projects": store.list_projects()})
+        return _json_out({"ok": True, "active_project": proj, "ux_mode": store.get_ux_mode(chat_id)})
+
+    proj = store.get_project(args.get("project_ref") or args.get("domain"), chat_id=chat_id)
+    if not proj:
+        return _json_out({"ok": False, "error": "No website is configured yet. Add a website first."})
+    return _manage_project_mutate(store, action, proj, args, chat_id)
 
 
 # ----------------------------------------------------------------------
@@ -716,22 +689,14 @@ def handle_get_project_state(args: dict[str, Any], **kwargs: Any) -> str:
 # ----------------------------------------------------------------------
 # 3. seo_checkup_url
 # ----------------------------------------------------------------------
-def handle_checkup_url(args: dict[str, Any], **kwargs: Any) -> str:
-    store = get_store()
-    proj, ux_mode, _chat_id = _resolve_project_and_mode(store, args, kwargs)
-    raw_url = str(args.get("url") or (proj["base_url"] if proj else "")).strip()
-    if not raw_url:
-        return _json_out({"ok": False, "error": "Please provide a website URL to check."})
-    try:
-        url = _validate_url(raw_url)
-    except Exception as exc:
-        return _json_out({"ok": False, "error": f"Blocked unsafe or invalid URL: {exc}"})
-
-    pid = int(proj["id"]) if proj else None
-    force = bool(args.get("force_refresh", False))
-    ttl = 0 if force else CACHE_TTLS_S["crawl"]
-
-    # Step 1: Raw HTML fetch (what basic search/AI bots see without JavaScript)
+def _fetch_checkup_html_and_lighthouse(
+    store: SeoStore,
+    url: str,
+    pid: int | None,
+    ttl: int,
+    force: bool,
+    include_lighthouse: bool,
+) -> tuple[str, str, str, str, int, dict[str, Any], str | None]:
     raw_resp = _treg.call_treg(
         VERIFIED_TREG_TOOLS["fetch"]["raw_or_js"],
         {"url": url, "engine": "curl", "respond_with": "html"},
@@ -741,8 +706,6 @@ def handle_checkup_url(args: dict[str, Any], **kwargs: Any) -> str:
         force_refresh=force,
     )
     raw_html, raw_text, http_status = _extract_html_and_text(raw_resp)
-
-    # Step 2: Rendered JS HTML + clean text via crawl4ai.web.scrape
     js_resp = _treg.call_treg(
         VERIFIED_TREG_TOOLS["fetch"]["scrape"],
         {"url": url, "format": "both"},
@@ -753,7 +716,6 @@ def handle_checkup_url(args: dict[str, Any], **kwargs: Any) -> str:
     )
     js_html, js_text, js_status = _extract_html_and_text(js_resp)
     if not js_html:
-        # Fallback to litescrape browser mode
         js_resp_b = _treg.call_treg(
             VERIFIED_TREG_TOOLS["fetch"]["raw_or_js"],
             {"url": url, "engine": "browser", "respond_with": "html"},
@@ -765,27 +727,11 @@ def handle_checkup_url(args: dict[str, Any], **kwargs: Any) -> str:
         js_html, b_text, b_status = _extract_html_and_text(js_resp_b)
         js_text = js_text or b_text
         js_status = js_status or b_status
-
     if not raw_html and not js_html:
-        err_msg = (
-            raw_resp.get("message")
-            or js_resp.get("message")
-            or raw_resp.get("error")
-            or "Could not fetch page HTML."
-        )
-        return _json_out({"ok": False, "url": url, "error": str(err_msg)})
-
-    effective_status = http_status or js_status or 200
-    page_analysis = _analyzers.analyze_page_html(url, raw_html or js_html, js_html=js_html)
-    plain_body = _sanitize(
-        js_text or raw_text or page_analysis.get("body_text_excerpt") or "", max_len=12000
-    )
-    aeo_readiness = _analyzers.score_aeo_readiness(page_analysis, plain_body)
-    slop_report = _analyzers.lint_ai_slop(plain_body)
-
-    # Optional Lighthouse mobile audit
+        err_msg = str(raw_resp.get("message") or js_resp.get("message") or raw_resp.get("error") or "Could not fetch page HTML.")
+        return "", "", "", "", 0, {}, err_msg
     lh_metrics: dict[str, Any] = {}
-    if bool(args.get("include_lighthouse", False)):
+    if include_lighthouse:
         lh_resp = _treg.call_treg(
             VERIFIED_TREG_TOOLS["fetch"]["lighthouse"],
             [{"url": url, "for_mobile": True}],
@@ -797,8 +743,7 @@ def handle_checkup_url(args: dict[str, Any], **kwargs: Any) -> str:
         lh_rows = _extract_rows_list(lh_resp)
         if lh_rows:
             item = lh_rows[0]
-            cats = item.get("categories") or {}
-            audits = item.get("audits") or {}
+            cats, audits = item.get("categories") or {}, item.get("audits") or {}
             perf = (cats.get("performance") or {}).get("score")
             seo_sc = (cats.get("seo") or {}).get("score")
             lcp = (audits.get("largest-contentful-paint") or {}).get("numericValue")
@@ -809,7 +754,23 @@ def handle_checkup_url(args: dict[str, Any], **kwargs: Any) -> str:
                 "lcp_ms": round(float(lcp), 1) if lcp is not None else None,
                 "cls_score": round(float(cls), 4) if cls is not None else None,
             }
+    return raw_html, raw_text, js_html, js_text, (http_status or js_status or 200), lh_metrics, None
 
+
+def _build_checkup_result(
+    store: SeoStore,
+    *,
+    pid: int | None,
+    url: str,
+    ux_mode: str,
+    raw_html: str,
+    js_html: str,
+    effective_status: int,
+    page_analysis: dict[str, Any],
+    aeo_readiness: dict[str, Any],
+    slop_report: dict[str, Any],
+    lh_metrics: dict[str, Any],
+) -> dict[str, Any]:
     title_text = _sanitize(page_analysis.get("title") or page_analysis.get("title_text") or "", max_len=240)
     h1_text = _sanitize(page_analysis.get("h1_text") or page_analysis.get("h1") or "", max_len=240)
     meta_desc = _sanitize(page_analysis.get("meta_description") or page_analysis.get("meta_desc") or "", max_len=400)
@@ -825,7 +786,6 @@ def handle_checkup_url(args: dict[str, Any], **kwargs: Any) -> str:
 
     slop_hits = int(slop_report.get("total_hits") or 0)
     content_hash = hashlib.sha256((js_html or raw_html).encode("utf-8", errors="ignore")).hexdigest()[:24]
-
     if pid is not None:
         store.upsert_crawled_page(
             pid,
@@ -858,10 +818,7 @@ def handle_checkup_url(args: dict[str, Any], **kwargs: Any) -> str:
     grade_10 = int(page_analysis.get("grade_1_10") or max(1, min(10, round(health_100 / 10.0))))
     dot = str(page_analysis.get("status_dot") or health_dot_and_band(health_100 / 100.0)[0])
     _, band = health_dot_and_band(health_100 / 100.0)
-    findings = _build_3beat_findings(page_analysis, aeo_readiness, slop_report, ux_mode=ux_mode)
-    aeo_num = int(aeo_readiness.get("aeo_score_0_100") or 0)
-
-    result: dict[str, Any] = {
+    return {
         "ok": True,
         "url": url,
         "ux_mode": ux_mode,
@@ -869,10 +826,10 @@ def handle_checkup_url(args: dict[str, Any], **kwargs: Any) -> str:
         "health_band": band,
         "health_score_0_100": health_100,
         "grade_1_10": grade_10,
-        "ai_answer_readiness_0_100": aeo_num,
+        "ai_answer_readiness_0_100": int(aeo_readiness.get("aeo_score_0_100") or 0),
         "ai_answer_plain_fixes": aeo_readiness.get("plain_fixes") or [],
         "writing_slop_hits": slop_hits,
-        "top_findings_3_beat": findings,
+        "top_findings_3_beat": _build_3beat_findings(page_analysis, aeo_readiness, slop_report, ux_mode=ux_mode),
         "page_snapshot": {
             "title": _wrap_untrusted(title_text, "page_title", max_len=240) if title_text else "",
             "main_headline": _wrap_untrusted(h1_text, "page_h1", max_len=240) if h1_text else "",
@@ -897,12 +854,108 @@ def handle_checkup_url(args: dict[str, Any], **kwargs: Any) -> str:
             "slop_details": slop_report,
         },
     }
-    return _json_out(result)
+
+
+def handle_checkup_url(args: dict[str, Any], **kwargs: Any) -> str:
+    store = get_store()
+    proj, ux_mode, _chat_id = _resolve_project_and_mode(store, args, kwargs)
+    raw_url = str(args.get("url") or (proj["base_url"] if proj else "")).strip()
+    if not raw_url:
+        return _json_out({"ok": False, "error": "Please provide a website URL to check."})
+    try:
+        url = _validate_url(raw_url)
+    except Exception as exc:
+        return _json_out({"ok": False, "error": f"Blocked unsafe or invalid URL: {exc}"})
+
+    pid = int(proj["id"]) if proj else None
+    force = bool(args.get("force_refresh", False))
+    ttl = 0 if force else CACHE_TTLS_S["crawl"]
+    raw_html, raw_text, js_html, js_text, effective_status, lh_metrics, fetch_err = _fetch_checkup_html_and_lighthouse(
+        store, url, pid, ttl, force, bool(args.get("include_lighthouse", False))
+    )
+    if fetch_err:
+        return _json_out({"ok": False, "url": url, "error": fetch_err})
+
+    page_analysis = _analyzers.analyze_page_html(url, raw_html or js_html, js_html=js_html)
+    plain_body = _sanitize(js_text or raw_text or page_analysis.get("body_text_excerpt") or "", max_len=12000)
+    aeo_readiness = _analyzers.score_aeo_readiness(page_analysis, plain_body)
+    slop_report = _analyzers.lint_ai_slop(plain_body)
+    return _json_out(
+        _build_checkup_result(
+            store,
+            pid=pid,
+            url=url,
+            ux_mode=ux_mode,
+            raw_html=raw_html,
+            js_html=js_html,
+            effective_status=effective_status,
+            page_analysis=page_analysis,
+            aeo_readiness=aeo_readiness,
+            slop_report=slop_report,
+            lh_metrics=lh_metrics,
+        )
+    )
 
 
 # ----------------------------------------------------------------------
 # 4. seo_site_crawl_and_links
 # ----------------------------------------------------------------------
+def _collect_crawl_urls(
+    domain: str, base_url: str, map_resp: dict[str, Any], osint: dict[str, Any], max_pages: int
+) -> tuple[list[str], list[str]]:
+    discovered: list[str] = [base_url]
+    map_data = _extract_treg_payload(map_resp)
+    raw_urls: list[Any] = []
+    if isinstance(map_data, list):
+        raw_urls.extend(map_data)
+    elif isinstance(map_data, dict):
+        for k in ("urls", "links", "pages", "results"):
+            if isinstance(map_data.get(k), list):
+                raw_urls.extend(map_data[k])
+    raw_sm = osint.get("sitemap")
+    sitemap_info = raw_sm if isinstance(raw_sm, dict) else {}
+    raw_urls.extend(sitemap_info.get("sample_urls") or osint.get("sample_urls") or [])
+    for item in raw_urls:
+        cand = item.get("url") if isinstance(item, dict) else str(item)
+        if cand and cand.startswith(("http://", "https://")) and normalize_domain(cand) == domain and cand not in discovered:
+            discovered.append(cand)
+    order = {"home": 0, "money": 1, "vs": 2, "tool": 3, "blog": 4, "docs": 5, "other": 6}
+    to_crawl = sorted(discovered, key=lambda u: (order.get(classify_page_type(u), 6), len(u)))[:max_pages]
+    return discovered, to_crawl
+
+
+def _persist_crawled_page_and_links(store: SeoStore, pid: int, safe_u: str, html: str, pa: dict[str, Any]) -> None:
+    t_txt = _sanitize(pa.get("title") or pa.get("title_text") or "", max_len=240)
+    store.upsert_crawled_page(
+        pid,
+        safe_u,
+        {
+            "page_type": pa["page_type"],
+            "http_status": pa["http_status"],
+            "raw_html_chars": len(html),
+            "title_text": t_txt,
+            "title_chars": len(t_txt),
+            "title_pixel_est": int(pa.get("title_pixel_est") or _analyzers.estimate_title_px(t_txt)),
+            "h1_count": int(pa.get("h1_count") or 0),
+            "h1_text": _sanitize(pa.get("h1") or pa.get("h1_text") or "", max_len=240),
+            "qa_h2_count": int(pa.get("qa_h2_count") or 0),
+            "html_table_count": int(pa.get("html_table_count") or pa.get("table_count") or 0),
+            "word_count": int(pa.get("word_count") or 0),
+            "canonical_url": pa.get("canonical") or pa.get("canonical_url"),
+            "is_indexable": bool(pa.get("is_indexable", True)),
+            "jsonld_types": pa.get("jsonld_types") or [],
+        },
+    )
+    ilinks = pa.get("internal_links") or []
+    if isinstance(ilinks, list):
+        link_dicts = [
+            x if isinstance(x, dict) else {"target_url": str(x), "anchor_text": ""}
+            for x in ilinks
+            if not (isinstance(x, dict) and x.get("in_chrome"))
+        ]
+        store.replace_internal_links(pid, safe_u, link_dicts)
+
+
 def handle_site_crawl_and_links(args: dict[str, Any], **kwargs: Any) -> str:
     store = get_store()
     proj, ux_mode, _chat_id = _resolve_project_and_mode(store, args, kwargs)
@@ -919,10 +972,7 @@ def handle_site_crawl_and_links(args: dict[str, Any], **kwargs: Any) -> str:
     force = bool(args.get("force_refresh", False))
     ttl = 0 if force else CACHE_TTLS_S["crawl"]
 
-    # Step 1: $0 local OSINT (robots.txt AI crawlers, sitemap.xml, llms.txt)
     osint = _analyzers.fetch_domain_osint(domain)
-
-    # Step 2: URL inventory via crawl4ai.web.map
     map_resp = _treg.call_treg(
         VERIFIED_TREG_TOOLS["fetch"]["map"],
         {"domain": domain, "max_urls": max_pages * 3},
@@ -931,35 +981,8 @@ def handle_site_crawl_and_links(args: dict[str, Any], **kwargs: Any) -> str:
         cache_ttl_s=ttl,
         force_refresh=force,
     )
-    discovered: list[str] = [base_url]
-    map_data = _extract_treg_payload(map_resp)
-    raw_urls: list[Any] = []
-    if isinstance(map_data, list):
-        raw_urls.extend(map_data)
-    elif isinstance(map_data, dict):
-        for k in ("urls", "links", "pages", "results"):
-            if isinstance(map_data.get(k), list):
-                raw_urls.extend(map_data[k])
-    sitemap_info = osint.get("sitemap") if isinstance(osint.get("sitemap"), dict) else {}
-    for u in (sitemap_info.get("sample_urls") or osint.get("sample_urls") or []):
-        raw_urls.append(u)
+    discovered, to_crawl = _collect_crawl_urls(domain, base_url, map_resp, osint, max_pages)
 
-    for item in raw_urls:
-        cand = item.get("url") if isinstance(item, dict) else str(item)
-        if not cand or not cand.startswith(("http://", "https://")):
-            continue
-        if normalize_domain(cand) == domain and cand not in discovered:
-            discovered.append(cand)
-
-    # Prioritize homepage, money/vs pages, then blog/guides
-    def _prio(u: str) -> tuple[int, int]:
-        pt = classify_page_type(u)
-        order = {"home": 0, "money": 1, "vs": 2, "tool": 3, "blog": 4, "docs": 5, "other": 6}
-        return (order.get(pt, 6), len(u))
-
-    to_crawl = sorted(discovered, key=_prio)[:max_pages]
-
-    # Step 3: Batch scrape pages and extract analyses
     analyzed_pages: list[dict[str, Any]] = []
     for page_url in to_crawl:
         try:
@@ -983,55 +1006,16 @@ def handle_site_crawl_and_links(args: dict[str, Any], **kwargs: Any) -> str:
         pa["page_type"] = classify_page_type(safe_u)
         pa["http_status"] = st or 200
         analyzed_pages.append(pa)
-
         if pid is not None:
-            t_txt = _sanitize(pa.get("title") or pa.get("title_text") or "", max_len=240)
-            store.upsert_crawled_page(
-                pid,
-                safe_u,
-                {
-                    "page_type": pa["page_type"],
-                    "http_status": pa["http_status"],
-                    "raw_html_chars": len(html),
-                    "title_text": t_txt,
-                    "title_chars": len(t_txt),
-                    "title_pixel_est": int(pa.get("title_pixel_est") or _analyzers.estimate_title_px(t_txt)),
-                    "h1_count": int(pa.get("h1_count") or 0),
-                    "h1_text": _sanitize(pa.get("h1") or pa.get("h1_text") or "", max_len=240),
-                    "qa_h2_count": int(pa.get("qa_h2_count") or 0),
-                    "html_table_count": int(pa.get("html_table_count") or pa.get("table_count") or 0),
-                    "word_count": int(pa.get("word_count") or 0),
-                    "canonical_url": pa.get("canonical") or pa.get("canonical_url"),
-                    "is_indexable": bool(pa.get("is_indexable", True)),
-                    "jsonld_types": pa.get("jsonld_types") or [],
-                },
-            )
-            ilinks = pa.get("internal_links") or []
-            if isinstance(ilinks, list):
-                link_dicts = [
-                    x if isinstance(x, dict) else {"target_url": str(x), "anchor_text": ""}
-                    for x in ilinks
-                    if not (isinstance(x, dict) and x.get("in_chrome"))
-                ]
-                store.replace_internal_links(pid, safe_u, link_dicts)
+            _persist_crawled_page_and_links(store, pid, safe_u, html, pa)
 
-    # Step 4: Run deterministic link-graph analysis
     link_graph = _analyzers.analyze_internal_link_graph(analyzed_pages, domain)
-
-    # Update contextual_inlinks and click_depth on crawled_pages
     inlink_counts = link_graph.get("inbound_counts") or {}
     click_depths = link_graph.get("click_depth") or {}
     if pid is not None and isinstance(inlink_counts, dict):
         for target_u, cnt in inlink_counts.items():
             with contextlib.suppress(Exception):
-                store.upsert_crawled_page(
-                    pid,
-                    str(target_u),
-                    {
-                        "contextual_inlinks": int(cnt),
-                        "click_depth": click_depths.get(target_u),
-                    },
-                )
+                store.upsert_crawled_page(pid, str(target_u), {"contextual_inlinks": int(cnt), "click_depth": click_depths.get(target_u)})
 
     return _json_out(
         {
@@ -1055,6 +1039,89 @@ def handle_site_crawl_and_links(args: dict[str, Any], **kwargs: Any) -> str:
 # ----------------------------------------------------------------------
 # 5. seo_check_serp_and_keywords
 # ----------------------------------------------------------------------
+def _check_single_keyword_serp(
+    store: SeoStore,
+    pid: int,
+    domain: str,
+    country: str,
+    serp_tool_id: str,
+    kw_row: dict[str, Any],
+    volume_map: dict[str, dict[str, Any]],
+    force: bool,
+) -> dict[str, Any]:
+    kw = str(kw_row["keyword"])
+    if serp_tool_id == VERIFIED_TREG_TOOLS["serp"]["google_standard"]:
+        params: dict[str, Any] = {"q": kw, "gl": country.lower(), "num": 20}
+    elif serp_tool_id == VERIFIED_TREG_TOOLS["serp"]["google_aio"]:
+        params = {"query": kw, "gl": country.upper(), "pages": 1}
+    elif serp_tool_id == VERIFIED_TREG_TOOLS["serp"]["google_ultra_cheap"]:
+        params = {"q": kw}
+    else:
+        params = {"q": kw, "country": country.lower()}
+    s_resp = _treg.call_treg(
+        serp_tool_id,
+        params,
+        store=store,
+        project_id=pid,
+        cache_ttl_s=0 if force else CACHE_TTLS_S["serp"],
+        force_refresh=force,
+    )
+    own_urls: list[str] = []
+    best_rank: int | None = None
+    best_url: str | None = None
+    top_comps: list[dict[str, Any]] = []
+    for idx, item in enumerate(_extract_rows_list(s_resp), start=1):
+        u = str(item.get("url") or item.get("link") or "").strip()
+        if not u:
+            continue
+        pos = int(item.get("position") or item.get("rank") or idx)
+        item_dom = normalize_domain(u)
+        if item_dom == domain or item_dom.endswith("." + domain):
+            if u not in own_urls:
+                own_urls.append(u)
+            if best_rank is None or pos < best_rank:
+                best_rank, best_url = pos, u
+        elif len(top_comps) < 5:
+            top_comps.append({"rank": pos, "domain": item_dom, "title": _sanitize(item.get("title") or "", 140), "url": u})
+
+    raw_data = _extract_treg_payload(s_resp)
+    paa: list[str] = []
+    has_aio, cited_aio = False, False
+    if isinstance(raw_data, dict):
+        for q_item in raw_data.get("peopleAlsoAsk") or raw_data.get("paa") or raw_data.get("related_questions") or []:
+            q_txt = q_item.get("question") if isinstance(q_item, dict) else str(q_item)
+            if q_txt:
+                paa.append(_sanitize(q_txt, 180))
+        aio_blob = raw_data.get("ai_overview") or raw_data.get("aiOverview")
+        if aio_blob:
+            has_aio = True
+            cited_aio = domain in json.dumps(aio_blob, ensure_ascii=False).lower()
+
+    store.save_serp_snapshot(
+        int(kw_row["id"]),
+        serp_tool_id,
+        rank_position=best_rank,
+        ranking_url=best_url,
+        own_urls_seen=own_urls,
+        has_ai_overview=has_aio,
+        cited_in_aio=cited_aio,
+        paa_questions=paa[:8],
+        top_competitors=top_comps,
+    )
+    return {
+        "keyword": kw,
+        "rank_position": best_rank,
+        "ranking_url": best_url,
+        "own_urls_seen": own_urls,
+        "competing_own_pages": len(own_urls) > 1,
+        "monthly_searches": (volume_map.get(kw) or {}).get("volume") or kw_row.get("search_volume"),
+        "common_google_questions": paa[:5],
+        "top_competitors": top_comps[:3],
+        "ai_summary_shown": has_aio,
+        "featured_in_ai_summary": cited_aio,
+    }
+
+
 def handle_check_serp_and_keywords(args: dict[str, Any], **kwargs: Any) -> str:
     store = get_store()
     proj, ux_mode, _chat_id = _resolve_project_and_mode(store, args, kwargs)
@@ -1066,22 +1133,10 @@ def handle_check_serp_and_keywords(args: dict[str, Any], **kwargs: Any) -> str:
     force = bool(args.get("force_refresh", False))
 
     input_kws = [str(k).strip() for k in (args.get("keywords") or []) if str(k).strip()]
-    saved_kws: list[dict[str, Any]] = []
-    if input_kws:
-        for kw in input_kws[:25]:
-            saved_kws.append(store.upsert_keyword(pid, kw))
-    else:
-        saved_kws = store.list_keywords(pid, limit=20)
-
+    saved_kws = [store.upsert_keyword(pid, kw) for kw in input_kws[:25]] if input_kws else store.list_keywords(pid, limit=20)
     if not saved_kws and not bool(args.get("include_domain_ranked", False)):
-        return _json_out(
-            {
-                "ok": False,
-                "error": "No target keywords saved yet. Pass keywords=[...] or enable include_domain_ranked=true.",
-            }
-        )
+        return _json_out({"ok": False, "error": "No target keywords saved yet. Pass keywords=[...] or enable include_domain_ranked=true."})
 
-    # 1. Flat-batch volume lookup via SE Ranking
     volume_map: dict[str, dict[str, Any]] = {}
     if bool(args.get("include_volume", True)) and saved_kws:
         vol_resp = _treg.call_treg(
@@ -1098,14 +1153,8 @@ def handle_check_serp_and_keywords(args: dict[str, Any], **kwargs: Any) -> str:
                 volume_map[kw_key] = row
                 vol = row.get("volume") or row.get("search_volume")
                 kd = row.get("difficulty") or row.get("keyword_difficulty") or row.get("competition")
-                store.upsert_keyword(
-                    pid,
-                    kw_key,
-                    search_volume=int(vol) if vol is not None else None,
-                    keyword_difficulty=float(kd) if kd is not None else None,
-                )
+                store.upsert_keyword(pid, kw_key, search_volume=int(vol) if vol is not None else None, keyword_difficulty=float(kd) if kd is not None else None)
 
-    # 2. Optional domain ranked keywords discovery
     domain_ranked: list[dict[str, Any]] = []
     if bool(args.get("include_domain_ranked", False)):
         dr_resp = _treg.call_treg(
@@ -1116,18 +1165,16 @@ def handle_check_serp_and_keywords(args: dict[str, Any], **kwargs: Any) -> str:
             cache_ttl_s=0 if force else CACHE_TTLS_S["keywords"],
             force_refresh=force,
         )
-        for row in _extract_rows_list(dr_resp)[:30]:
-            domain_ranked.append(
-                {
-                    "keyword": _sanitize(row.get("keyword") or "", 120),
-                    "position": row.get("position") or row.get("rank"),
-                    "volume": row.get("volume") or row.get("search_volume"),
-                    "url": row.get("url"),
-                }
-            )
+        domain_ranked = [
+            {
+                "keyword": _sanitize(row.get("keyword") or "", 120),
+                "position": row.get("position") or row.get("rank"),
+                "volume": row.get("volume") or row.get("search_volume"),
+                "url": row.get("url"),
+            }
+            for row in _extract_rows_list(dr_resp)[:30]
+        ]
 
-    # 3. Live Google SERP checks per keyword (cap 15 per tool call for speed)
-    provider_choice = str(args.get("serp_provider") or "auto").lower()
     tool_map = {
         "auto": VERIFIED_TREG_TOOLS["serp"]["google_budget"],
         "crawl4ai": VERIFIED_TREG_TOOLS["serp"]["google_budget"],
@@ -1135,96 +1182,11 @@ def handle_check_serp_and_keywords(args: dict[str, Any], **kwargs: Any) -> str:
         "cloro": VERIFIED_TREG_TOOLS["serp"]["google_aio"],
         "litescrape": VERIFIED_TREG_TOOLS["serp"]["google_ultra_cheap"],
     }
-    serp_tool_id = tool_map.get(provider_choice, VERIFIED_TREG_TOOLS["serp"]["google_budget"])
-
-    serp_results: list[dict[str, Any]] = []
-    for kw_row in saved_kws[:15]:
-        kw = str(kw_row["keyword"])
-        if serp_tool_id == VERIFIED_TREG_TOOLS["serp"]["google_standard"]:
-            params: dict[str, Any] = {"q": kw, "gl": country.lower(), "num": 20}
-        elif serp_tool_id == VERIFIED_TREG_TOOLS["serp"]["google_aio"]:
-            params = {"query": kw, "gl": country.upper(), "pages": 1}
-        elif serp_tool_id == VERIFIED_TREG_TOOLS["serp"]["google_ultra_cheap"]:
-            params = {"q": kw}
-        else:
-            # crawl4ai.google.serp.organic
-            params = {"q": kw, "country": country.lower()}
-        s_resp = _treg.call_treg(
-            serp_tool_id,
-            params,
-            store=store,
-            project_id=pid,
-            cache_ttl_s=0 if force else CACHE_TTLS_S["serp"],
-            force_refresh=force,
-        )
-        items = _extract_rows_list(s_resp)
-        own_urls: list[str] = []
-        best_rank: int | None = None
-        best_url: str | None = None
-        top_comps: list[dict[str, Any]] = []
-        for idx, item in enumerate(items, start=1):
-            u = str(item.get("url") or item.get("link") or "").strip()
-            pos = int(item.get("position") or item.get("rank") or idx)
-            if not u:
-                continue
-            item_dom = normalize_domain(u)
-            if item_dom == domain or item_dom.endswith("." + domain):
-                if u not in own_urls:
-                    own_urls.append(u)
-                if best_rank is None or pos < best_rank:
-                    best_rank = pos
-                    best_url = u
-            elif len(top_comps) < 5:
-                top_comps.append(
-                    {
-                        "rank": pos,
-                        "domain": item_dom,
-                        "title": _sanitize(item.get("title") or "", 140),
-                        "url": u,
-                    }
-                )
-
-        raw_data = _extract_treg_payload(s_resp)
-        paa: list[str] = []
-        has_aio = False
-        cited_aio = False
-        if isinstance(raw_data, dict):
-            for q_item in (raw_data.get("peopleAlsoAsk") or raw_data.get("paa") or raw_data.get("related_questions") or []):
-                q_txt = q_item.get("question") if isinstance(q_item, dict) else str(q_item)
-                if q_txt:
-                    paa.append(_sanitize(q_txt, 180))
-            aio_blob = raw_data.get("ai_overview") or raw_data.get("aiOverview")
-            if aio_blob:
-                has_aio = True
-                cited_aio = domain in json.dumps(aio_blob, ensure_ascii=False).lower()
-
-        store.save_serp_snapshot(
-            int(kw_row["id"]),
-            serp_tool_id,
-            rank_position=best_rank,
-            ranking_url=best_url,
-            own_urls_seen=own_urls,
-            has_ai_overview=has_aio,
-            cited_in_aio=cited_aio,
-            paa_questions=paa[:8],
-            top_competitors=top_comps,
-        )
-        serp_results.append(
-            {
-                "keyword": kw,
-                "rank_position": best_rank,
-                "ranking_url": best_url,
-                "own_urls_seen": own_urls,
-                "competing_own_pages": len(own_urls) > 1,
-                "monthly_searches": (volume_map.get(kw) or {}).get("volume") or kw_row.get("search_volume"),
-                "common_google_questions": paa[:5],
-                "top_competitors": top_comps[:3],
-                "ai_summary_shown": has_aio,
-                "featured_in_ai_summary": cited_aio,
-            }
-        )
-
-    cannibalization = store.detect_cannibalization(pid)
+    serp_tool_id = tool_map.get(str(args.get("serp_provider") or "auto").lower(), VERIFIED_TREG_TOOLS["serp"]["google_budget"])
+    serp_results = [
+        _check_single_keyword_serp(store, pid, domain, country, serp_tool_id, kw_row, volume_map, force)
+        for kw_row in saved_kws[:15]
+    ]
     return _json_out(
         {
             "ok": True,
@@ -1232,7 +1194,7 @@ def handle_check_serp_and_keywords(args: dict[str, Any], **kwargs: Any) -> str:
             "ux_mode": ux_mode,
             "keywords_checked": len(serp_results),
             "results": serp_results,
-            "competing_pages_alerts": cannibalization,
+            "competing_pages_alerts": store.detect_cannibalization(pid),
             "domain_ranked_keywords": domain_ranked,
         }
     )
@@ -1241,6 +1203,95 @@ def handle_check_serp_and_keywords(args: dict[str, Any], **kwargs: Any) -> str:
 # ----------------------------------------------------------------------
 # 6. seo_check_ai_visibility
 # ----------------------------------------------------------------------
+def _ai_engine_payload(tool_id: str, prompt_text: str, country: str, lang: str) -> dict[str, Any] | list[dict[str, Any]]:
+    if tool_id in ("cloro.ai-search.chatgpt.scrape", "cloro.ai-search.gemini.scrape", "cloro.bing.serp.ai_mode"):
+        return {"prompt": prompt_text, "country": country, "include": {"markdown": True}}
+    if tool_id == "cloro.google.serp.ai_mode":
+        return {"prompt": prompt_text, "gl": country, "include": {"markdown": True, "googleGoto": True}}
+    if tool_id == "crawl4ai.google.serp.ai_mode":
+        return {"q": prompt_text, "deep": "0"}
+    if tool_id == "litescrape.google.serp.ai_overview":
+        return {"q": prompt_text, "hl": lang, "gl": country.lower()}
+    if tool_id == "dataforseo.ai-optimization-perplexity-llm-responses-live":
+        return [{"user_prompt": prompt_text, "model_name": "sonar", "web_search_country_iso_code": country, "max_output_tokens": 350}]
+    if tool_id == "dataforseo.ai-optimization-claude-llm-responses-live":
+        return [{"user_prompt": prompt_text, "model_name": "claude-sonnet-5-5", "web_search": True, "web_search_country_iso_code": country, "max_output_tokens": 350}]
+    if tool_id == "perplexity.web.answer.fast":
+        return {"preset": "fast", "input": prompt_text, "max_steps": 1, "max_output_tokens": 300}
+    return {"prompt": prompt_text, "country": country}
+
+
+def _score_and_store_ai_probe(
+    store: SeoStore,
+    *,
+    prow: dict[str, Any],
+    eng: str,
+    run_idx: int,
+    answer_text: str,
+    cited_urls: list[str],
+    brand_lower: str,
+    domain_lower: str,
+    confused_aliases: list[str],
+    comp_terms: list[tuple[str, str]],
+    ux_mode: str,
+) -> dict[str, Any]:
+    prompt_txt = str(prow["prompt_text"])
+    clean_answer = _sanitize(answer_text, max_len=3500)
+    ans_low = clean_answer.lower()
+    mentioned = bool(brand_lower in ans_low or domain_lower in ans_low)
+    own_cited = any(domain_lower in u.lower() for u in cited_urls)
+    ghost = bool(own_cited and not mentioned)
+    mention_pos: int | None = None
+    if mentioned:
+        idx_pos = ans_low.find(brand_lower)
+        if idx_pos < 0:
+            idx_pos = ans_low.find(domain_lower)
+        mention_pos = 1 if idx_pos < 280 else (2 if idx_pos < 800 else 3)
+    recommended = bool(mentioned and mention_pos in (1, 2) and not re.search(r"not recommended|avoid|discontinued", ans_low))
+    confused = any(alias in ans_low for alias in confused_aliases)
+    seen_comps = [cname for cname, cdom in comp_terms if cname.lower() in ans_low or cdom.lower() in ans_low]
+    if confused:
+        diag = "wrong_facts"
+    elif recommended:
+        diag = "won"
+    elif ghost:
+        diag = "cited_not_picked"
+    elif mentioned:
+        diag = "named_not_picked"
+    else:
+        diag = "open_ground" if not seen_comps else "not_in_running"
+
+    store.save_aeo_snapshot(
+        int(prow["id"]),
+        eng,
+        run_index=run_idx,
+        brand_mentioned=mentioned,
+        brand_recommended=recommended,
+        own_url_cited=own_cited,
+        ghost_citation=ghost,
+        mention_position=mention_pos,
+        diagnosis_label=diag,
+        brand_confusion_flag=confused,
+        competitors_seen=seen_comps,
+        cited_urls=cited_urls[:12],
+        sanitized_excerpt=clean_answer[:1200],
+    )
+    eng_meta = AI_ENGINES[eng]
+    return {
+        "prompt": prompt_txt,
+        "engine": eng_meta["pro_name"] if ux_mode == "pro" else eng_meta["simple_name"],
+        "brand_mentioned": mentioned,
+        "brand_recommended": recommended,
+        "website_linked": own_cited,
+        "footnote_only_ghost_citation": ghost,
+        "unlinked_mention": bool(mentioned and not own_cited),
+        "brand_mixed_up": confused,
+        "rivals_mentioned": seen_comps,
+        "diagnosis": diag,
+        "excerpt_envelope": _wrap_untrusted(clean_answer[:400], f"ai_{eng}", max_len=450) if clean_answer else "",
+    }
+
+
 def handle_check_ai_visibility(args: dict[str, Any], **kwargs: Any) -> str:
     store = get_store()
     proj, ux_mode, _chat_id = _resolve_project_and_mode(store, args, kwargs)
@@ -1250,21 +1301,14 @@ def handle_check_ai_visibility(args: dict[str, Any], **kwargs: Any) -> str:
     brand_name = str(proj["name"])
     domain = str(proj["domain"])
     brand_facts = proj.get("brand_facts") or {}
-    confused_aliases = [
-        str(x).strip().lower()
-        for x in (brand_facts.get("not_confused_with") or [])
-        if str(x).strip()
-    ]
+    confused_aliases = [str(x).strip().lower() for x in (brand_facts.get("not_confused_with") or []) if str(x).strip()]
     competitors = store.list_competitors(pid)
     comp_terms = [(c["name"], c["domain"]) for c in competitors]
 
-    # Resolve prompts
     input_prompts = [str(p).strip() for p in (args.get("prompts") or []) if str(p).strip()]
     ptype = str(args.get("prompt_type") or "buyer_words")
-    prompt_rows: list[dict[str, Any]] = []
     if input_prompts:
-        for pt in input_prompts[:10]:
-            prompt_rows.append(store.upsert_aeo_prompt(pid, pt, prompt_type=ptype))
+        prompt_rows = [store.upsert_aeo_prompt(pid, pt, prompt_type=ptype) for pt in input_prompts[:10]]
     else:
         prompt_rows = store.list_aeo_prompts(pid)[:8]
         if not prompt_rows:
@@ -1276,75 +1320,33 @@ def handle_check_ai_visibility(args: dict[str, Any], **kwargs: Any) -> str:
             ]
             if competitors:
                 starter.append(f"Best alternatives to {competitors[0]['name']} right now")
-            for idx, pt in enumerate(starter):
-                p_kind = "branded_accuracy" if idx == 2 else "buyer_words"
-                prompt_rows.append(store.upsert_aeo_prompt(pid, pt, prompt_type=p_kind))
+            prompt_rows = [
+                store.upsert_aeo_prompt(pid, pt, prompt_type="branded_accuracy" if idx == 2 else "buyer_words")
+                for idx, pt in enumerate(starter)
+            ]
 
-    engines = [
-        e for e in (args.get("engines") or list(DEFAULT_AI_ENGINES)) if e in AI_ENGINES
-    ] or list(DEFAULT_AI_ENGINES)
+    engines = [e for e in (args.get("engines") or list(DEFAULT_AI_ENGINES)) if e in AI_ENGINES] or list(DEFAULT_AI_ENGINES)
     runs = max(1, min(3, int(args.get("runs_per_prompt") or 1)))
     force = bool(args.get("force_refresh", False))
     ttl = 0 if force else CACHE_TTLS_S["ai_visibility"]
-
-    run_details: list[dict[str, Any]] = []
-    brand_lower = brand_name.lower()
-    domain_lower = domain.lower()
     country = str(proj.get("country_code") or "US").upper()
     lang = str(proj.get("language") or "en").lower()[:2] or "en"
 
-    def _ai_engine_payload(tool_id: str, prompt_text: str) -> dict[str, Any] | list[dict[str, Any]]:
-        if tool_id == "cloro.ai-search.chatgpt.scrape":
-            return {"prompt": prompt_text, "country": country, "include": {"markdown": True}}
-        if tool_id == "cloro.google.serp.ai_mode":
-            return {"prompt": prompt_text, "gl": country, "include": {"markdown": True, "googleGoto": True}}
-        if tool_id == "cloro.ai-search.gemini.scrape":
-            return {"prompt": prompt_text, "country": country, "include": {"markdown": True}}
-        if tool_id == "cloro.bing.serp.ai_mode":
-            return {"prompt": prompt_text, "country": country, "include": {"markdown": True}}
-        if tool_id == "crawl4ai.google.serp.ai_mode":
-            return {"q": prompt_text, "deep": "0"}
-        if tool_id == "litescrape.google.serp.ai_overview":
-            return {"q": prompt_text, "hl": lang, "gl": country.lower()}
-        if tool_id == "dataforseo.ai-optimization-perplexity-llm-responses-live":
-            return [
-                {
-                    "user_prompt": prompt_text,
-                    "model_name": "sonar",
-                    "web_search_country_iso_code": country,
-                    "max_output_tokens": 350,
-                }
-            ]
-        if tool_id == "dataforseo.ai-optimization-claude-llm-responses-live":
-            return [
-                {
-                    "user_prompt": prompt_text,
-                    "model_name": "claude-sonnet-5-5",
-                    "web_search": True,
-                    "web_search_country_iso_code": country,
-                    "max_output_tokens": 350,
-                }
-            ]
-        if tool_id == "perplexity.web.answer.fast":
-            return {"preset": "fast", "input": prompt_text, "max_steps": 1, "max_output_tokens": 300}
-        return {"prompt": prompt_text, "country": country}
-
     from concurrent.futures import ThreadPoolExecutor
 
-    tasks: list[tuple[dict[str, Any], str, int, str, str | None]] = []
-    for prow in prompt_rows[:8]:
-        for eng in engines:
-            meta = AI_ENGINES[eng]
-            for run_idx in range(1, runs + 1):
-                tasks.append((prow, eng, run_idx, meta["primary_tool_id"], meta.get("fallback_tool_id")))
+    tasks = [
+        (prow, eng, run_idx, AI_ENGINES[eng]["primary_tool_id"], AI_ENGINES[eng].get("fallback_tool_id"))
+        for prow in prompt_rows[:8]
+        for eng in engines
+        for run_idx in range(1, runs + 1)
+    ]
 
     def _run_ai_probe(task: tuple[dict[str, Any], str, int, str, str | None]) -> tuple[dict[str, Any], str, int, str, list[str]]:
         prow, eng, run_idx, primary_id, fallback_id = task
         prompt_txt = str(prow["prompt_text"])
-        params = _ai_engine_payload(primary_id, prompt_txt)
         resp = _treg.call_treg(
             primary_id,
-            params,
+            _ai_engine_payload(primary_id, prompt_txt, country, lang),
             store=store,
             project_id=pid,
             cache_ttl_s=ttl if run_idx == 1 else 0,
@@ -1352,10 +1354,9 @@ def handle_check_ai_visibility(args: dict[str, Any], **kwargs: Any) -> str:
         )
         answer_text, cited_urls = _extract_text_from_ai_response(resp)
         if not answer_text and fallback_id:
-            fb_params = _ai_engine_payload(fallback_id, prompt_txt)
             resp = _treg.call_treg(
                 fallback_id,
-                fb_params,
+                _ai_engine_payload(fallback_id, prompt_txt, country, lang),
                 store=store,
                 project_id=pid,
                 cache_ttl_s=ttl if run_idx == 1 else 0,
@@ -1369,79 +1370,23 @@ def handle_check_ai_visibility(args: dict[str, Any], **kwargs: Any) -> str:
         with ThreadPoolExecutor(max_workers=min(6, len(tasks))) as pool:
             probe_results = list(pool.map(_run_ai_probe, tasks))
 
-    for prow, eng, run_idx, answer_text, cited_urls in probe_results:
-                prompt_txt = str(prow["prompt_text"])
-                clean_answer = _sanitize(answer_text, max_len=3500)
-                ans_low = clean_answer.lower()
-                mentioned = bool(brand_lower in ans_low or domain_lower in ans_low)
-                own_cited = any(domain_lower in u.lower() for u in cited_urls)
-                ghost = bool(own_cited and not mentioned)
-                mention_pos: int | None = None
-                if mentioned:
-                    idx_pos = ans_low.find(brand_lower)
-                    if idx_pos < 0:
-                        idx_pos = ans_low.find(domain_lower)
-                    mention_pos = 1 if idx_pos < 280 else (2 if idx_pos < 800 else 3)
-
-                # Recommended heuristic: named in top half without negative qualifier
-                recommended = bool(
-                    mentioned
-                    and mention_pos in (1, 2)
-                    and not re.search(r"not recommended|avoid|discontinued", ans_low)
-                )
-                confused = any(alias in ans_low for alias in confused_aliases)
-                seen_comps = [
-                    cname
-                    for cname, cdom in comp_terms
-                    if cname.lower() in ans_low or cdom.lower() in ans_low
-                ]
-
-                if confused:
-                    diag = "wrong_facts"
-                elif recommended:
-                    diag = "won"
-                elif ghost:
-                    diag = "cited_not_picked"
-                elif mentioned:
-                    diag = "named_not_picked"
-                elif not seen_comps:
-                    diag = "open_ground"
-                else:
-                    diag = "not_in_running"
-
-                store.save_aeo_snapshot(
-                    int(prow["id"]),
-                    eng,
-                    run_index=run_idx,
-                    brand_mentioned=mentioned,
-                    brand_recommended=recommended,
-                    own_url_cited=own_cited,
-                    ghost_citation=ghost,
-                    mention_position=mention_pos,
-                    diagnosis_label=diag,
-                    brand_confusion_flag=confused,
-                    competitors_seen=seen_comps,
-                    cited_urls=cited_urls[:12],
-                    sanitized_excerpt=clean_answer[:1200],
-                )
-                run_details.append(
-                    {
-                        "prompt": prompt_txt,
-                        "engine": meta["pro_name"] if ux_mode == "pro" else meta["simple_name"],
-                        "brand_mentioned": mentioned,
-                        "brand_recommended": recommended,
-                        "website_linked": own_cited,
-                        "footnote_only_ghost_citation": ghost,
-                        "unlinked_mention": bool(mentioned and not own_cited),
-                        "brand_mixed_up": confused,
-                        "rivals_mentioned": seen_comps,
-                        "diagnosis": diag,
-                        "excerpt_envelope": _wrap_untrusted(clean_answer[:400], f"ai_{eng}", max_len=450)
-                        if clean_answer
-                        else "",
-                    }
-                )
-
+    brand_lower, domain_lower = brand_name.lower(), domain.lower()
+    run_details = [
+        _score_and_store_ai_probe(
+            store,
+            prow=prow,
+            eng=eng,
+            run_idx=run_idx,
+            answer_text=answer_text,
+            cited_urls=cited_urls,
+            brand_lower=brand_lower,
+            domain_lower=domain_lower,
+            confused_aliases=confused_aliases,
+            comp_terms=comp_terms,
+            ux_mode=ux_mode,
+        )
+        for prow, eng, run_idx, answer_text, cited_urls in probe_results
+    ]
     summary = store.get_ai_visibility_summary(pid, days=30)
     return _json_out(
         {
@@ -1475,6 +1420,53 @@ def _score_buyer_intent(title: str, body: str) -> int:
     return max(1, min(10, score))
 
 
+def _enrich_top_buyer_threads(
+    store: SeoStore,
+    pid: int,
+    top_threads: list[dict[str, Any]],
+    queries: list[str],
+    ttl: int,
+    *,
+    fetch_reddit_comments: bool,
+    check_google_page1: bool,
+) -> None:
+    if fetch_reddit_comments:
+        reddit_checked = 0
+        for th in top_threads:
+            if th["source_type"] != "reddit" or reddit_checked >= 2:
+                continue
+            c_resp = _treg.call_treg(
+                VERIFIED_TREG_TOOLS["buyer_threads"]["reddit_comments"],
+                {"url": th["source_url"], "limit": 5},
+                store=store,
+                project_id=pid,
+                cache_ttl_s=ttl,
+            )
+            th["top_comments"] = [
+                _sanitize(c.get("body") or c.get("text") or "", 260)
+                for c in _extract_rows_list(c_resp)[:4]
+                if c.get("body") or c.get("text")
+            ]
+            reddit_checked += 1
+    if check_google_page1 and queries:
+        g_resp = _treg.call_treg(
+            VERIFIED_TREG_TOOLS["serp"]["google_ultra_cheap"],
+            {"q": f"{queries[0]} site:reddit.com"},
+            store=store,
+            project_id=pid,
+            cache_ttl_s=CACHE_TTLS_S["serp"],
+        )
+        p1_map = {
+            str(row.get("url") or row.get("link") or "").strip().rstrip("/"): idx
+            for idx, row in enumerate(_extract_rows_list(g_resp)[:10], start=1)
+            if str(row.get("url") or row.get("link") or "").strip()
+        }
+        for th in top_threads:
+            norm_u = th["source_url"].rstrip("/")
+            if norm_u in p1_map:
+                th["google_page1_rank"] = p1_map[norm_u]
+
+
 def handle_scan_buyer_threads(args: dict[str, Any], **kwargs: Any) -> str:
     store = get_store()
     proj, ux_mode, _chat_id = _resolve_project_and_mode(store, args, kwargs)
@@ -1495,13 +1487,9 @@ def handle_scan_buyer_threads(args: dict[str, Any], **kwargs: Any) -> str:
         if comps:
             queries.append(BUYER_QUERY_TEMPLATES[3].format(topic=topic, competitor=comps[0]["name"]))
 
-    sources = [
-        s for s in (args.get("sources") or ["reddit", "x", "hackernews", "youtube"])
-        if s in ("reddit", "x", "youtube", "hackernews")
-    ] or ["reddit"]
+    sources = [s for s in (args.get("sources") or ["reddit", "x", "hackernews", "youtube"]) if s in ("reddit", "x", "youtube", "hackernews")] or ["reddit"]
     max_per = max(2, min(15, int(args.get("max_results_per_source") or 6)))
     ttl = CACHE_TTLS_S["buyer_threads"]
-
     source_tool_map = {
         "reddit": VERIFIED_TREG_TOOLS["buyer_threads"]["reddit_posts"],
         "x": VERIFIED_TREG_TOOLS["buyer_threads"]["x_posts"],
@@ -1511,16 +1499,9 @@ def handle_scan_buyer_threads(args: dict[str, Any], **kwargs: Any) -> str:
 
     found_threads: list[dict[str, Any]] = []
     seen_urls: set[str] = set()
-
     for query in queries[:3]:
         for src in sources:
-            resp = _treg.call_treg(
-                source_tool_map[src],
-                {"query": query, "limit": max_per},
-                store=store,
-                project_id=pid,
-                cache_ttl_s=ttl,
-            )
+            resp = _treg.call_treg(source_tool_map[src], {"query": query, "limit": max_per}, store=store, project_id=pid, cache_ttl_s=ttl)
             for item in _extract_rows_list(resp)[:max_per]:
                 url = str(item.get("url") or item.get("permalink") or item.get("link") or "").strip()
                 if url.startswith("/r/"):
@@ -1529,18 +1510,14 @@ def handle_scan_buyer_threads(args: dict[str, Any], **kwargs: Any) -> str:
                     continue
                 seen_urls.add(url)
                 title = _sanitize(item.get("title") or item.get("text") or query, max_len=240)
-                excerpt = _sanitize(
-                    item.get("selftext") or item.get("body") or item.get("description") or item.get("snippet") or "",
-                    max_len=700,
-                )
-                intent = _score_buyer_intent(title, excerpt)
+                excerpt = _sanitize(item.get("selftext") or item.get("body") or item.get("description") or item.get("snippet") or "", max_len=700)
                 found_threads.append(
                     {
                         "source_type": src,
                         "source_url": url,
                         "title_sanitized": title,
                         "excerpt_sanitized": excerpt,
-                        "intent_score": intent,
+                        "intent_score": _score_buyer_intent(title, excerpt),
                         "google_page1_rank": None,
                         "top_comments": [],
                     }
@@ -1548,46 +1525,15 @@ def handle_scan_buyer_threads(args: dict[str, Any], **kwargs: Any) -> str:
 
     found_threads.sort(key=lambda x: x["intent_score"], reverse=True)
     top_threads = found_threads[:12]
-
-    # Optional: fetch Reddit comments on top 2 threads for authentic context
-    if bool(args.get("fetch_top_reddit_comments", False)):
-        reddit_checked = 0
-        for th in top_threads:
-            if th["source_type"] != "reddit" or reddit_checked >= 2:
-                continue
-            c_resp = _treg.call_treg(
-                VERIFIED_TREG_TOOLS["buyer_threads"]["reddit_comments"],
-                {"url": th["source_url"], "limit": 5},
-                store=store,
-                project_id=pid,
-                cache_ttl_s=ttl,
-            )
-            comments = [
-                _sanitize(c.get("body") or c.get("text") or "", 260)
-                for c in _extract_rows_list(c_resp)[:4]
-                if c.get("body") or c.get("text")
-            ]
-            th["top_comments"] = comments
-            reddit_checked += 1
-
-    # Optional: cross-check on Google SERP to badge Page-1 threads
-    if bool(args.get("check_google_page1", False)) and queries:
-        g_resp = _treg.call_treg(
-            VERIFIED_TREG_TOOLS["serp"]["google_ultra_cheap"],
-            {"q": f"{queries[0]} site:reddit.com"},
-            store=store,
-            project_id=pid,
-            cache_ttl_s=CACHE_TTLS_S["serp"],
-        )
-        p1_map: dict[str, int] = {}
-        for idx, row in enumerate(_extract_rows_list(g_resp)[:10], start=1):
-            u = str(row.get("url") or row.get("link") or "").strip().rstrip("/")
-            if u:
-                p1_map[u] = idx
-        for th in top_threads:
-            norm_u = th["source_url"].rstrip("/")
-            if norm_u in p1_map:
-                th["google_page1_rank"] = p1_map[norm_u]
+    _enrich_top_buyer_threads(
+        store,
+        pid,
+        top_threads,
+        queries,
+        ttl,
+        fetch_reddit_comments=bool(args.get("fetch_top_reddit_comments", False)),
+        check_google_page1=bool(args.get("check_google_page1", False)),
+    )
 
     saved_out: list[dict[str, Any]] = []
     for th in top_threads:
@@ -1607,16 +1553,8 @@ def handle_scan_buyer_threads(args: dict[str, Any], **kwargs: Any) -> str:
                 "url": th["source_url"],
                 "intent_score_1_10": th["intent_score"],
                 "google_page1_rank": th["google_page1_rank"],
-                "thread_envelope": _wrap_untrusted(
-                    f"TITLE: {th['title_sanitized']}\nEXCERPT: {th['excerpt_sanitized']}",
-                    f"{th['source_type']}_thread",
-                    max_len=1000,
-                ),
-                "top_comments_envelope": (
-                    _wrap_untrusted(" | ".join(th["top_comments"]), "reddit_comments", max_len=900)
-                    if th["top_comments"]
-                    else ""
-                ),
+                "thread_envelope": _wrap_untrusted(f"TITLE: {th['title_sanitized']}\nEXCERPT: {th['excerpt_sanitized']}", f"{th['source_type']}_thread", max_len=1000),
+                "top_comments_envelope": _wrap_untrusted(" | ".join(th["top_comments"]), "reddit_comments", max_len=900) if th["top_comments"] else "",
             }
         )
 
@@ -1976,6 +1914,30 @@ def handle_manage_missions(args: dict[str, Any], **kwargs: Any) -> str:
 # ----------------------------------------------------------------------
 # 11. seo_verify_shipped_live
 # ----------------------------------------------------------------------
+def _evaluate_live_check(
+    ctype: str, exp: str, pa: dict[str, Any], html: str, text: str, status: int
+) -> tuple[bool, str, str, str]:
+    title = str(pa.get("title") or pa.get("title_text") or "")
+    h1 = str(pa.get("h1_text") or pa.get("h1") or "")
+    if ctype == "page_live":
+        return True, f"Page is live (HTTP {status}, {int(pa.get('word_count') or 0)} words).", title, h1
+    if ctype == "title_contains":
+        return bool(exp and exp.lower() in title.lower()), f"Live title is '{_sanitize(title, 120)}'.", title, h1
+    if ctype == "h1_contains":
+        return bool(exp and exp.lower() in h1.lower()), f"Live main headline is '{_sanitize(h1, 120)}'.", title, h1
+    if ctype == "link_to":
+        exp_low = exp.lower()
+        link_targets = [str(x.get("target_url") or x.get("url") or "") if isinstance(x, dict) else str(x) for x in (pa.get("internal_links") or [])]
+        ok = bool(exp_low and (any(exp_low in t.lower() for t in link_targets) or exp_low in html.lower()))
+        return ok, f"Checked page links for '{exp}'.", title, h1
+    if ctype == "schema_type":
+        jsonld_types = [str(t).lower() for t in (pa.get("jsonld_types") or [])]
+        return bool(exp and any(exp.lower() in t for t in jsonld_types)), f"Structured labels found: {pa.get('jsonld_types') or []}.", title, h1
+    if ctype == "text_contains":
+        return bool(exp and exp.lower() in f"{text} {html}".lower()), f"Checked live page text for '{exp}'.", title, h1
+    return True, f"Page fetched cleanly (HTTP {status}).", title, h1
+
+
 def _run_live_verification(
     store: SeoStore,
     proj: dict[str, Any] | None,
@@ -1986,9 +1948,7 @@ def _run_live_verification(
     expected: str | None = None,
 ) -> dict[str, Any]:
     rule = (mission or {}).get("verify_rule") or {}
-    target_url = str(
-        url or (mission or {}).get("target_url") or (proj["base_url"] if proj else "")
-    ).strip()
+    target_url = str(url or (mission or {}).get("target_url") or (proj["base_url"] if proj else "")).strip()
     if not target_url:
         return {"verified": False, "reason": "No URL provided to verify."}
     try:
@@ -2000,7 +1960,6 @@ def _run_live_verification(
     ctype = str(check_type or rule.get("check_type") or "page_live").strip().lower()
     exp = str(expected if expected is not None else (rule.get("expected") or "")).strip()
 
-    # Fresh uncached single-URL fetch via litescrape.web.fetch (fallback crawl4ai.web.scrape)
     resp = _treg.call_treg(
         VERIFIED_TREG_TOOLS["fetch"]["raw_or_js"],
         {"url": safe_url, "engine": "curl", "respond_with": "html"},
@@ -2020,7 +1979,6 @@ def _run_live_verification(
             force_refresh=True,
         )
         html, text, status = _extract_html_and_text(resp2)
-
     if not html or (status and int(status) >= 400):
         return {
             "verified": False,
@@ -2030,40 +1988,7 @@ def _run_live_verification(
         }
 
     pa = _analyzers.analyze_page_html(safe_url, html)
-    title = str(pa.get("title") or pa.get("title_text") or "")
-    h1 = str(pa.get("h1_text") or pa.get("h1") or "")
-    jsonld_types = [str(t).lower() for t in (pa.get("jsonld_types") or [])]
-    ilinks = pa.get("internal_links") or []
-
-    verified = False
-    detail = ""
-    if ctype == "page_live":
-        verified = True
-        detail = f"Page is live (HTTP {status}, {int(pa.get('word_count') or 0)} words)."
-    elif ctype == "title_contains":
-        verified = bool(exp and exp.lower() in title.lower())
-        detail = f"Live title is '{_sanitize(title, 120)}'."
-    elif ctype == "h1_contains":
-        verified = bool(exp and exp.lower() in h1.lower())
-        detail = f"Live main headline is '{_sanitize(h1, 120)}'."
-    elif ctype == "link_to":
-        exp_low = exp.lower()
-        link_targets = [
-            str(x.get("target_url") or x.get("url") or "") if isinstance(x, dict) else str(x)
-            for x in ilinks
-        ]
-        verified = bool(exp_low and (any(exp_low in t.lower() for t in link_targets) or exp_low in html.lower()))
-        detail = f"Checked page links for '{exp}'."
-    elif ctype == "schema_type":
-        verified = bool(exp and any(exp.lower() in t for t in jsonld_types))
-        detail = f"Structured labels found: {pa.get('jsonld_types') or []}."
-    elif ctype == "text_contains":
-        blob = f"{text} {html}".lower()
-        verified = bool(exp and exp.lower() in blob)
-        detail = f"Checked live page text for '{exp}'."
-    else:
-        verified = True
-        detail = f"Page fetched cleanly (HTTP {status})."
+    verified, detail, title, h1 = _evaluate_live_check(ctype, exp, pa, html, text, status)
 
     growth_update: dict[str, Any] | None = None
     updated_mission: dict[str, Any] | None = None
@@ -2086,19 +2011,16 @@ def _run_live_verification(
             },
         )
         if verified:
-            if mission:
-                updated_mission = store.mark_mission_verified_live(int(mission["id"]), verification_note=detail)
-            else:
-                ad_hoc = store.create_mission(
-                    pid,
-                    skill_name="live-verified-update",
-                    title=f"Verified live update on {urlparse(safe_url).path or '/'}",
-                    deliverable_md=detail,
-                    target_url=safe_url,
-                    verify_rule={"check_type": ctype, "expected": exp},
-                    status="shipped",
-                )
-                updated_mission = store.mark_mission_verified_live(int(ad_hoc["id"]), verification_note=detail)
+            target_mission = mission or store.create_mission(
+                pid,
+                skill_name="live-verified-update",
+                title=f"Verified live update on {urlparse(safe_url).path or '/'}",
+                deliverable_md=detail,
+                target_url=safe_url,
+                verify_rule={"check_type": ctype, "expected": exp},
+                status="shipped",
+            )
+            updated_mission = store.mark_mission_verified_live(int(target_mission["id"]), verification_note=detail)
             growth_update = compute_growth_score_for_project(store, pid)
 
     return {
@@ -2204,6 +2126,74 @@ def handle_connect_google_oauth(args: dict[str, Any], **kwargs: Any) -> str:
 # ----------------------------------------------------------------------
 # 14. seo_pull_google_telemetry
 # ----------------------------------------------------------------------
+def _pull_gsc_performance(
+    store: SeoStore,
+    *,
+    pid: int,
+    end_user_id: str,
+    gsc_site: str,
+    start_dt: Any,
+    end_dt: Any,
+    ttl: int,
+    force: bool,
+) -> dict[str, Any]:
+    perf_resp = _treg.call_treg(
+        VERIFIED_TREG_TOOLS["google_oauth"]["gsc_performance"],
+        {
+            "siteUrl": gsc_site,
+            "startDate": start_dt.isoformat(),
+            "endDate": end_dt.isoformat(),
+            "dimensions": ["query", "page"],
+            "rowLimit": 50,
+        },
+        store=store,
+        project_id=pid,
+        end_user_id=end_user_id,
+        cache_ttl_s=ttl,
+        force_refresh=force,
+    )
+    rows = _extract_rows_list(perf_resp)
+    low_ctr_wins = [
+        {
+            "query": _sanitize((r.get("keys") or [""])[0], 140),
+            "page": (r.get("keys") or ["", ""])[1] if len(r.get("keys") or []) > 1 else "",
+            "impressions": int(r.get("impressions") or 0),
+            "clicks": int(r.get("clicks") or 0),
+            "ctr_pct": round(float(r.get("ctr") or 0.0) * 100.0, 2),
+            "avg_position": round(float(r.get("position") or 0.0), 1),
+        }
+        for r in rows
+        if int(r.get("impressions") or 0) >= 50 and float(r.get("ctr") or 0.0) < 0.03
+    ][:10]
+    return {
+        "property": gsc_site,
+        "total_clicks": sum(int(r.get("clicks") or 0) for r in rows),
+        "total_impressions": sum(int(r.get("impressions") or 0) for r in rows),
+        "low_click_rate_title_opportunities": low_ctr_wins,
+        "top_rows": rows[:15],
+    }
+
+
+def _discover_gsc_site(
+    store: SeoStore, proj: dict[str, Any], pid: int, end_user_id: str, ttl: int, force: bool
+) -> str:
+    sites_resp = _treg.call_treg(
+        VERIFIED_TREG_TOOLS["google_oauth"]["gsc_sites"],
+        {},
+        store=store,
+        project_id=pid,
+        end_user_id=end_user_id,
+        cache_ttl_s=ttl,
+        force_refresh=force,
+    )
+    for row in _extract_rows_list(sites_resp):
+        s_url = str(row.get("siteUrl") or row.get("site_url") or "")
+        if proj["domain"] in s_url.lower():
+            store.update_project_fields(pid, gsc_site_url=s_url)
+            return s_url
+    return f"sc-domain:{proj['domain']}"
+
+
 def handle_pull_google_telemetry(args: dict[str, Any], **kwargs: Any) -> str:
     store = get_store()
     proj, ux_mode, _chat_id = _resolve_project_and_mode(store, args, kwargs)
@@ -2217,12 +2207,7 @@ def handle_pull_google_telemetry(args: dict[str, Any], **kwargs: Any) -> str:
     ttl = 0 if force else CACHE_TTLS_S["google_oauth"]
 
     status = _treg.check_managed_auth_status(end_user_id)
-    connected = bool(
-        status.get("connected")
-        or status.get("gsc_connected")
-        or status.get("ga4_connected")
-    )
-    if not connected:
+    if not (status.get("connected") or status.get("gsc_connected") or status.get("ga4_connected")):
         return _json_out(
             {
                 "ok": True,
@@ -2242,26 +2227,8 @@ def handle_pull_google_telemetry(args: dict[str, Any], **kwargs: Any) -> str:
     start_dt = end_dt - timedelta(days=days)
     gsc_site = str(args.get("gsc_site_url") or proj.get("gsc_site_url") or "").strip()
     ga4_prop = str(args.get("ga4_property_id") or proj.get("ga4_property_id") or "").strip()
-
-    # Auto-discover GSC site property if not saved yet
     if not gsc_site and report_type in ("overview", "gsc_performance", "gsc_sitemaps", "gsc_url_inspection"):
-        sites_resp = _treg.call_treg(
-            VERIFIED_TREG_TOOLS["google_oauth"]["gsc_sites"],
-            {},
-            store=store,
-            project_id=pid,
-            end_user_id=end_user_id,
-            cache_ttl_s=ttl,
-            force_refresh=force,
-        )
-        for row in _extract_rows_list(sites_resp):
-            s_url = str(row.get("siteUrl") or row.get("site_url") or "")
-            if proj["domain"] in s_url.lower():
-                gsc_site = s_url
-                store.update_project_fields(pid, gsc_site_url=gsc_site)
-                break
-        if not gsc_site:
-            gsc_site = f"sc-domain:{proj['domain']}"
+        gsc_site = _discover_gsc_site(store, proj, pid, end_user_id, ttl, force)
 
     out: dict[str, Any] = {
         "ok": True,
@@ -2271,46 +2238,10 @@ def handle_pull_google_telemetry(args: dict[str, Any], **kwargs: Any) -> str:
         "window_days": days,
         "cost_usd": 0.0,
     }
-
     if report_type in ("overview", "gsc_performance") and gsc_site:
-        perf_resp = _treg.call_treg(
-            VERIFIED_TREG_TOOLS["google_oauth"]["gsc_performance"],
-            {
-                "siteUrl": gsc_site,
-                "startDate": start_dt.isoformat(),
-                "endDate": end_dt.isoformat(),
-                "dimensions": ["query", "page"],
-                "rowLimit": 50,
-            },
-            store=store,
-            project_id=pid,
-            end_user_id=end_user_id,
-            cache_ttl_s=ttl,
-            force_refresh=force,
+        out["search_traffic"] = _pull_gsc_performance(
+            store, pid=pid, end_user_id=end_user_id, gsc_site=gsc_site, start_dt=start_dt, end_dt=end_dt, ttl=ttl, force=force
         )
-        rows = _extract_rows_list(perf_resp)
-        total_clicks = sum(int(r.get("clicks") or 0) for r in rows)
-        total_impr = sum(int(r.get("impressions") or 0) for r in rows)
-        low_ctr_wins = [
-            {
-                "query": _sanitize((r.get("keys") or [""])[0], 140),
-                "page": (r.get("keys") or ["", ""])[1] if len(r.get("keys") or []) > 1 else "",
-                "impressions": int(r.get("impressions") or 0),
-                "clicks": int(r.get("clicks") or 0),
-                "ctr_pct": round(float(r.get("ctr") or 0.0) * 100.0, 2),
-                "avg_position": round(float(r.get("position") or 0.0), 1),
-            }
-            for r in rows
-            if int(r.get("impressions") or 0) >= 50 and float(r.get("ctr") or 0.0) < 0.03
-        ][:10]
-        out["search_traffic"] = {
-            "property": gsc_site,
-            "total_clicks": total_clicks,
-            "total_impressions": total_impr,
-            "low_click_rate_title_opportunities": low_ctr_wins,
-            "top_rows": rows[:15],
-        }
-
     if report_type == "gsc_sitemaps" and gsc_site:
         sm_resp = _treg.call_treg(
             VERIFIED_TREG_TOOLS["google_oauth"]["gsc_sitemaps"],
@@ -2322,7 +2253,6 @@ def handle_pull_google_telemetry(args: dict[str, Any], **kwargs: Any) -> str:
             force_refresh=force,
         )
         out["sitemaps"] = _extract_treg_payload(sm_resp)
-
     if report_type == "gsc_url_inspection" and gsc_site:
         inspect_target = str(args.get("inspect_url") or proj["base_url"])
         insp_resp = _treg.call_treg(
@@ -2335,7 +2265,6 @@ def handle_pull_google_telemetry(args: dict[str, Any], **kwargs: Any) -> str:
             force_refresh=force,
         )
         out["url_inspection"] = _extract_treg_payload(insp_resp)
-
     if report_type in ("overview", "ga4_organic_and_ai") and ga4_prop:
         clean_ga4_id = ga4_prop.removeprefix("properties/").strip()
         ga_resp = _treg.call_treg(

@@ -1038,58 +1038,97 @@ def lint_ai_slop(text: str) -> dict[str, Any]:
     }
 
 
-def score_aeo_readiness(page_analysis: dict[str, Any], raw_text: str = "") -> dict[str, Any]:
-    """Score Answer-Engine citation readiness (0-100) with Plain-English and Pro fixes."""
-    analysis = page_analysis or {}
-    text_source = raw_text or str(analysis.get("body_text_excerpt") or "")
-
-    plain_fixes: list[str] = []
-    pro_fixes: list[str] = []
-
-    # 1. Direct 40-60w answer opening (20 pts)
+def _score_aeo_opening(analysis: dict[str, Any], text_source: str, plain_fixes: list[str], pro_fixes: list[str]) -> int:
     opening_info = analysis.get("direct_answer_opening") or {}
     opening_words = int(opening_info.get("opening_words") or 0)
     if opening_words == 0 and text_source:
         first_para = next((p.strip() for p in re.split(r"\n\s*\n", text_source) if len(p.strip()) >= 40), "")
         opening_words = len(_WORD_RE.findall(first_para))
-
     if 35 <= opening_words <= 70:
-        lead_pts = 20
-    elif 25 <= opening_words <= 110:
-        lead_pts = 14
-        plain_fixes.append(
-            "Tighten your opening paragraph to 40 to 60 words that directly answer what you do and who it helps."
-        )
+        return 20
+    if 25 <= opening_words <= 110:
+        plain_fixes.append("Tighten your opening paragraph to 40 to 60 words that directly answer what you do and who it helps.")
         pro_fixes.append(f"Opening lead is {opening_words}w (sweet spot 40-60w direct answer block).")
-    else:
-        lead_pts = 4 if opening_words > 0 else 0
-        plain_fixes.append(
-            "Add a clear 40 to 60 word summary right at the top of the page so ChatGPT and Google AI can quote you directly."
-        )
-        pro_fixes.append(f"Missing concise direct-answer lead (opening paragraph: {opening_words}w).")
+        return 14
+    plain_fixes.append("Add a clear 40 to 60 word summary right at the top of the page so ChatGPT and Google AI can quote you directly.")
+    pro_fixes.append(f"Missing concise direct-answer lead (opening paragraph: {opening_words}w).")
+    return 4 if opening_words > 0 else 0
 
-    # 2. Q&A headings (20 pts)
+
+def _score_aeo_qa_headings(analysis: dict[str, Any], raw_text: str, plain_fixes: list[str], pro_fixes: list[str]) -> int:
     qa_count = int(analysis.get("qa_h2_count") or 0)
     if qa_count == 0 and raw_text:
         md_headings = re.findall(r"(?m)^#{2,3}\s+(.+)$", raw_text)
         qa_count = sum(1 for h in md_headings if _QA_HEADING_RE.search(h.strip()))
-
     if qa_count >= 3:
-        qa_pts = 20
-    elif qa_count == 2:
-        qa_pts = 14
+        return 20
+    if qa_count == 2:
         plain_fixes.append("Add 1 more question-style subheading answering a common customer objection.")
         pro_fixes.append("Only 2 Q&A H2/H3 headings found (target >= 3).")
-    elif qa_count == 1:
-        qa_pts = 8
+        return 14
+    if qa_count == 1:
         plain_fixes.append("Add 2 more subheadings phrased as real buyer questions with short direct answers.")
         pro_fixes.append("Only 1 Q&A H2/H3 heading found (target >= 3).")
-    else:
-        qa_pts = 0
-        plain_fixes.append("Add 3 subheadings phrased as real buyer questions (like 'How much does it cost?' or 'Who is it best for?').")
-        pro_fixes.append("0 Q&A H2/H3 headings found.")
+        return 8
+    plain_fixes.append("Add 3 subheadings phrased as real buyer questions (like 'How much does it cost?' or 'Who is it best for?').")
+    pro_fixes.append("0 Q&A H2/H3 headings found.")
+    return 0
 
-    # 3. Comparison / pricing HTML table (20 pts)
+
+def _score_aeo_schema(analysis: dict[str, Any], plain_fixes: list[str], pro_fixes: list[str]) -> int:
+    jsonld_types = {str(t) for t in (analysis.get("jsonld_types") or [])}
+    jsonld_errors = list(analysis.get("jsonld_errors") or [])
+    high_value_types = {"FAQPage", "Product", "SoftwareApplication", "Offer", "HowTo", "Organization", "Article", "BlogPosting"}
+    matched_hv = jsonld_types & high_value_types
+    if len(matched_hv) >= 2 and not jsonld_errors:
+        return 20
+    if len(matched_hv) == 1 and not jsonld_errors:
+        plain_fixes.append("Add FAQ or Product details to your page's structured labels so AI tools see your pricing and answers.")
+        pro_fixes.append(f"Only {sorted(matched_hv)} JSON-LD found; add FAQPage / Product / SoftwareApplication.")
+        return 14
+    if jsonld_types and not jsonld_errors:
+        plain_fixes.append("Upgrade your structured business labels with Product, Software, or FAQ details.")
+        pro_fixes.append(f"Generic JSON-LD types only: {sorted(jsonld_types)}.")
+        return 10
+    if jsonld_errors:
+        plain_fixes.append("Fix the formatting error in your page's structured business labels.")
+        pro_fixes.append(f"JSON-LD validation errors: {jsonld_errors[:2]}.")
+    else:
+        plain_fixes.append("Add structured business and FAQ labels so Google and ChatGPT know exactly what you sell.")
+        pro_fixes.append("No JSON-LD schema blocks found.")
+    return 0
+
+
+def _score_aeo_proof(text_source: str, plain_fixes: list[str], pro_fixes: list[str]) -> tuple[int, int]:
+    fact_matches: set[str] = set()
+    for pat in _CONCRETE_FACT_PATTERNS:
+        for m in pat.findall(text_source):
+            fact_matches.add(m.strip().lower())
+    cnt = len(fact_matches)
+    if cnt >= 5:
+        return 20, cnt
+    if cnt >= 3:
+        plain_fixes.append("Add 2 more specific numbers (prices, setup time, or measurable results) to back up your claims.")
+        pro_fixes.append(f"Found {cnt} concrete numeric facts (target >= 5 for high citation density).")
+        return 14, cnt
+    if cnt >= 1:
+        plain_fixes.append("Replace vague claims with concrete numbers like exact pricing, time saved, or benchmark results.")
+        pro_fixes.append(f"Low numeric fact density ({cnt} matches).")
+        return 8, cnt
+    plain_fixes.append("Add concrete numbers (pricing, timelines, limits, or test results) so AI tools have real facts to cite.")
+    pro_fixes.append("0 concrete numeric/pricing/benchmark facts detected in text.")
+    return 0, cnt
+
+
+def score_aeo_readiness(page_analysis: dict[str, Any], raw_text: str = "") -> dict[str, Any]:
+    """Score Answer-Engine citation readiness (0-100) with Plain-English and Pro fixes."""
+    analysis = page_analysis or {}
+    text_source = raw_text or str(analysis.get("body_text_excerpt") or "")
+    plain_fixes: list[str] = []
+    pro_fixes: list[str] = []
+
+    lead_pts = _score_aeo_opening(analysis, text_source, plain_fixes, pro_fixes)
+    qa_pts = _score_aeo_qa_headings(analysis, raw_text, plain_fixes, pro_fixes)
     table_count = int(analysis.get("html_table_count") or 0)
     has_md_table = bool(raw_text and re.search(r"(?m)^\|.+\|\s*\n\|[\s:-]+\|", raw_text))
     if table_count >= 1 or has_md_table:
@@ -1098,57 +1137,10 @@ def score_aeo_readiness(page_analysis: dict[str, Any], raw_text: str = "") -> di
         table_pts = 0
         plain_fixes.append("Add a simple comparison or pricing table so buyers and AI tools can read your facts at a glance.")
         pro_fixes.append("No semantic HTML <table> detected for structured extraction.")
-
-    # 4. Structured labels / JSON-LD (20 pts)
-    jsonld_types = {str(t) for t in (analysis.get("jsonld_types") or [])}
-    jsonld_errors = list(analysis.get("jsonld_errors") or [])
-    high_value_types = {"FAQPage", "Product", "SoftwareApplication", "Offer", "HowTo", "Organization", "Article", "BlogPosting"}
-    matched_hv = jsonld_types & high_value_types
-
-    if len(matched_hv) >= 2 and not jsonld_errors:
-        schema_pts = 20
-    elif len(matched_hv) == 1 and not jsonld_errors:
-        schema_pts = 14
-        plain_fixes.append("Add FAQ or Product details to your page's structured labels so AI tools see your pricing and answers.")
-        pro_fixes.append(f"Only {sorted(matched_hv)} JSON-LD found; add FAQPage / Product / SoftwareApplication.")
-    elif jsonld_types and not jsonld_errors:
-        schema_pts = 10
-        plain_fixes.append("Upgrade your structured business labels with Product, Software, or FAQ details.")
-        pro_fixes.append(f"Generic JSON-LD types only: {sorted(jsonld_types)}.")
-    else:
-        schema_pts = 0
-        if jsonld_errors:
-            plain_fixes.append("Fix the formatting error in your page's structured business labels.")
-            pro_fixes.append(f"JSON-LD validation errors: {jsonld_errors[:2]}.")
-        else:
-            plain_fixes.append("Add structured business and FAQ labels so Google and ChatGPT know exactly what you sell.")
-            pro_fixes.append("No JSON-LD schema blocks found.")
-
-    # 5. Concrete stats, numbers, pricing, benchmarks (20 pts)
-    fact_matches: set[str] = set()
-    for pat in _CONCRETE_FACT_PATTERNS:
-        for m in pat.findall(text_source):
-            fact_matches.add(m.strip().lower())
-    concrete_fact_count = len(fact_matches)
-
-    if concrete_fact_count >= 5:
-        proof_pts = 20
-    elif concrete_fact_count >= 3:
-        proof_pts = 14
-        plain_fixes.append("Add 2 more specific numbers (prices, setup time, or measurable results) to back up your claims.")
-        pro_fixes.append(f"Found {concrete_fact_count} concrete numeric facts (target >= 5 for high citation density).")
-    elif concrete_fact_count >= 1:
-        proof_pts = 8
-        plain_fixes.append("Replace vague claims with concrete numbers like exact pricing, time saved, or benchmark results.")
-        pro_fixes.append(f"Low numeric fact density ({concrete_fact_count} matches).")
-    else:
-        proof_pts = 0
-        plain_fixes.append("Add concrete numbers (pricing, timelines, limits, or test results) so AI tools have real facts to cite.")
-        pro_fixes.append("0 concrete numeric/pricing/benchmark facts detected in text.")
+    schema_pts = _score_aeo_schema(analysis, plain_fixes, pro_fixes)
+    proof_pts, concrete_fact_count = _score_aeo_proof(text_source, plain_fixes, pro_fixes)
 
     total_score = lead_pts + qa_pts + table_pts + schema_pts + proof_pts
-
-    # Crawlability / SSR gate: invisible pages cannot win AI citations
     ssr_issue = bool((analysis.get("ssr_parity") or {}).get("ssr_parity_issue"))
     is_noindex = bool(analysis.get("is_noindex"))
     if is_noindex or ssr_issue:
@@ -1162,7 +1154,6 @@ def score_aeo_readiness(page_analysis: dict[str, Any], raw_text: str = "") -> di
 
     grade_1_10 = max(1, min(10, int(round(total_score / 10.0))))
     status_dot = "🟢" if total_score >= 75 else ("🟡" if total_score >= 50 else "🔴")
-
     return {
         "aeo_score_0_100": total_score,
         "grade_1_10": grade_1_10,
@@ -1203,9 +1194,10 @@ def _url_topic_tokens(url: str, title: str = "") -> set[str]:
     return {w.lower() for w in _WORD_RE.findall(raw) if len(w) >= 3 and w.lower() not in _STOPWORDS}
 
 
-def analyze_internal_link_graph(pages: list[dict[str, Any]], domain: str) -> dict[str, Any]:
-    """Compute contextual internal link graph, orphan/under-linked money pages, and link-routing suggestions."""
-    clean_domain = normalize_domain(domain)
+def _extract_page_links_and_meta(
+    pages: list[dict[str, Any]],
+    clean_domain: str,
+) -> tuple[dict[str, dict[str, Any]], dict[str, list[dict[str, Any]]], Counter[str], Counter[str], Counter[str]]:
     page_meta: dict[str, dict[str, Any]] = {}
     contextual_out: dict[str, list[dict[str, Any]]] = {}
     total_in_counts: Counter[str] = Counter()
@@ -1219,18 +1211,14 @@ def analyze_internal_link_graph(pages: list[dict[str, Any]], domain: str) -> dic
         norm_url = _normalize_page_url(raw_url)
         if clean_domain and normalize_domain(norm_url) != clean_domain:
             continue
-
         links = page.get("internal_links")
         word_count = int(page.get("word_count") or 0)
         title = sanitize_untrusted_text(str(page.get("title") or ""), 200)
-
         if links is None and (page.get("raw_html") or page.get("html")):
             parsed = _parse_single_html(raw_url, str(page.get("raw_html") or page.get("html") or ""))
             links = parsed["internal_links"]
-            if not word_count:
-                word_count = parsed["word_count"]
-            if not title:
-                title = parsed["title"]
+            word_count = word_count or parsed["word_count"]
+            title = title or parsed["title"]
         elif links is None:
             links = page.get("links") or page.get("outlinks") or []
 
@@ -1242,23 +1230,18 @@ def analyze_internal_link_graph(pages: list[dict[str, Any]], domain: str) -> dic
             "page_type": ptype,
             "tokens": _url_topic_tokens(norm_url, title),
         }
-
-        seen_targets_from_source: set[str] = set()
-        seen_ctx_targets_from_source: set[str] = set()
+        seen_all: set[str] = set()
+        seen_ctx: set[str] = set()
         contextual_out[norm_url] = []
-
         for lnk in links or []:
             if isinstance(lnk, str):
-                target_raw = lnk
-                anchor = ""
-                in_chrome = False
+                target_raw, anchor, in_chrome = lnk, "", False
             elif isinstance(lnk, dict):
                 target_raw = str(lnk.get("url") or lnk.get("href") or lnk.get("target_url") or "")
                 anchor = sanitize_untrusted_text(str(lnk.get("anchor") or lnk.get("anchor_text") or ""), 120)
                 in_chrome = bool(lnk.get("in_chrome", False))
             else:
                 continue
-
             if not target_raw:
                 continue
             resolved = urljoin(raw_url, target_raw)
@@ -1267,56 +1250,105 @@ def analyze_internal_link_graph(pages: list[dict[str, Any]], domain: str) -> dic
             target_norm = _normalize_page_url(resolved)
             if target_norm == norm_url:
                 continue
-
-            if target_norm not in seen_targets_from_source:
-                seen_targets_from_source.add(target_norm)
+            if target_norm not in seen_all:
+                seen_all.add(target_norm)
                 total_in_counts[target_norm] += 1
-
             if not in_chrome:
-                if target_norm not in seen_ctx_targets_from_source:
-                    seen_ctx_targets_from_source.add(target_norm)
+                if target_norm not in seen_ctx:
+                    seen_ctx.add(target_norm)
                     contextual_in_counts[target_norm] += 1
                     contextual_out[norm_url].append({"target_url": target_norm, "anchor": anchor})
                 if anchor:
                     anchor_counts[anchor.lower()] += 1
+    return page_meta, contextual_out, total_in_counts, contextual_in_counts, anchor_counts
 
-    # BFS click depth from homepage
+
+def _compute_click_depth(
+    pages: list[dict[str, Any]],
+    page_meta: dict[str, dict[str, Any]],
+    contextual_out: dict[str, list[dict[str, Any]]],
+) -> dict[str, int]:
     homepage = next((u for u, m in page_meta.items() if m["page_type"] == "home"), None)
     if homepage is None and page_meta:
         homepage = min(page_meta.keys(), key=len)
-
-    click_depth: dict[str, int] = {}
-    if homepage:
-        click_depth[homepage] = 0
-        q: deque[str] = deque([homepage])
-        # Build all-link adjacency for click depth
-        adj: dict[str, set[str]] = {u: set() for u in page_meta}
-        for page in pages or []:
-            raw_url = str(page.get("url") or "").strip()
-            if not raw_url:
-                continue
-            src = _normalize_page_url(raw_url)
-            if src not in adj:
-                continue
-            for lnk in page.get("internal_links") or page.get("links") or []:
-                t = lnk if isinstance(lnk, str) else str((lnk or {}).get("url") or (lnk or {}).get("href") or "")
-                if not t:
-                    continue
+    if not homepage:
+        return {}
+    adj: dict[str, set[str]] = {u: set() for u in page_meta}
+    for page in pages or []:
+        raw_url = str(page.get("url") or "").strip()
+        src = _normalize_page_url(raw_url) if raw_url else ""
+        if src not in adj:
+            continue
+        for lnk in page.get("internal_links") or page.get("links") or []:
+            t = lnk if isinstance(lnk, str) else str((lnk or {}).get("url") or (lnk or {}).get("href") or "")
+            if t:
                 tn = _normalize_page_url(urljoin(raw_url, t))
                 if tn in page_meta and tn != src:
                     adj[src].add(tn)
-        for src, edges in contextual_out.items():
-            for edge in edges:
-                if edge["target_url"] in page_meta:
-                    adj.setdefault(src, set()).add(edge["target_url"])
+    for src, edges in contextual_out.items():
+        for edge in edges:
+            if edge["target_url"] in page_meta:
+                adj.setdefault(src, set()).add(edge["target_url"])
+    click_depth: dict[str, int] = {homepage: 0}
+    q: deque[str] = deque([homepage])
+    while q:
+        cur = q.popleft()
+        d = click_depth[cur]
+        for nxt in adj.get(cur, ()):
+            if nxt not in click_depth:
+                click_depth[nxt] = d + 1
+                q.append(nxt)
+    return click_depth
 
-        while q:
-            cur = q.popleft()
-            d = click_depth[cur]
-            for nxt in adj.get(cur, ()):
-                if nxt not in click_depth:
-                    click_depth[nxt] = d + 1
-                    q.append(nxt)
+
+def _recommend_internal_links(
+    underlinked_money_pages: list[dict[str, Any]],
+    info_posts: list[dict[str, Any]],
+    page_meta: dict[str, dict[str, Any]],
+    contextual_out: dict[str, list[dict[str, Any]]],
+) -> list[dict[str, Any]]:
+    recommendations: list[dict[str, Any]] = []
+    for target in underlinked_money_pages[:10]:
+        target_url = target["url"]
+        target_tokens = page_meta[target_url]["tokens"]
+        needed = max(1, 3 - target["contextual_inlinks"])
+        candidates: list[tuple[int, int, dict[str, Any]]] = []
+        for src in info_posts:
+            src_url = src["url"]
+            if src_url == target_url or any(e["target_url"] == target_url for e in contextual_out.get(src_url, [])):
+                continue
+            candidates.append((len(target_tokens & page_meta[src_url]["tokens"]), src["word_count"], src))
+        candidates.sort(key=lambda item: (-item[0], -item[1]))
+        suggested = [
+            {
+                "source_url": src["url"],
+                "source_title": src["title"],
+                "source_word_count": src["word_count"],
+                "topic_overlap": overlap,
+                "suggested_placement": "Add a natural link in the first half of the post pointing readers here.",
+            }
+            for overlap, _, src in candidates[: max(3, needed)]
+        ]
+        if suggested:
+            recommendations.append(
+                {
+                    "target_url": target_url,
+                    "target_title": target["title"],
+                    "target_page_type": target["page_type"],
+                    "current_contextual_inlinks": target["contextual_inlinks"],
+                    "recommended_sources": suggested,
+                }
+            )
+    return recommendations
+
+
+def analyze_internal_link_graph(pages: list[dict[str, Any]], domain: str) -> dict[str, Any]:
+    """Compute contextual internal link graph, orphan/under-linked money pages, and link-routing suggestions."""
+    clean_domain = normalize_domain(domain)
+    page_meta, contextual_out, total_in_counts, contextual_in_counts, anchor_counts = _extract_page_links_and_meta(
+        pages, clean_domain
+    )
+    click_depth = _compute_click_depth(pages, page_meta, contextual_out)
 
     orphan_pages: list[dict[str, Any]] = []
     money_pages: list[dict[str, Any]] = []
@@ -1326,7 +1358,6 @@ def analyze_internal_link_graph(pages: list[dict[str, Any]], domain: str) -> dic
     for u, meta in page_meta.items():
         ctx_in = int(contextual_in_counts.get(u, 0))
         tot_in = int(total_in_counts.get(u, 0))
-        depth = click_depth.get(u)
         summary = {
             "url": u,
             "title": meta["title"],
@@ -1334,7 +1365,7 @@ def analyze_internal_link_graph(pages: list[dict[str, Any]], domain: str) -> dic
             "word_count": meta["word_count"],
             "contextual_inlinks": ctx_in,
             "total_inlinks": tot_in,
-            "click_depth": depth,
+            "click_depth": click_depth.get(u),
         }
         if meta["page_type"] != "home" and ctx_in == 0:
             orphan_pages.append(summary)
@@ -1349,52 +1380,8 @@ def analyze_internal_link_graph(pages: list[dict[str, Any]], domain: str) -> dic
     orphan_pages.sort(key=lambda x: (x["total_inlinks"], x["url"]))
     info_posts.sort(key=lambda x: (-x["word_count"], x["url"]))
 
-    # Recommend top informational posts to route links to under-linked money pages
-    recommendations: list[dict[str, Any]] = []
-    for target in underlinked_money_pages[:10]:
-        target_url = target["url"]
-        target_tokens = page_meta[target_url]["tokens"]
-        needed = max(1, 3 - target["contextual_inlinks"])
-        candidates: list[tuple[int, int, dict[str, Any]]] = []
-
-        for src in info_posts:
-            src_url = src["url"]
-            if src_url == target_url:
-                continue
-            already_links = any(e["target_url"] == target_url for e in contextual_out.get(src_url, []))
-            if already_links:
-                continue
-            overlap = len(target_tokens & page_meta[src_url]["tokens"])
-            candidates.append((overlap, src["word_count"], src))
-
-        candidates.sort(key=lambda item: (-item[0], -item[1]))
-        suggested_sources = [
-            {
-                "source_url": src["url"],
-                "source_title": src["title"],
-                "source_word_count": src["word_count"],
-                "topic_overlap": overlap,
-                "suggested_placement": "Add a natural link in the first half of the post pointing readers here.",
-            }
-            for overlap, _, src in candidates[: max(3, needed)]
-        ]
-        if suggested_sources:
-            recommendations.append(
-                {
-                    "target_url": target_url,
-                    "target_title": target["title"],
-                    "target_page_type": target["page_type"],
-                    "current_contextual_inlinks": target["contextual_inlinks"],
-                    "recommended_sources": suggested_sources,
-                }
-            )
-
-    overused_anchors = [
-        {"anchor": anc, "count": cnt}
-        for anc, cnt in anchor_counts.most_common(15)
-        if cnt > 3
-    ]
-
+    recommendations = _recommend_internal_links(underlinked_money_pages, info_posts, page_meta, contextual_out)
+    overused_anchors = [{"anchor": anc, "count": cnt} for anc, cnt in anchor_counts.most_common(15) if cnt > 3]
     total_edges = sum(len(v) for v in contextual_out.values())
     if underlinked_money_pages:
         plain_summary = (
