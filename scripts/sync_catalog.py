@@ -19,6 +19,7 @@ Usage:
 from __future__ import annotations
 
 import argparse
+import ast
 import hashlib
 import json
 import os
@@ -26,7 +27,6 @@ import re
 import shutil
 import stat
 import string
-import subprocess
 import sys
 from pathlib import Path
 from typing import Any
@@ -802,7 +802,7 @@ def sync_agent(agent: dict[str, Any], profiles_root: Path) -> tuple[bool, int]:
             src_mode = src_file.stat().st_mode
             if src_mode & stat.S_IXUSR or rel_file.parts[0] in ("agent-hooks", "scripts"):
                 if rel_file.suffix in (".py", ".sh"):
-                    os.chmod(dest_file, 0o755)
+                    os.chmod(dest_file, 0o755)  # noqa: S103
 
             copied += 1
 
@@ -846,6 +846,49 @@ def sync_shared_plugins(shared_root: Path) -> int:
     return copied
 
 
+_ADAPTER_SEND_FORBIDDEN_KWARGS = frozenset({"reply_markup", "reply_keyboard", "parse_mode", "blocks"})
+_EXTRA_REPLY_MARKUP_ASSIGN_RE = re.compile(
+    r"""\b(?:extra|kwargs|send_kwargs)\[\s*["']reply_(?:markup|keyboard)["']\s*\]\s*="""
+)
+
+
+def _audit_plugin_adapter_send(rel_posix: str, content: str, errors: list[str]) -> None:
+    """Block passing unsupported kwargs (like reply_markup) into Hermes adapter.send() wrappers."""
+    if not (rel_posix.startswith("for-") and "/plugins/" in rel_posix and rel_posix.endswith(".py")):
+        return
+    if not any(tok in content for tok in ("adapter.send", "orig_send", "_patched_send", "_wrapped_send", "_guarded_send")):
+        return
+    try:
+        tree = ast.parse(content)
+    except SyntaxError as exc:
+        errors.append(f"SYNTAX ERROR at {rel_posix}:{exc.lineno}: {exc.msg}")
+        return
+    for node in ast.walk(tree):
+        if not isinstance(node, ast.Call):
+            continue
+        fn_name = ""
+        if isinstance(node.func, ast.Name):
+            fn_name = node.func.id
+        elif isinstance(node.func, ast.Attribute) and node.func.attr == "send":
+            fn_name = "adapter.send"
+        if fn_name in {"orig", "orig_send", "original_send", "adapter.send"}:
+            for kw in node.keywords:
+                if kw.arg in _ADAPTER_SEND_FORBIDDEN_KWARGS:
+                    errors.append(
+                        f"UNSUPPORTED {fn_name}() kwarg '{kw.arg}' at {rel_posix}:{node.lineno} "
+                        "(attach Telegram keyboards via bot.edit_message_reply_markup instead)"
+                    )
+    lines = content.splitlines()
+    for lineno, line in enumerate(lines, start=1):
+        if _EXTRA_REPLY_MARKUP_ASSIGN_RE.search(line):
+            window = "\n".join(lines[max(0, lineno - 10) : min(len(lines), lineno + 10)])
+            if "bot.send_message" not in window:
+                errors.append(
+                    f"UNSUPPORTED reply_markup/reply_keyboard dict injection into adapter.send kwargs "
+                    f"at {rel_posix}:{lineno}"
+                )
+
+
 def audit_repository(catalog: dict[str, Any], *, require_all_agents: bool = True) -> list[str]:
     """Fail-fast security, secret, hardcoded-path, and completeness audit."""
     errors: list[str] = []
@@ -870,8 +913,8 @@ def audit_repository(catalog: dict[str, Any], *, require_all_agents: bool = True
             cfg = agent_dir / "config.example.yaml"
             if cfg.is_file():
                 cfg_text = cfg.read_text(encoding="utf-8", errors="ignore")
-                if "meta/muse-ember-1.1" not in cfg_text:
-                    errors.append(f"MODEL mismatch in {agent['path']}/config.example.yaml (missing meta/muse-ember-1.1)")
+                if "deepseek/deepseek-v4.1-flash-1214" not in cfg_text:
+                    errors.append(f"MODEL mismatch in {agent['path']}/config.example.yaml (missing deepseek/deepseek-v4.1-flash-1214)")
                 if "anthropic/claude-haiku-5.5" not in cfg_text:
                     errors.append(f"FALLBACK mismatch in {agent['path']}/config.example.yaml (missing anthropic/claude-haiku-5.5)")
 
@@ -942,6 +985,7 @@ def audit_repository(catalog: dict[str, Any], *, require_all_agents: bool = True
                 continue
 
             content = fpath.read_text(encoding="utf-8", errors="ignore")
+            _audit_plugin_adapter_send(rel_posix, content, errors)
             for lineno, line in enumerate(content.splitlines(), start=1):
                 if FORBIDDEN_ROOT_LITERAL in line:
                     errors.append(f"HARDCODED root path at {rel_posix}:{lineno}")
@@ -1021,7 +1065,7 @@ def _compare_i18n_node(
         if len(cand) != len(base):
             errors.append(f"{ctx}: list length mismatch expected={len(base)} got={len(cand)}")
             return
-        for idx, (b_item, c_item) in enumerate(zip(base, cand)):
+        for idx, (b_item, c_item) in enumerate(zip(base, cand, strict=True)):
             _compare_i18n_node(b_item, c_item, ctx=f"{ctx}[{idx}]", loc=loc, errors=errors, prose_stats=prose_stats)
         return
 
@@ -1125,7 +1169,7 @@ def audit_i18n(*, require_all_29: bool = True) -> list[str]:
                     if not isinstance(cand_signs, list) or len(cand_signs) != len(base_signs):
                         errors.append(f"{ctx_root}._sign_labels: expected {len(base_signs)} sign tuples")
                         continue
-                    for idx, (bs, cs) in enumerate(zip(base_signs, cand_signs)):
+                    for idx, (bs, cs) in enumerate(zip(base_signs, cand_signs, strict=True)):
                         if not isinstance(cs, list) or len(cs) != 3:
                             errors.append(f"{ctx_root}._sign_labels[{idx}]: expected [slug, emoji, label]")
                             continue
