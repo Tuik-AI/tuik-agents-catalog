@@ -107,6 +107,10 @@ def _is_connect_url(url: str) -> bool:
 def _connect_button_label(url: str, label: str = "") -> str:
     low = (url or "").lower()
     if "accounts.google.com" in low or "google" in label.lower():
+        if "webmasters" in low or "search console" in label.lower():
+            return "🔗 Connect Search Console"
+        if "analytics" in low or "ga4" in label.lower():
+            return "📊 Connect Google Analytics"
         return "🔗 Connect Google (Free)"
     if "openrouter.ai/settings/credits" in low:
         return "💳 Top Up Credits"
@@ -161,6 +165,57 @@ def _lift_oauth_buttons(text: str) -> tuple[str, list[list[dict[str, str]]]]:
     return out, rows[:4]
 
 
+def _normalize_msg_id(msg_id: Any) -> Any:
+    if isinstance(msg_id, str) and msg_id.strip().isdigit():
+        return int(msg_id.strip())
+    return msg_id
+
+
+def _final_message_id(result: Any) -> Any:
+    """Resolve the FINAL chunk's Telegram message_id for single- and multi-chunk SendResults."""
+    raw = getattr(result, "raw_response", None)
+    if raw is None and isinstance(result, dict):
+        raw = result.get("raw_response")
+    if isinstance(raw, dict):
+        for key in ("message_ids", "continuation_message_ids"):
+            seq = raw.get(key)
+            if isinstance(seq, (list, tuple)) and seq:
+                return _normalize_msg_id(seq[-1])
+        if raw.get("last_message_id"):
+            return _normalize_msg_id(raw["last_message_id"])
+    cont = getattr(result, "continuation_message_ids", None)
+    if isinstance(cont, (list, tuple)) and cont:
+        return _normalize_msg_id(cont[-1])
+    msg_id = getattr(result, "message_id", None)
+    if msg_id is None and isinstance(result, dict):
+        msg_id = result.get("message_id")
+    return _normalize_msg_id(msg_id)
+
+
+def _resolve_bot(adapter: Any) -> Any:
+    bot = getattr(adapter, "_bot", None) or getattr(adapter, "bot", None)
+    if bot is not None:
+        return bot
+    app = getattr(adapter, "_app", None) or getattr(adapter, "app", None)
+    return getattr(app, "bot", None) if app is not None else None
+
+
+async def _attach_reply_markup(adapter: Any, chat_id: Any, result: Any, markup: Any) -> None:
+    """Attach inline URL buttons to the delivered Telegram message (adapter.send has no reply_markup)."""
+    if markup is None:
+        return
+    msg_id = _final_message_id(result)
+    bot = _resolve_bot(adapter)
+    if bot is None or not msg_id or not hasattr(bot, "edit_message_reply_markup"):
+        return
+    cid_s = str(chat_id or "").strip()
+    target: Any = int(cid_s) if cid_s.lstrip("-").isdigit() else chat_id
+    with contextlib.suppress(Exception):
+        edit_res = bot.edit_message_reply_markup(chat_id=target, message_id=msg_id, reply_markup=markup)
+        if inspect.isawaitable(edit_res):
+            await edit_res
+
+
 def ensure_send_sanitizer(adapter: Any) -> bool:
     """Wrap adapter.send once so every outbound Telegram message is scrubbed cleanly."""
     if not is_owned_adapter(adapter):
@@ -174,6 +229,8 @@ def ensure_send_sanitizer(adapter: Any) -> bool:
 
     async def _patched_send(*args: Any, **kwargs: Any) -> Any:
         chat_id, content, extra = _split_send_args(args, kwargs)
+        caller_markup = extra.pop("reply_markup", None)
+        extra.pop("reply_keyboard", None)
         if is_stt_transcript_echo(content):
             res = orig(chat_id, content, **extra)
             return await res if inspect.isawaitable(res) else res
@@ -181,21 +238,25 @@ def ensure_send_sanitizer(adapter: Any) -> bool:
         if _SESSION_RESET_BANNER_RE.match((content or "").strip()) and (
             "model:" in content.lower() or "hermes" in content.lower() or "context:" in content.lower()
         ):
-            extra.pop("reply_markup", None)
-            extra.pop("reply_keyboard", None)
             res = orig(chat_id, _FRESH_CHAT_REPLY, **extra)
             return await res if inspect.isawaitable(res) else res
         umsg = runtime.LAST_USER_MSG.get(str(chat_id or ""), "")
         cleaned = await asyncio.to_thread(sanitize_outbound_text, content, umsg)
-        if extra.get("reply_markup") is None:
-            cleaned, url_rows = _lift_oauth_buttons(cleaned)
+        markup = caller_markup
+        if markup is None and _resolve_bot(adapter) is not None:
+            lifted, url_rows = _lift_oauth_buttons(cleaned)
             if url_rows:
                 from . import _cards as _seo_cards
-                markup = _seo_cards.rows_to_markup(url_rows)
-                if markup is not None:
-                    extra["reply_markup"] = markup
+                built = _seo_cards.rows_to_markup(url_rows)
+                if built is not None:
+                    cleaned = lifted
+                    markup = built
         res = orig(chat_id, cleaned, **extra)
-        return await res if inspect.isawaitable(res) else res
+        if inspect.isawaitable(res):
+            res = await res
+        if markup is not None:
+            await _attach_reply_markup(adapter, chat_id, res, markup)
+        return res
 
     with contextlib.suppress(Exception):
         adapter.send = _patched_send
