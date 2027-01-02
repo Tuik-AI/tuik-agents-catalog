@@ -176,7 +176,7 @@
       "guard_hook": "agent-hooks/guard-tuikbrain.py",
       "model": {
         "provider": "openrouter-everything",
-        "default": "meta/muse-ember-1.1",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "anthropic/claude-haiku-5.5"
       },
       "required_env": [
@@ -231,7 +231,7 @@
       "guard_hook": "agent-hooks/guard-linkedin.py",
       "model": {
         "provider": "openrouter-everything",
-        "default": "meta/muse-ember-1.1",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "anthropic/claude-haiku-5.5"
       },
       "required_env": [
@@ -285,7 +285,7 @@
       "pip_deps": ["Pillow"],
       "model": {
         "provider": "openrouter-everything",
-        "default": "meta/muse-ember-1.1",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "anthropic/claude-haiku-5.5"
       },
       "required_env": [
@@ -340,7 +340,7 @@
       "guard_hook": "agent-hooks/guard-pm.py",
       "model": {
         "provider": "openrouter-everything",
-        "default": "meta/muse-ember-1.1",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "anthropic/claude-haiku-5.5"
       },
       "required_env": [
@@ -380,7 +380,7 @@
       "guard_hook": "agent-hooks/guard-sourcing.py",
       "model": {
         "provider": "openrouter-everything",
-        "default": "meta/muse-ember-1.1",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "anthropic/claude-haiku-5.5"
       },
       "required_env": [
@@ -443,7 +443,7 @@
       "guard_hook": "agent-hooks/guard-recruiter.py",
       "model": {
         "provider": "openrouter-everything",
-        "default": "meta/muse-ember-1.1",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "anthropic/claude-haiku-5.5"
       },
       "required_env": [
@@ -497,7 +497,7 @@
       "pip_deps": ["Pillow"],
       "model": {
         "provider": "openrouter-everything",
-        "default": "meta/muse-ember-1.1",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "anthropic/claude-haiku-5.5"
       },
       "required_env": [
@@ -543,7 +543,7 @@
       "guard_hook": "agent-hooks/guard-parenting.py",
       "model": {
         "provider": "openrouter-everything",
-        "default": "meta/muse-ember-1.1",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "anthropic/claude-haiku-5.5"
       },
       "required_env": [
@@ -581,7 +581,7 @@
       "pip_deps": ["pyswisseph", "beautifulsoup4", "tzdata", "Pillow"],
       "model": {
         "provider": "openrouter-everything",
-        "default": "meta/muse-ember-1.1",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "anthropic/claude-haiku-5.5"
       },
       "required_env": [
@@ -619,7 +619,7 @@
       "guard_hook": "agent-hooks/guard-english-coach.py",
       "model": {
         "provider": "openrouter-everything",
-        "default": "meta/muse-ember-1.1",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "anthropic/claude-haiku-5.5"
       },
       "required_env": [
@@ -659,7 +659,7 @@
       "guard_hook": "agent-hooks/guard-upwork.py",
       "model": {
         "provider": "openrouter-everything",
-        "default": "meta/muse-ember-1.1",
+        "default": "deepseek/deepseek-v4.1-flash-1214",
         "fallback": "anthropic/claude-haiku-5.5"
       },
       "required_env": [

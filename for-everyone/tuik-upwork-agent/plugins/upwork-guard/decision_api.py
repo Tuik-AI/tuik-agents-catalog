@@ -3,7 +3,7 @@
 Evaluates bounded System-1 questions (`noul`, `choice`, `score`, `predicate`) in a single
 ~130 ms prefill pass with zero output tokens (`POST https://openrouter.ai/api/v1/decisions`).
 Provides fast helpers for button selection, mid-run busy message classification, HITL approval
-verification, and Option A semantic leak audit, with graceful fallback to Muse Ember 1.1.
+verification, and Option A semantic leak audit, with graceful fallback to DeepSeek V4.1 Flash (1214).
 """
 
 from __future__ import annotations
@@ -24,7 +24,7 @@ logger = logging.getLogger("upwork_guard.decision_api")
 PROFILE_HOME = Path(__file__).resolve().parents[2]
 OPENROUTER_API_BASE = "https://openrouter.ai/api/v1"
 DEFAULT_DECISION_API_MODEL = "~google/gemini-decision-latest"
-DEFAULT_FALLBACK_MODEL = "meta/muse-ember-1.1"
+DEFAULT_FALLBACK_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 DEFAULT_DECISION_TIMEOUT_S = 4.0
 
 _APPROVE_WORDS = frozenset({
@@ -181,7 +181,7 @@ def call_json_fallback(
     max_tokens: int = 160,
     base_url: str = OPENROUTER_API_BASE,
 ) -> dict[str, Any] | None:
-    """Stdlib HTTPS JSON fallback to Muse Ember 1.1 when Decisions API is unavailable."""
+    """Stdlib HTTPS JSON fallback to DeepSeek V4.1 Flash (1214) when Decisions API is unavailable."""
     if not api_key:
         return None
     target_model = (model or os.environ.get("UPWORK_DECISION_FALLBACK_MODEL") or DEFAULT_FALLBACK_MODEL).strip()

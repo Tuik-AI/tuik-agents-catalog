@@ -36,7 +36,7 @@ from comp_http_utils import get_env_var, is_non_actionable_text  # noqa: E402
 _LOG = logging.getLogger("competitor_tools.button_selector")
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-ROUTER_MODEL = "meta/muse-ember-1.1"
+ROUTER_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 
 _DEFAULT_SELECTOR_LABELS: dict[str, str] = {
     "context_dev": "🔍 Connect Context.dev",

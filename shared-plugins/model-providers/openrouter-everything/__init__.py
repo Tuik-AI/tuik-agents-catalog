@@ -27,7 +27,7 @@ logger = logging.getLogger(__name__)
 
 _PROVIDER_NAME = "openrouter-everything"
 _BASE_URL_DEFAULT = "https://openrouter.ai/api/v1"
-_TEXT_FALLBACK = "meta/muse-ember-1.1"
+_TEXT_FALLBACK = "deepseek/deepseek-v4.1-flash-1214"
 
 
 def _load_module_from_path(module_name: str, path: Path) -> Any | None:

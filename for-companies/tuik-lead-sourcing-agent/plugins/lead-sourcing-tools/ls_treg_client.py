@@ -578,7 +578,7 @@ def _resolve_industry_ids_with_llm(unknown_terms: list[str]) -> list[str]:
 
         client = OpenAI(api_key=api_key, base_url="https://openrouter.ai/api/v1", timeout=8.0, max_retries=0)
         comp = client.beta.chat.completions.parse(
-            model=get_env_var("LEAD_SOURCING_SCORER_MODEL", "meta/muse-ember-1.1"),
+            model=get_env_var("LEAD_SOURCING_SCORER_MODEL", "deepseek/deepseek-v4.1-flash-1214"),
             messages=[
                 {
                     "role": "system",

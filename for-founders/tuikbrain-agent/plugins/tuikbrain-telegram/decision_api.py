@@ -2,7 +2,7 @@
 
 Evaluates bounded System-1 questions (`noul`, `choice`, `score`, `predicate`) in a single
 ~130 ms prefill pass with zero output tokens (`POST https://openrouter.ai/api/v1/decisions`).
-Returns ``None`` on any network/HTTP error so callers fall back silently to Muse Ember 1.1.
+Returns ``None`` on any network/HTTP error so callers fall back silently to DeepSeek V4.1 Flash (1214).
 """
 
 from __future__ import annotations

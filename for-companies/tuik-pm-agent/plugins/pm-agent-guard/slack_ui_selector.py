@@ -25,7 +25,7 @@ logger = logging.getLogger("pm_agent_guard.slack_ui")
 PROFILE_HOME = Path(__file__).resolve().parents[2]
 ENV_FILE = PROFILE_HOME / ".env"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_DECISION_MODEL = "meta/muse-ember-1.1"
+DEFAULT_DECISION_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 LEAK_DECISION_THRESHOLD = 0.70
 
 
@@ -506,7 +506,7 @@ def _tier1_pm_ui_gate(
 
 
 def classify_user_approval_with_llm(user_text: str, preview_summary: str = "") -> str:
-    """Use Gemini Decision (~google/gemini-decision-latest) with Muse Ember 1.1 fallback to classify a user reply."""
+    """Use Gemini Decision (~google/gemini-decision-latest) with DeepSeek V4.1 Flash (1214) fallback to classify a user reply."""
     text = (user_text or "").strip()
     if not text:
         return "other"

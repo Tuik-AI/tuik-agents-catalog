@@ -24,7 +24,7 @@ logger = logging.getLogger("recruiter_guard.slack_ui")
 PROFILE_HOME = Path(__file__).resolve().parents[2]
 ENV_FILE = PROFILE_HOME / ".env"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_DECISION_MODEL = "meta/muse-ember-1.1"
+DEFAULT_DECISION_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 LEAK_DECISION_THRESHOLD = 0.70
 
 

@@ -1,10 +1,10 @@
 providers:
   openrouter-everything:
     models:
-      meta/muse-ember-1.1:
+      deepseek/deepseek-v4.1-flash-1214:
         timeout_seconds: 25
 model:
-  default: meta/muse-ember-1.1
+  default: deepseek/deepseek-v4.1-flash-1214
   provider: openrouter-everything
 _config_version: 59
 plugins:
@@ -28,14 +28,14 @@ plugins:
         daily_target: 10
         nudge_on_first_turn: true
 openrouter_everything:
-  text: meta/muse-ember-1.1
+  text: deepseek/deepseek-v4.1-flash-1214
   decision: ~google/gemini-decision-latest
   stt: openai/whisper-large-v3-turbo
   tts: fish-audio/drama-3
   tts_voice: bf322df2096a46f18c579d0baa36f41d
-  web_search: meta/muse-ember-1.1
+  web_search: deepseek/deepseek-v4.1-flash-1214
   web_search_engine: auto
-  web_fetch: meta/muse-ember-1.1
+  web_fetch: deepseek/deepseek-v4.1-flash-1214
   web_fetch_engine: openrouter
 stt:
   enabled: true
@@ -62,7 +62,7 @@ auxiliary:
     enabled: false
   compression:
     provider: openrouter-everything
-    model: meta/muse-ember-1.1
+    model: deepseek/deepseek-v4.1-flash-1214
     timeout: 30
 compression:
   enabled: true

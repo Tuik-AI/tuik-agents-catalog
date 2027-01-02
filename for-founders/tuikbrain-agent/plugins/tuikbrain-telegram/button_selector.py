@@ -1,4 +1,4 @@
-"""Structured decision router for Tuik Brain Telegram UX (Gemini Decision + Muse Ember 1.1)."""
+"""Structured decision router for Tuik Brain Telegram UX (Gemini Decision + DeepSeek V4.1 Flash (1214))."""
 
 from __future__ import annotations
 
@@ -55,7 +55,7 @@ _PENDING_REPLY_SYSTEM_PROMPT: str = _prompts.PENDING_REPLY_SYSTEM_PROMPT
 _PENDING_LABEL_SYSTEM_PROMPT: str = _prompts.PENDING_LABEL_SYSTEM_PROMPT
 
 _LOG = logging.getLogger("tuikbrain_telegram.button_selector")
-BUTTON_SELECTOR_MODEL = "meta/muse-ember-1.1"
+BUTTON_SELECTOR_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 DEFAULT_TIMEOUT_S = 8.0
 _OPENROUTER_HOST = "openrouter.ai"
 _OPENROUTER_PATH = "/api/v1/chat/completions"
@@ -290,7 +290,7 @@ def _call_haiku_decision_api(
     max_tokens: int = 320,
     timeout_s: float = DEFAULT_TIMEOUT_S,
 ) -> tuple[dict[str, Any] | None, str]:
-    """Call the structured JSON fallback decision model (Muse Ember 1.1)."""
+    """Call the structured JSON fallback decision model (DeepSeek V4.1 Flash (1214))."""
     api_key = _resolve_openrouter_api_key()
     if not api_key:
         return None, "missing_openrouter_key"

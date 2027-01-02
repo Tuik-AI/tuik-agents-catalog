@@ -23,7 +23,7 @@ logger = logging.getLogger("lead_sourcing_tools.intent_engine")
 PROFILE_HOME = Path(__file__).resolve().parents[2]
 ENV_FILE = PROFILE_HOME / ".env"
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_SCORER_MODEL = "meta/muse-ember-1.1"
+DEFAULT_SCORER_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 
 # LinkedIn regional subdomains -> canonical country names
 _LI_SUBDOMAIN_TO_COUNTRY: dict[str, str] = {

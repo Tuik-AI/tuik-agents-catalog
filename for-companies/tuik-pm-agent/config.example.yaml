@@ -1,10 +1,10 @@
 model:
-  default: meta/muse-ember-1.1
+  default: deepseek/deepseek-v4.1-flash-1214
   provider: openrouter-everything
 providers:
   openrouter-everything:
     models:
-      meta/muse-ember-1.1:
+      deepseek/deepseek-v4.1-flash-1214:
         timeout_seconds: 25
   openrouter:
     api_key: ${OPENROUTER_API_KEY}
@@ -12,8 +12,8 @@ fallback_providers:
   - provider: openrouter-everything
     model: anthropic/claude-haiku-5.5
 openrouter_everything:
-  text: meta/muse-ember-1.1
-  web_search: meta/muse-ember-1.1
+  text: deepseek/deepseek-v4.1-flash-1214
+  web_search: deepseek/deepseek-v4.1-flash-1214
   web_search_engine: auto
   stt: openai/whisper-large-v3-turbo
   decision: ~google/gemini-decision-latest
@@ -43,7 +43,7 @@ delegation:
           description: High-craft product writer for full PRDs, specs, and executive briefs.
         - name: fast
           provider: openrouter-everything
-          model: meta/muse-ember-1.1
+          model: deepseek/deepseek-v4.1-flash-1214
           reasoning_effort: high
           description: Fast worker for quick summaries and structured extraction.
 agent:
@@ -103,13 +103,13 @@ lsp:
 auxiliary:
   vision:
     provider: openrouter-everything
-    model: meta/muse-ember-1.1
+    model: deepseek/deepseek-v4.1-flash-1214
     max_tokens: 4096
   background_review:
     enabled: false
   compression:
     provider: openrouter-everything
-    model: meta/muse-ember-1.1
+    model: deepseek/deepseek-v4.1-flash-1214
     timeout: 30
 compression:
   enabled: true

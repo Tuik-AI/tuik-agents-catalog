@@ -1,12 +1,12 @@
 _config_version: 59
 name: tuik-upwork-agent
 model:
-  default: meta/muse-ember-1.1
+  default: deepseek/deepseek-v4.1-flash-1214
   provider: openrouter-everything
 providers:
   openrouter-everything:
     models:
-      meta/muse-ember-1.1:
+      deepseek/deepseek-v4.1-flash-1214:
         timeout_seconds: 25
   openrouter:
     api_key: ${OPENROUTER_API_KEY}
@@ -14,10 +14,10 @@ fallback_providers:
   - provider: openrouter-everything
     model: anthropic/claude-haiku-5.5
 openrouter_everything:
-  text: meta/muse-ember-1.1
-  web_search: meta/muse-ember-1.1
+  text: deepseek/deepseek-v4.1-flash-1214
+  web_search: deepseek/deepseek-v4.1-flash-1214
   web_search_engine: auto
-  web_fetch: meta/muse-ember-1.1
+  web_fetch: deepseek/deepseek-v4.1-flash-1214
   web_fetch_engine: openrouter
   decision: ~google/gemini-decision-latest
   stt: openai/whisper-large-v3-turbo
@@ -31,13 +31,13 @@ voice:
 auxiliary:
   vision:
     provider: openrouter-everything
-    model: meta/muse-ember-1.1
+    model: deepseek/deepseek-v4.1-flash-1214
     max_tokens: 4096
   background_review:
     enabled: false
   compression:
     provider: openrouter-everything
-    model: meta/muse-ember-1.1
+    model: deepseek/deepseek-v4.1-flash-1214
     timeout: 30
 prompt_caching:
   cache_ttl: 5m
@@ -195,7 +195,7 @@ delegation:
         - name: fast
           description: Fast helper for summarizing peer reviews, meeting transcripts, or job lists.
           provider: openrouter-everything
-          model: meta/muse-ember-1.1
+          model: deepseek/deepseek-v4.1-flash-1214
           reasoning_effort: high
       default: writer
 mcp_servers:

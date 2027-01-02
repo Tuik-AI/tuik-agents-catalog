@@ -17,13 +17,13 @@ Want your Hermes agent to search the web, create images, generate speech and mor
 
 ## 📦 Default models and tools
 
-You can change each model. The search and fetch defaults use Muse Ember 1.1 to call OpenRouter's server tools.
+You can change each model. The search and fetch defaults use DeepSeek V4.1 Flash (1214) to call OpenRouter's server tools.
 
 | Capability | Hermes surface | Default model or tool | OpenRouter endpoint |
 | --- | --- | --- | --- |
-| Text setting | `text` | `meta/muse-ember-1.1` | `POST /api/v1/chat/completions` |
-| Web search | `web_search` provider | `openrouter:web_search`, Muse Ember 1.1, `engine=auto` | `POST /api/v1/chat/completions` |
-| Web fetch | `web_extract` provider | `openrouter:web_fetch`, Muse Ember 1.1, `engine=openrouter` | `POST /api/v1/chat/completions` |
+| Text setting | `text` | `deepseek/deepseek-v4.1-flash-1214` | `POST /api/v1/chat/completions` |
+| Web search | `web_search` provider | `openrouter:web_search`, DeepSeek V4.1 Flash (1214), `engine=auto` | `POST /api/v1/chat/completions` |
+| Web fetch | `web_extract` provider | `openrouter:web_fetch`, DeepSeek V4.1 Flash (1214), `engine=openrouter` | `POST /api/v1/chat/completions` |
 | Image generation | `image_generate` provider | `google/gemini-nano-banana-2.1` | `POST /api/v1/chat/completions` or `POST /api/v1/images/generations` |
 | Video generation | `video_generate` provider | `alibaba/wan-3.0-prime` | `POST /api/v1/videos` |
 | Text to speech | `text_to_speech` provider | `fish-audio/drama-3` | `POST /api/v1/audio/speech` |

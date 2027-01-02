@@ -42,8 +42,8 @@ from rc_http_utils import (
 logger = logging.getLogger("recruiter_tools.doc_parser")
 
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_EXTRACT_MODEL = "meta/muse-ember-1.1"
-DEFAULT_VISION_MODEL = "meta/muse-ember-1.1"
+DEFAULT_EXTRACT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
+DEFAULT_VISION_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 
 ALLOWED_DOC_ROOTS = tuple(
     os.path.realpath(str(PROFILE_DIR / d))

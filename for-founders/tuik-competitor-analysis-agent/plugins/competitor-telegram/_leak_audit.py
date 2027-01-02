@@ -22,7 +22,7 @@ logger = logging.getLogger("competitor_telegram.leak_audit")
 
 PROFILE_DIR = Path(__file__).resolve().parents[2]
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_AUDIT_MODEL = "meta/muse-ember-1.1"
+DEFAULT_AUDIT_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 LEAK_DECISION_THRESHOLD = 0.70
 _MAX_AUDIT_RESPONSE_BYTES = 65_536
 

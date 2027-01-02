@@ -2,7 +2,7 @@
 
 Instead of hardcoding brittle stage flags or regexes that misfire on async turns,
 hook pitches, image concept approvals, or open questions, this module uses OpenRouter's
-Decisions API (with a fast structured JSON fallback on ``meta/muse-ember-1.1``)
+Decisions API (with a fast structured JSON fallback on ``deepseek/deepseek-v4.1-flash-1214``)
 to inspect the actual outgoing Telegram message + user request + tools used in this reply
 and return ONLY the contextually appropriate inline buttons from the verified callback
 catalog (hard-capped at 4 buttons total), or an empty list when no buttons fit.
@@ -39,7 +39,7 @@ from pydantic import BaseModel, Field
 
 _LOG = logging.getLogger("linkedin_tools.button_selector")
 OPENROUTER_BASE_URL = "https://openrouter.ai/api/v1"
-DEFAULT_BUTTON_MODEL = "meta/muse-ember-1.1"
+DEFAULT_BUTTON_MODEL = "deepseek/deepseek-v4.1-flash-1214"
 MAX_INLINE_BUTTONS = 4
 _BUTTON_CLIENTS: dict[tuple[str, float], Any] = {}
 
@@ -376,7 +376,7 @@ def _select_buttons_with_decision_api(
         return None, ""
     mode = _decision_api.choice_value(answers, "mode", default="none")
     if mode == "custom":
-        # Rare custom row layout: let Muse Ember 1.1 select exact custom callback subset.
+        # Rare custom row layout: let DeepSeek V4.1 Flash (1214) select exact custom callback subset.
         return None, ""
     return (
         {
