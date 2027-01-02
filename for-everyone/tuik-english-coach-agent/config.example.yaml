@@ -9,16 +9,16 @@ model:
 _config_version: 59
 plugins:
   enabled:
-    - tuik-ops-commands
-    - openrouter-everything
-    - coach-tools
-    - lingua
+  - tuik-ops-commands
+  - openrouter-everything
+  - coach-tools
+  - lingua
   disabled:
-    - google
-    - hermes-mobile-app-connector
-    - homeassistant
-    - qqbot
-    - weixin
+  - google
+  - hermes-mobile-app-connector
+  - homeassistant
+  - qqbot
+  - weixin
   isolation: in_process
   entries:
     coach-tools:
@@ -55,8 +55,8 @@ voice:
   concise_responses: true
   instructions: "Always reply in English only, at the learner's level, in the learner's chosen British or American English. Sound warm, encouraging, and natural. Speak clearly and a little slowly."
 fallback_providers:
-  - provider: openrouter-everything
-    model: anthropic/claude-haiku-5.5
+- provider: openrouter-everything
+  model: anthropic/claude-haiku-5.5
 auxiliary:
   background_review:
     enabled: false
@@ -82,7 +82,7 @@ security:
   allow_lazy_installs: false
   protected_instruction_files: true
   protected_instruction_extra_patterns:
-    - SKILL.md
+  - SKILL.md
 command_allowlist: []
 lsp:
   enabled: false
@@ -102,50 +102,50 @@ skills:
   project_discovery: false
   guard_agent_created: false
   allowed_skills:
-    - learner-setup
-    - cefr-levels
-    - british-and-american
-    - corrections-and-feedback
-    - practice-sessions
+  - learner-setup
+  - cefr-levels
+  - british-and-american
+  - corrections-and-feedback
+  - practice-sessions
   disabled:
-    - hermes-agent
-    - autonomous-ai-agents
-    - lingua:lingua-learning
+  - hermes-agent
+  - autonomous-ai-agents
+  - lingua:lingua-learning
 agent:
   environment_probe: false
   environment_hint: Dedicated exclusively to coaching one learner in English (British or American, CEFR levels A1 to C2) by text and voice notes in a warm, witty, peer-level, human-sounding tone with natural phrases and follow-up questions. Never use em dashes, en dashes, or semicolons. Replies are always in English only. Never generates images.
   disabled_toolsets:
-    - browser
-    - clarify
-    - code_execution
-    - coding
-    - computer_use
-    - connections
-    - cronjob
-    - delegation
-    - desktop_ui
-    - file
-    - image_gen
-    - kanban
-    - memory
-    - onboarding
-    - project
-    - terminal
-    - todo
-    - video
-    - video_gen
-    - vision
-    - x_search
+  - browser
+  - clarify
+  - code_execution
+  - coding
+  - computer_use
+  - connections
+  - cronjob
+  - delegation
+  - desktop_ui
+  - file
+  - image_gen
+  - kanban
+  - memory
+  - onboarding
+  - project
+  - terminal
+  - todo
+  - video
+  - video_gen
+  - vision
+  - x_search
   reasoning_effort: medium
 delegation:
   reasoning_effort: high
 name: tuik-english-coach-agent
 hooks:
   pre_tool_call:
-    - matcher: .*
-      command: __HERMES_PROFILE_DIR__/agent-hooks/guard-english-coach.py
-      timeout: 10
-      fail_closed: true
+  - matcher: .*
+    command: __HERMES_PROFILE_DIR__/agent-hooks/guard-english-coach.py
+    timeout: 10
+    fail_closed: true
 hooks_auto_accept: true
 curator:
   enabled: false
@@ -154,7 +154,7 @@ cron:
 tools:
   tool_search:
     defer:
-      - session_search
+    - session_search
     enabled: false
 tool_loop_guardrails:
   warnings_enabled: true
@@ -169,19 +169,21 @@ tool_loop_guardrails:
     idempotent_no_progress: 5
 platform_toolsets:
   cli:
-    - coach_tools
-    - lingua
-    - session_search
-    - skills
-    - tts
-    - web
+  - coach_tools
+  - lingua
+  - session_search
+  - skills
+  - tts
+  - web
+  - tuik_ops
   telegram:
-    - coach_tools
-    - lingua
-    - session_search
-    - skills
-    - tts
-    - web
+  - coach_tools
+  - lingua
+  - session_search
+  - skills
+  - tts
+  - web
+  - tuik_ops
 display:
   personality: concise
   suppress_warning_notifications: true
@@ -209,10 +211,11 @@ gateway:
   strict: true
   trust_recent_files: false
   media_delivery_allow_dirs:
-    - __HERMES_PROFILE_DIR__/audio_cache
-    - __HERMES_PROFILE_DIR__/cache/audio
-    - __HERMES_PROFILE_DIR__/cache/tts
-    - __HERMES_PROFILE_DIR__/workspace/audio
+  - __HERMES_PROFILE_DIR__/audio_cache
+  - __HERMES_PROFILE_DIR__/cache/audio
+  - __HERMES_PROFILE_DIR__/cache/tts
+  - __HERMES_PROFILE_DIR__/workspace/audio
+  - __HERMES_PROFILE_DIR__/cache/exports
 platforms:
   telegram:
     bot_name: English Coach
@@ -222,11 +225,25 @@ platforms:
       disable_link_previews: true
       allow_admin_from: []
       user_allowed_commands:
+      - new
+      - reset
+      - stop
+      - start
+      - help
+      - level
+      - dialect
+      - practice
+      - quiz
+      - words
+      - progress
+      - credits
+      - billing
+      - keys
+      command_menu:
+        priority_mode: replace
+        max_commands: 11
+        priority:
         - new
-        - reset
-        - stop
-        - start
-        - help
         - level
         - dialect
         - practice
@@ -234,21 +251,7 @@ platforms:
         - words
         - progress
         - credits
-        - billing
         - keys
-      command_menu:
-        priority_mode: replace
-        max_commands: 11
-        priority:
-          - new
-          - level
-          - dialect
-          - practice
-          - quiz
-          - words
-          - progress
-          - credits
-          - keys
-          - help
+        - help
 web:
   backend: openrouter-everything

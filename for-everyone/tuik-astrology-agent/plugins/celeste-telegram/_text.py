@@ -43,9 +43,9 @@ _WORKSPACE_SETTINGS_RE = re.compile(
 )
 _SAFE_MEDIA_ROOTS = tuple(
     (PROFILE_DIR / sub).resolve()
-    for sub in ("image_cache", "cache/images", "cache/generated/images", "cache/vision")
+    for sub in ("image_cache", "cache/images", "cache/generated/images", "cache/vision", "cache/exports")
 )
-_SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
+_SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".md", ".txt", ".csv", ".json"})
 _DENIED_MEDIA_NAMES = frozenset({
     ".env", "config.yaml", "config.example.yaml", "auth.json", "state.db", "astro.db",
     "soul.md", "jobs.json", "guard-astrology.py", "guard-celeste.py",

@@ -208,6 +208,7 @@ platform_toolsets:
   - skills
   - vision
   - web
+  - tuik_ops
   telegram:
   - parenting_tools
   - cronjob
@@ -215,6 +216,7 @@ platform_toolsets:
   - skills
   - vision
   - web
+  - tuik_ops
 display:
   personality: nina
   streaming: false
@@ -242,6 +244,7 @@ gateway:
   - __HERMES_PROFILE_DIR__/cache/images
   - __HERMES_PROFILE_DIR__/cache/vision
   - __HERMES_PROFILE_DIR__/cache/documents
+  - __HERMES_PROFILE_DIR__/cache/exports
 platforms:
   telegram:
     bot_name: Parenting Agent

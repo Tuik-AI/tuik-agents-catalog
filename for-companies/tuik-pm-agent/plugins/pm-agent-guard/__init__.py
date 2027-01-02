@@ -86,6 +86,7 @@ NOTION_MCP_ALL_TOOLS = NOTION_MCP_READ_TOOLS | NOTION_MCP_WRITE_TOOLS
 CRON_TOOLS = frozenset({"cronjob_manage", "cronjob", "schedule_cronjob", "remove_cronjob"})
 
 ALLOWED_TOOLS = frozenset({
+    "tuik_export_file",
     "get_bug_routing",
     "skill_view",
     "send_message",

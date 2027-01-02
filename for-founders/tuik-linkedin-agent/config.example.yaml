@@ -10,10 +10,10 @@ model:
 _config_version: 57
 plugins:
   enabled:
-    - tuik-ops-commands
-    - openrouter-everything
-    - linkedin-tools
-    - linkedin-telegram
+  - tuik-ops-commands
+  - openrouter-everything
+  - linkedin-tools
+  - linkedin-telegram
   disabled: []
   isolation: in_process
   # Button taps re-enter the conversation via ctx.inject_message() (the supported plugin turn
@@ -41,8 +41,8 @@ image_gen:
   provider: openrouter-everything
   model: black-forest-labs/flux-3-1-image
 fallback_providers:
-  - provider: openrouter-everything
-    model: anthropic/claude-haiku-5.5
+- provider: openrouter-everything
+  model: anthropic/claude-haiku-5.5
 # LinkedIn posts, articles, rewrites, comments, and replies run on the Gemini Neon writer subagent
 # via advanced-delegation (model_map) with `writer` as default route.
 delegation:
@@ -58,22 +58,22 @@ delegation:
   orchestrator_enabled: true
   subagent_auto_approve: false
   default_toolsets:
-    - skills
-    - linkedin_tools
-    - web
+  - skills
+  - linkedin_tools
+  - web
   backends:
     model_map:
       options:
-        - name: writer
-          description: High-craft LinkedIn writer for posts, articles, rewrites, humanize passes, comments, replies, repurposing, and profile copy.
-          provider: openrouter-everything
-          model: google/gemini-4-neon
-          reasoning_effort: high
-        - name: fast
-          description: Fast helper for lightweight trend summaries or quick multi-post extraction (not final LinkedIn copy).
-          provider: openrouter-everything
-          model: deepseek/deepseek-v4.1-flash-1214
-          reasoning_effort: high
+      - name: writer
+        description: High-craft LinkedIn writer for posts, articles, rewrites, humanize passes, comments, replies, repurposing, and profile copy.
+        provider: openrouter-everything
+        model: google/gemini-4-neon
+        reasoning_effort: high
+      - name: fast
+        description: Fast helper for lightweight trend summaries or quick multi-post extraction (not final LinkedIn copy).
+        provider: openrouter-everything
+        model: deepseek/deepseek-v4.1-flash-1214
+        reasoning_effort: high
       default: writer
 auxiliary:
   vision:
@@ -103,9 +103,11 @@ security:
   redact_secrets: true
   allow_lazy_installs: false
   protected_instruction_extra_patterns:
-    - SKILL.md
+  - SKILL.md
 gateway:
   strict: true
+  media_delivery_allow_dirs:
+  - __HERMES_PROFILE_DIR__/cache/exports
 command_allowlist: []
 lsp:
   enabled: false
@@ -122,51 +124,51 @@ skills:
   template_vars: false
   inline_shell: false
   allowed_skills:
-    - anti-ai-slop-writing
-    - linkedin-post-writer
-    - linkedin-humanizer
-    - linkedin-interviewer
-    - linkedin-comment-drafter
-    - linkedin-reply-handler
-    - linkedin-hook-extractor
-    - linkedin-content-planner
-    - linkedin-engager-analytics
-    - linkedin-profile-optimizer
-    - linkedin-repurposer
-    - linkedin-thread-monitor
-    - linkedin-employee-advocacy
-    - linkedin-image-creator
-    - linkedin-infographic
+  - anti-ai-slop-writing
+  - linkedin-post-writer
+  - linkedin-humanizer
+  - linkedin-interviewer
+  - linkedin-comment-drafter
+  - linkedin-reply-handler
+  - linkedin-hook-extractor
+  - linkedin-content-planner
+  - linkedin-engager-analytics
+  - linkedin-profile-optimizer
+  - linkedin-repurposer
+  - linkedin-thread-monitor
+  - linkedin-employee-advocacy
+  - linkedin-image-creator
+  - linkedin-infographic
   disabled:
-    - hermes-agent
+  - hermes-agent
 agent:
   reasoning_effort: medium
   environment_hint: Dedicated exclusively to creating, humanizing, researching, illustrating, and publishing LinkedIn content in the user's own writing voice.
   disabled_toolsets:
-    - delegation
-    - browser
-    - code_execution
-    - computer_use
-    - connections
-    - desktop_ui
-    - file
-    - kanban
-    - memory
-    - onboarding
-    - project
-    - terminal
-    - todo
-    - tts
-    - video
-    - video_gen
-    - x_search
+  - delegation
+  - browser
+  - code_execution
+  - computer_use
+  - connections
+  - desktop_ui
+  - file
+  - kanban
+  - memory
+  - onboarding
+  - project
+  - terminal
+  - todo
+  - tts
+  - video
+  - video_gen
+  - x_search
 name: tuik-linkedin-agent
 hooks:
   pre_tool_call:
-    - matcher: .*
-      command: __HERMES_PROFILE_DIR__/agent-hooks/guard-linkedin.py
-      timeout: 10
-      fail_closed: true
+  - matcher: .*
+    command: __HERMES_PROFILE_DIR__/agent-hooks/guard-linkedin.py
+    timeout: 10
+    fail_closed: true
 hooks_auto_accept: true
 curator:
   enabled: false
@@ -188,23 +190,25 @@ tool_loop_guardrails:
     idempotent_no_progress: 5
 platform_toolsets:
   cli:
-    - clarify
-    - cronjob
-    - image_gen
-    - linkedin_tools
-    - session_search
-    - skills
-    - vision
-    - web
+  - clarify
+  - cronjob
+  - image_gen
+  - linkedin_tools
+  - session_search
+  - skills
+  - vision
+  - web
+  - tuik_ops
   telegram:
-    - clarify
-    - cronjob
-    - image_gen
-    - linkedin_tools
-    - session_search
-    - skills
-    - vision
-    - web
+  - clarify
+  - cronjob
+  - image_gen
+  - linkedin_tools
+  - session_search
+  - skills
+  - vision
+  - web
+  - tuik_ops
 display:
   personality: concise
   suppress_warning_notifications: true
@@ -229,43 +233,43 @@ platforms:
       disable_link_previews: true
       allow_admin_from: []
       user_allowed_commands:
-        - new
-        - reset
-        - stop
-        - start
-        - help
-        - style
-        - drafts
-        - connect
-        - ideas
-        - reminders
-        - credits
-        - billing
-        - keys
+      - new
+      - reset
+      - stop
+      - start
+      - help
+      - style
+      - drafts
+      - connect
+      - ideas
+      - reminders
+      - credits
+      - billing
+      - keys
       group_user_allowed_commands:
-        - new
-        - reset
-        - stop
-        - start
-        - help
-        - style
-        - drafts
-        - connect
-        - ideas
-        - reminders
-        - credits
-        - billing
-        - keys
+      - new
+      - reset
+      - stop
+      - start
+      - help
+      - style
+      - drafts
+      - connect
+      - ideas
+      - reminders
+      - credits
+      - billing
+      - keys
       command_menu:
         priority_mode: replace
         max_commands: 9
         priority:
-          - new
-          - style
-          - ideas
-          - drafts
-          - connect
-          - reminders
-          - credits
-          - keys
-          - help
+        - new
+        - style
+        - ideas
+        - drafts
+        - connect
+        - reminders
+        - credits
+        - keys
+        - help

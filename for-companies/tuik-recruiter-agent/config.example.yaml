@@ -30,6 +30,7 @@ toolsets:
 - cronjob
 - delegation
 - recruiter_tools
+- tuik_ops
 delegation:
   backend: model_map
   reasoning_effort: high
@@ -200,6 +201,7 @@ gateway:
   strict: true
   media_delivery_allow_dirs:
   - __HERMES_PROFILE_DIR__/workspace/exports
+  - __HERMES_PROFILE_DIR__/cache/exports
   trust_recent_files: true
   trust_recent_files_seconds: 600
   thread_sessions_per_user: true
@@ -233,6 +235,7 @@ platform_toolsets:
   - cronjob
   - delegation
   - recruiter_tools
+  - tuik_ops
   slack:
   - skills
   - vision
@@ -241,6 +244,7 @@ platform_toolsets:
   - cronjob
   - delegation
   - recruiter_tools
+  - tuik_ops
   telegram:
   - skills
   - vision
@@ -249,6 +253,7 @@ platform_toolsets:
   - cronjob
   - delegation
   - recruiter_tools
+  - tuik_ops
 platforms:
   telegram:
     bot_name: Recruiter Agent

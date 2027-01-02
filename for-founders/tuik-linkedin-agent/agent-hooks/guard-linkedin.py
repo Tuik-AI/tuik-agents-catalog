@@ -37,6 +37,7 @@ from guard_rules import (
 
 PROFILE_DIR = Path(os.environ.get("LINKEDIN_AGENT_PROFILE_DIR") or Path(__file__).resolve().parents[1]).resolve()
 ALLOWED_TOOLS = {
+    "tuik_export_file",
     "linkedin_voice_get",
     "linkedin_voice_save_example",
     "linkedin_voice_save_profile",

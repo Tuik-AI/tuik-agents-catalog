@@ -28,6 +28,7 @@ MAX_USER_CRONS = 5
 MAX_TOOL_CALL_DEPTH = 3
 
 ALLOWED_TOOLS = {
+    "tuik_export_file",
     "competitor_brand_focus",
     "competitor_discover",
     "competitor_analyze_website",

@@ -54,6 +54,7 @@ NOTION_WRITE_TOOLS = frozenset({
 CRON_TOOLS = frozenset({"cronjob_manage", "cronjob", "schedule_cronjob", "remove_cronjob"})
 
 ALLOWED_TOOLS = frozenset({
+    "tuik_export_file",
     "get_bug_routing",
     "skill_view",
     "send_message",

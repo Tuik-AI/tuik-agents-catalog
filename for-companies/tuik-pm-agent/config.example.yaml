@@ -9,8 +9,8 @@ providers:
   openrouter:
     api_key: ${OPENROUTER_API_KEY}
 fallback_providers:
-  - provider: openrouter-everything
-    model: anthropic/claude-haiku-5.5
+- provider: openrouter-everything
+  model: anthropic/claude-haiku-5.5
 openrouter_everything:
   text: deepseek/deepseek-v4.1-flash-1214
   web_search: deepseek/deepseek-v4.1-flash-1214
@@ -23,29 +23,30 @@ openrouter_everything:
 web:
   backend: openrouter-everything
 toolsets:
-  - skills
-  - vision
-  - stt
-  - web
-  - cronjob
-  - delegation
-  - mcp-notion
+- skills
+- vision
+- stt
+- web
+- cronjob
+- delegation
+- mcp-notion
+- tuik_ops
 delegation:
   backend: model_map
   reasoning_effort: high
   backends:
     model_map:
       options:
-        - name: prd_writer
-          provider: openrouter-everything
-          model: google/gemini-4-hydrogen
-          reasoning_effort: high
-          description: High-craft product writer for full PRDs, specs, and executive briefs.
-        - name: fast
-          provider: openrouter-everything
-          model: deepseek/deepseek-v4.1-flash-1214
-          reasoning_effort: high
-          description: Fast worker for quick summaries and structured extraction.
+      - name: prd_writer
+        provider: openrouter-everything
+        model: google/gemini-4-hydrogen
+        reasoning_effort: high
+        description: High-craft product writer for full PRDs, specs, and executive briefs.
+      - name: fast
+        provider: openrouter-everything
+        model: deepseek/deepseek-v4.1-flash-1214
+        reasoning_effort: high
+        description: Fast worker for quick summaries and structured extraction.
 agent:
   max_turns: 90
   gateway_timeout: 1800
@@ -59,27 +60,27 @@ agent:
   reasoning_effort: medium
   verbose: false
   disabled_toolsets:
-    - browser
-    - catalog
-    - clarify
-    - code_execution
-    - computer_use
-    - connections
-    - debugging
-    - desktop_ui
-    - file
-    - image_gen
-    - kanban
-    - memory
-    - onboarding
-    - project
-    - session_search
-    - terminal
-    - todo
-    - tts
-    - video
-    - video_gen
-    - x_search
+  - browser
+  - catalog
+  - clarify
+  - code_execution
+  - computer_use
+  - connections
+  - debugging
+  - desktop_ui
+  - file
+  - image_gen
+  - kanban
+  - memory
+  - onboarding
+  - project
+  - session_search
+  - terminal
+  - todo
+  - tts
+  - video
+  - video_gen
+  - x_search
 tool_loop_guardrails:
   warn_after:
     exact_failure: 2
@@ -91,9 +92,9 @@ tool_loop_guardrails:
     idempotent_no_progress: 5
 hooks:
   pre_tool_call:
-    - command: __HERMES_PROFILE_DIR__/agent-hooks/guard-pm.py
-      fail_closed: true
-      timeout: 10
+  - command: __HERMES_PROFILE_DIR__/agent-hooks/guard-pm.py
+    fail_closed: true
+    timeout: 10
 hooks_auto_accept: true
 command_allowlist: []
 checkpoints:
@@ -162,11 +163,11 @@ skills:
   inline_shell: false
   guard_agent_created: false
   allowed_skills:
-    - notion
-    - pm-agent-bug-triage
-    - prd-writing
+  - notion
+  - pm-agent-bug-triage
+  - prd-writing
   default_includes:
-    - notion
+  - notion
   creation_nudge_interval: 0
   write_approval: true
 curator:
@@ -181,7 +182,7 @@ security:
   allow_private_urls: false
   redact_secrets: true
   protected_instruction_extra_patterns:
-    - SKILL.md
+  - SKILL.md
   allow_lazy_installs: false
 cron:
   wrap_response: false
@@ -198,7 +199,8 @@ model_catalog:
   enabled: false
 gateway:
   strict: true
-  media_delivery_allow_dirs: []
+  media_delivery_allow_dirs:
+  - __HERMES_PROFILE_DIR__/cache/exports
   trust_recent_files: true
   trust_recent_files_seconds: 600
   thread_sessions_per_user: true
@@ -231,31 +233,33 @@ mcp_servers:
       client_name: PM Agent
     tools:
       include:
-        - notion-search
-        - notion-fetch
-        - notion-query-data-sources
-        - notion-create-pages
-        - notion-update-page
-        - notion-create-comment
-        - notion-get-comments
-        - notion-get-users
+      - notion-search
+      - notion-fetch
+      - notion-query-data-sources
+      - notion-create-pages
+      - notion-update-page
+      - notion-create-comment
+      - notion-get-comments
+      - notion-get-users
 platform_toolsets:
   cli:
-    - skills
-    - vision
-    - stt
-    - web
-    - cronjob
-    - delegation
-    - mcp-notion
+  - skills
+  - vision
+  - stt
+  - web
+  - cronjob
+  - delegation
+  - mcp-notion
+  - tuik_ops
   slack:
-    - skills
-    - vision
-    - stt
-    - web
-    - cronjob
-    - delegation
-    - mcp-notion
+  - skills
+  - vision
+  - stt
+  - web
+  - cronjob
+  - delegation
+  - mcp-notion
+  - tuik_ops
 platforms:
   slack:
     gateway_restart_notification: false
@@ -268,39 +272,39 @@ platforms:
       # matches no real Slack user, so nobody is admin and everyone is limited to the lists.
       # Replace with a real Slack member ID (U...) to let that person run all commands.
       allow_admin_from:
-        - REPLACE_WITH_SLACK_ADMIN_USER_ID
+      - REPLACE_WITH_SLACK_ADMIN_USER_ID
       group_allow_admin_from:
-        - REPLACE_WITH_SLACK_ADMIN_USER_ID
+      - REPLACE_WITH_SLACK_ADMIN_USER_ID
       user_allowed_commands:
-        - new
-        - reset
-        - stop
-        - help
-        - pm
-        - tasks
-        - prd
-        - bug
-        - find
-        - reminders
-        - connect
-        - keys
-        - credits
-        - billing
+      - new
+      - reset
+      - stop
+      - help
+      - pm
+      - tasks
+      - prd
+      - bug
+      - find
+      - reminders
+      - connect
+      - keys
+      - credits
+      - billing
       group_user_allowed_commands:
-        - new
-        - reset
-        - stop
-        - help
-        - pm
-        - tasks
-        - prd
-        - bug
-        - find
-        - reminders
-        - connect
-        - keys
-        - credits
-        - billing
+      - new
+      - reset
+      - stop
+      - help
+      - pm
+      - tasks
+      - prd
+      - bug
+      - find
+      - reminders
+      - connect
+      - keys
+      - credits
+      - billing
       # Strangers get no reply at all (no pairing codes, nothing that reveals the bot).
       unauthorized_dm_behavior: ignore
       rich_blocks: true
@@ -310,27 +314,27 @@ platforms:
       unfurl_links: false
       unfurl_media: false
       suggested_prompts:
-        - title: "📋 My Notion backlog"
-          message: "Show my open tasks in Notion as bullet points with links, priority, and due date, ordered by priority (top 20 max)."
-        - title: "📝 Draft a PRD"
-          message: "Help me write a PRD and publish it to Notion."
-        - title: "🐛 Report a bug"
-          message: "File a new bug report in Notion."
-        - title: "🔍 Find in Notion"
-          message: "Search my Notion workspace for recent pages."
+      - title: "📋 My Notion backlog"
+        message: "Show my open tasks in Notion as bullet points with links, priority, and due date, ordered by priority (top 20 max)."
+      - title: "📝 Draft a PRD"
+        message: "Help me write a PRD and publish it to Notion."
+      - title: "🐛 Report a bug"
+        message: "File a new bug report in Notion."
+      - title: "🔍 Find in Notion"
+        message: "Search my Notion workspace for recent pages."
 plugins:
   enabled:
-    - tuik-ops-commands
-    - openrouter-everything
-    - pm-agent-guard
-    - advanced-delegation
+  - tuik-ops-commands
+  - openrouter-everything
+  - pm-agent-guard
+  - advanced-delegation
   entries:
     pm-agent-guard:
       enabled: true
       allow_tool_override: true
       allow_gateway_injection: true
       granted_capabilities:
-        - tools.override
+      - tools.override
   disabled: []
 telemetry:
   shared_metrics:

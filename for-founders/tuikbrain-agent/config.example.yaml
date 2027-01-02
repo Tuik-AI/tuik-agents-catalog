@@ -9,9 +9,9 @@ model:
 _config_version: 57
 plugins:
   enabled:
-    - openrouter-everything
-    - tuik-ops-commands
-    - tuikbrain-telegram
+  - openrouter-everything
+  - tuik-ops-commands
+  - tuikbrain-telegram
   disabled: []
   isolation: in_process
   entries:
@@ -42,11 +42,11 @@ mcp_servers:
   tuikbrain:
     command: tuikbrain
     args:
-      - mcp
+    - mcp
     enabled: true
 fallback_providers:
-  - provider: openrouter-everything
-    model: anthropic/claude-haiku-5.5
+- provider: openrouter-everything
+  model: anthropic/claude-haiku-5.5
 auxiliary:
   vision:
     provider: openrouter-everything
@@ -64,41 +64,43 @@ security:
   allow_private_urls: false
   redact_secrets: true
   protected_instruction_extra_patterns:
-    - SKILL.md
+  - SKILL.md
 gateway:
   strict: true
+  media_delivery_allow_dirs:
+  - __HERMES_PROFILE_DIR__/cache/exports
 skills:
   creation_nudge_interval: 0
   write_approval: true
   allowed_skills:
-    - tuikbrain
+  - tuikbrain
   disabled:
-    - hermes-agent
+  - hermes-agent
 agent:
   environment_hint: Dedicated exclusively to the user's Tuik Brain notes, contacts, follow-ups, and media.
   disabled_toolsets:
-    - browser
-    - delegation
-    - file
-    - terminal
-    - code_execution
-    - computer_use
-    - connections
-    - kanban
-    - memory
-    - todo
-    - desktop_ui
-    - tts
+  - browser
+  - delegation
+  - file
+  - terminal
+  - code_execution
+  - computer_use
+  - connections
+  - kanban
+  - memory
+  - todo
+  - desktop_ui
+  - tts
   reasoning_effort: medium
 delegation:
   reasoning_effort: high
 name: tuikbrain-agent
 hooks:
   pre_tool_call:
-    - matcher: .*
-      command: __HERMES_PROFILE_DIR__/agent-hooks/guard-tuikbrain.py
-      timeout: 10
-      fail_closed: true
+  - matcher: .*
+    command: __HERMES_PROFILE_DIR__/agent-hooks/guard-tuikbrain.py
+    timeout: 10
+    fail_closed: true
 hooks_auto_accept: true
 curator:
   enabled: false
@@ -115,56 +117,58 @@ tool_loop_guardrails:
     idempotent_no_progress: 5
 platform_toolsets:
   cli:
-    - clarify
-    - context_engine
-    - cronjob
-    - image_gen
-    - session_search
-    - skills
-    - stt
-    - vision
-    - web
+  - clarify
+  - context_engine
+  - cronjob
+  - image_gen
+  - session_search
+  - skills
+  - stt
+  - vision
+  - web
+  - tuik_ops
   telegram:
-    - clarify
-    - context_engine
-    - cronjob
-    - image_gen
-    - session_search
-    - skills
-    - stt
-    - vision
-    - web
+  - clarify
+  - context_engine
+  - cronjob
+  - image_gen
+  - session_search
+  - skills
+  - stt
+  - vision
+  - web
+  - tuik_ops
 known_plugin_toolsets:
   cli:
-    - a2a
+  - a2a
 known_builtin_toolsets:
   cli:
-    - browser
-    - clarify
-    - code_execution
-    - computer_use
-    - connections
-    - context_engine
-    - cronjob
-    - delegation
-    - discord
-    - discord_admin
-    - file
-    - image_gen
-    - kanban
-    - memory
-    - session_search
-    - skills
-    - stt
-    - terminal
-    - todo
-    - tts
-    - video
-    - video_gen
-    - vision
-    - web
-    - x_search
-    - yuanbao
+  - browser
+  - clarify
+  - code_execution
+  - computer_use
+  - connections
+  - context_engine
+  - cronjob
+  - delegation
+  - discord
+  - discord_admin
+  - file
+  - image_gen
+  - kanban
+  - memory
+  - session_search
+  - skills
+  - stt
+  - terminal
+  - todo
+  - tts
+  - video
+  - video_gen
+  - vision
+  - web
+  - x_search
+  - yuanbao
 display:
   personality: concise
   suppress_warning_notifications: true
@@ -184,60 +188,60 @@ platforms:
       drop_pending_on_cold_boot: false
       allow_admin_from: []
       user_allowed_commands:
-        - new
-        - reset
-        - stop
-        - start
-        - help
-        - summary
-        - search
-        - loops
-        - sync
-        - customize
-        - connect
-        - labels
-        - reminders
-        - revert
-        - undo
-        - credits
-        - billing
-        - keys
+      - new
+      - reset
+      - stop
+      - start
+      - help
+      - summary
+      - search
+      - loops
+      - sync
+      - customize
+      - connect
+      - labels
+      - reminders
+      - revert
+      - undo
+      - credits
+      - billing
+      - keys
       group_allow_admin_from: []
       group_user_allowed_commands:
-        - new
-        - reset
-        - stop
-        - start
-        - help
-        - summary
-        - search
-        - loops
-        - sync
-        - customize
-        - connect
-        - labels
-        - reminders
-        - revert
-        - undo
-        - credits
-        - billing
-        - keys
+      - new
+      - reset
+      - stop
+      - start
+      - help
+      - summary
+      - search
+      - loops
+      - sync
+      - customize
+      - connect
+      - labels
+      - reminders
+      - revert
+      - undo
+      - credits
+      - billing
+      - keys
       command_menu:
         priority_mode: replace
         max_commands: 12
         priority:
-          - new
-          - summary
-          - search
-          - loops
-          - reminders
-          - revert
-          - sync
-          - customize
-          - connect
-          - labels
-          - credits
-          - keys
+        - new
+        - summary
+        - search
+        - loops
+        - reminders
+        - revert
+        - sync
+        - customize
+        - connect
+        - labels
+        - credits
+        - keys
       disable_link_previews: true
     bot_name: Tuik Brain
     gateway_restart_notification: false
@@ -263,5 +267,5 @@ openrouter:
 tools:
   tool_search:
     defer:
-      - session_search
-      - image_generate
+    - session_search
+    - image_generate

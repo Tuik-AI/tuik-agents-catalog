@@ -20,6 +20,7 @@ CRON_JOBS_FILE = PROFILE_DIR / "cron" / "jobs.json"
 MAX_USER_CRONS = 5
 
 ALLOWED_TOOLS = {
+    "tuik_export_file",
     "mcp__tuikbrain__brain_remember",
     "mcp__tuikbrain__brain_append",
     "mcp__tuikbrain__brain_edit",

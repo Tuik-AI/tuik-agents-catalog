@@ -139,6 +139,7 @@ def _load_sibling(name: str, *, optional: bool = False) -> Any:
 
 _keys_mod = _load_sibling("keys_manager")
 _i18n = _load_sibling("_i18n")
+_export_mod = _load_sibling("export_file", optional=True)
 _profile_hooks = _load_sibling("_profile_hooks", optional=True)
 
 
@@ -1420,6 +1421,8 @@ def _cmd_keys(raw_args: str = "", **_kw: Any) -> str:
 
 
 def register(ctx: Any) -> None:
+    if _export_mod is not None:
+        _export_mod.register_export_tool(ctx)
     ctx.register_hook("pre_gateway_dispatch", _handle_pre_gateway_dispatch)
     ctx.register_command(
         "credits",

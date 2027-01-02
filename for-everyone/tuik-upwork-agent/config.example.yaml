@@ -11,8 +11,8 @@ providers:
   openrouter:
     api_key: ${OPENROUTER_API_KEY}
 fallback_providers:
-  - provider: openrouter-everything
-    model: anthropic/claude-haiku-5.5
+- provider: openrouter-everything
+  model: anthropic/claude-haiku-5.5
 openrouter_everything:
   text: deepseek/deepseek-v4.1-flash-1214
   web_search: deepseek/deepseek-v4.1-flash-1214
@@ -61,7 +61,7 @@ security:
   allow_lazy_installs: false
   protected_instruction_files: true
   protected_instruction_extra_patterns:
-    - SKILL.md
+  - SKILL.md
 approvals:
   mode: 'off'
   timeout: 60
@@ -102,17 +102,17 @@ memory:
   user_profile_enabled: false
 skills:
   allowed_skills:
-    - upwork-workflows
-    - upwork-page-optimizer
-    - upwork-competitors
-    - upwork-proposals-and-voice
-    - upwork-contacts-and-apps
-    - upwork-live-reports
+  - upwork-workflows
+  - upwork-page-optimizer
+  - upwork-competitors
+  - upwork-proposals-and-voice
+  - upwork-contacts-and-apps
+  - upwork-live-reports
   default_includes:
-    - upwork-workflows
+  - upwork-workflows
   disabled:
-    - hermes-agent
-    - autonomous-ai-agents
+  - hermes-agent
+  - autonomous-ai-agents
   external_dirs: []
   project_discovery: false
   creation_nudge_interval: 0
@@ -122,10 +122,10 @@ skills:
   guard_agent_created: false
 hooks:
   pre_tool_call:
-    - matcher: .*
-      command: __HERMES_PROFILE_DIR__/agent-hooks/guard-upwork.py
-      timeout: 10
-      fail_closed: true
+  - matcher: .*
+    command: __HERMES_PROFILE_DIR__/agent-hooks/guard-upwork.py
+    timeout: 10
+    fail_closed: true
 hooks_auto_accept: true
 agent:
   max_turns: 40
@@ -146,28 +146,28 @@ agent:
     sync calendars, meeting notes, emails, and CRMs, and open interactive live
     Upwork reports. Always confirms before external actions.
   disabled_toolsets:
-    - browser
-    - catalog
-    - clarify
-    - code_execution
-    - coding
-    - computer_use
-    - connections
-    - debugging
-    - desktop_ui
-    - file
-    - image_gen
-    - kanban
-    - memory
-    - onboarding
-    - project
-    - session_search
-    - terminal
-    - todo
-    - tts
-    - video
-    - video_gen
-    - x_search
+  - browser
+  - catalog
+  - clarify
+  - code_execution
+  - coding
+  - computer_use
+  - connections
+  - debugging
+  - desktop_ui
+  - file
+  - image_gen
+  - kanban
+  - memory
+  - onboarding
+  - project
+  - session_search
+  - terminal
+  - todo
+  - tts
+  - video
+  - video_gen
+  - x_search
 delegation:
   backend: model_map
   provider: openrouter-everything
@@ -181,28 +181,39 @@ delegation:
   orchestrator_enabled: true
   subagent_auto_approve: false
   default_toolsets:
-    - skills
-    - upwork_tools
-    - web
+  - skills
+  - upwork_tools
+  - web
   backends:
     model_map:
       options:
-        - name: writer
-          description: High-craft Upwork proposal, profile overview, portfolio case study, and client email writer in the user's real voice.
-          provider: openrouter-everything
-          model: google/gemini-4-neon
-          reasoning_effort: high
-        - name: fast
-          description: Fast helper for summarizing peer reviews, meeting transcripts, or job lists.
-          provider: openrouter-everything
-          model: deepseek/deepseek-v4.1-flash-1214
-          reasoning_effort: high
+      - name: writer
+        description: High-craft Upwork proposal, profile overview, portfolio case study, and client email writer in the user's real voice.
+        provider: openrouter-everything
+        model: google/gemini-4-neon
+        reasoning_effort: high
+      - name: fast
+        description: Fast helper for summarizing peer reviews, meeting transcripts, or job lists.
+        provider: openrouter-everything
+        model: deepseek/deepseek-v4.1-flash-1214
+        reasoning_effort: high
       default: writer
 mcp_servers:
   upwork:
     url: https://mcp.upwork.com/mcp
     auth: oauth
 toolsets:
+- skills
+- vision
+- stt
+- web
+- cronjob
+- delegation
+- upwork_tools
+- mcp-upwork
+- tuik_ops
+platform_toolsets:
+  cli:
   - skills
   - vision
   - stt
@@ -211,25 +222,17 @@ toolsets:
   - delegation
   - upwork_tools
   - mcp-upwork
-platform_toolsets:
-  cli:
-    - skills
-    - vision
-    - stt
-    - web
-    - cronjob
-    - delegation
-    - upwork_tools
-    - mcp-upwork
+  - tuik_ops
   telegram:
-    - skills
-    - vision
-    - stt
-    - web
-    - cronjob
-    - delegation
-    - upwork_tools
-    - mcp-upwork
+  - skills
+  - vision
+  - stt
+  - web
+  - cronjob
+  - delegation
+  - upwork_tools
+  - mcp-upwork
+  - tuik_ops
 platforms:
   telegram:
     bot_name: Upwork Agent
@@ -239,58 +242,58 @@ platforms:
       disable_link_previews: true
       allow_admin_from: []
       user_allowed_commands:
-        - start
-        - jobs
-        - proposals
-        - profile
-        - competitors
-        - voice
-        - enrich
-        - stats
-        - reports
-        - invoices
-        - connect
-        - reminders
-        - credits
-        - billing
-        - keys
-        - new
-        - reset
-        - stop
-        - help
+      - start
+      - jobs
+      - proposals
+      - profile
+      - competitors
+      - voice
+      - enrich
+      - stats
+      - reports
+      - invoices
+      - connect
+      - reminders
+      - credits
+      - billing
+      - keys
+      - new
+      - reset
+      - stop
+      - help
       command_menu:
         priority_mode: replace
         max_commands: 16
         priority:
-          - new
-          - start
-          - profile
-          - jobs
-          - proposals
-          - competitors
-          - voice
-          - enrich
-          - stats
-          - invoices
-          - connect
-          - reminders
-          - credits
-          - keys
-          - help
-          - reports
+        - new
+        - start
+        - profile
+        - jobs
+        - proposals
+        - competitors
+        - voice
+        - enrich
+        - stats
+        - invoices
+        - connect
+        - reminders
+        - credits
+        - keys
+        - help
+        - reports
 plugins:
   enabled:
-    - tuik-ops-commands
-    - openrouter-everything
-    - advanced-delegation
-    - upwork-tools
-    - upwork-guard
+  - tuik-ops-commands
+  - openrouter-everything
+  - advanced-delegation
+  - upwork-tools
+  - upwork-guard
   disabled:
-    - google
-    - hermes-mobile-app-connector
-    - homeassistant
-    - qqbot
-    - weixin
+  - google
+  - hermes-mobile-app-connector
+  - homeassistant
+  - qqbot
+  - weixin
   isolation: in_process
   entries:
     upwork-guard:
@@ -298,7 +301,7 @@ plugins:
       allow_tool_override: true
       allow_gateway_injection: true
       granted_capabilities:
-        - tools.override
+      - tools.override
 openrouter:
   response_cache: true
   response_cache_ttl: 300
@@ -315,9 +318,10 @@ gateway:
   strict: true
   trust_recent_files: false
   media_delivery_allow_dirs:
-    - __HERMES_PROFILE_DIR__/workspace/reports
-    - __HERMES_PROFILE_DIR__/workspace/exports
-    - __HERMES_PROFILE_DIR__/cache/vision
+  - __HERMES_PROFILE_DIR__/workspace/reports
+  - __HERMES_PROFILE_DIR__/workspace/exports
+  - __HERMES_PROFILE_DIR__/cache/vision
+  - __HERMES_PROFILE_DIR__/cache/exports
 tools:
   tool_search:
     enabled: false

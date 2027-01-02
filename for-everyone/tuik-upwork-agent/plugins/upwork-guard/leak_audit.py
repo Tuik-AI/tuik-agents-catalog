@@ -152,9 +152,9 @@ _HEX12_LEAK_RE = re.compile(r"\b(?:session|job|run)_[0-9a-f]{8,16}\b", re.IGNORE
 
 _SAFE_MEDIA_ROOTS = tuple(
     (PROFILE_DIR / sub).resolve()
-    for sub in ("image_cache", "cache/images", "cache/generated/images", "cache/vision", "workspace/reports", "workspace/exports")
+    for sub in ("image_cache", "cache/images", "cache/generated/images", "cache/vision", "cache/exports", "workspace/reports", "workspace/exports")
 )
-_SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".csv", ".html", ".pdf"})
+_SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".csv", ".html", ".pdf", ".md", ".txt", ".json"})
 _DENIED_MEDIA_NAMES = frozenset({
     ".env", "config.yaml", "config.example.yaml", "auth.json", "state.db", "upwork.db",
     "write_gate.json", "pending_confirmations.json", "soul.md", "skill.md", "jobs.json", "guard-upwork.py",

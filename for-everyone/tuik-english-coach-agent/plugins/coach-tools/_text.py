@@ -42,9 +42,9 @@ HELP_TEXT = (
 
 _SAFE_AUDIO_ROOTS = tuple(
     (PROFILE_DIR / sub).resolve()
-    for sub in ("audio_cache", "cache/audio", "cache/tts", "workspace/audio")
+    for sub in ("audio_cache", "cache/audio", "cache/tts", "workspace/audio", "cache/exports")
 )
-_SAFE_AUDIO_EXTS = frozenset({".mp3", ".ogg", ".opus", ".wav", ".m4a", ".flac"})
+_SAFE_AUDIO_EXTS = frozenset({".mp3", ".ogg", ".opus", ".wav", ".m4a", ".flac", ".md", ".txt", ".csv", ".json"})
 _DENIED_MEDIA_NAMES = frozenset({
     ".env", "config.yaml", "config.example.yaml", "auth.json", "state.db",
     "soul.md", "learner_profile.json", "jobs.json", "guard-english-coach.py",

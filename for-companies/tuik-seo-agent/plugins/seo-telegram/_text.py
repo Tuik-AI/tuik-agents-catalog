@@ -24,9 +24,9 @@ from ._constants import (
 
 _SAFE_MEDIA_ROOTS = tuple(
     (PROFILE_DIR / sub).resolve()
-    for sub in ("cache/generated/images", "cache/images", "image_cache", "cache")
+    for sub in ("cache/generated/images", "cache/images", "cache/exports", "image_cache", "cache")
 )
-_SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif"})
+_SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".md", ".txt", ".csv", ".json"})
 _DENIED_MEDIA_NAMES = frozenset({
     ".env", "config.yaml", "auth.json", "state.db", "seo.db",
     "soul.md", "jobs.json", "guard-seo.py", "shell-hooks-allowlist.json",

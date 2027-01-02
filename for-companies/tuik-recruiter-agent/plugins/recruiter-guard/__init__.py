@@ -109,6 +109,7 @@ RECRUITER_TOOLS = frozenset({
 CRON_TOOLS = frozenset({"cronjob_manage", "cronjob", "schedule_cronjob", "remove_cronjob"})
 
 ALLOWED_TOOLS = frozenset({
+    "tuik_export_file",
     "skill_view", "send_message", "vision_analyze", "web_search", "web_extract",
     "delegate_task", "tool_search", "tool_describe", "tool_call",
     *CRON_TOOLS, *RECRUITER_TOOLS,

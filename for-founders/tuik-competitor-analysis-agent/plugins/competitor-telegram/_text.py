@@ -47,9 +47,9 @@ _WORKSPACE_SETTINGS_RE = re.compile(
 )
 _SAFE_MEDIA_ROOTS = tuple(
     (PROFILE_DIR / sub).resolve()
-    for sub in ("workspace/charts", "image_cache", "cache/images", "cache/generated/images", "workspace/exports")
+    for sub in ("workspace/charts", "image_cache", "cache/images", "cache/generated/images", "cache/exports", "workspace/exports")
 )
-_SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".csv", ".pdf"})
+_SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".csv", ".pdf", ".md", ".txt", ".json"})
 _DENIED_MEDIA_NAMES = frozenset({
     ".env", "config.yaml", "config.example.yaml", "auth.json", "state.db",
     "soul.md", "brands_state.json", "pending_removals.json", "jobs.json", "guard-competitor.py",

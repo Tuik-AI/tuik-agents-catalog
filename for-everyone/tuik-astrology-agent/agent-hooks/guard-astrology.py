@@ -22,6 +22,7 @@ MAX_USER_CRONS = 10
 MAX_TOOL_CALL_DEPTH = 3
 
 ALLOWED_TOOLS = {
+    "tuik_export_file",
     # Custom Celeste astro-tools
     "astro_manage_profile",
     "astro_natal_chart",

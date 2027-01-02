@@ -718,6 +718,96 @@ def _sync_shared_plugins(catalog_dir: Path, agent: dict[str, Any], profile_dir: 
             shutil.copytree(src_plugin, dest_plugin)
 
 
+def _ensure_yaml_list_entry(lines: list[str], section_header: str, entry: str, *, nested_under: str | None = None) -> list[str]:
+    """Idempotently append a YAML list item under a top-level or one-level-nested key (stdlib-only)."""
+    target_val = entry.strip()
+    out: list[str] = []
+    in_parent = nested_under is None
+    parent_indent = -1
+    i = 0
+    while i < len(lines):
+        line = lines[i]
+        stripped = line.strip()
+        indent = len(line) - len(line.lstrip(" "))
+        if nested_under is not None:
+            if stripped == f"{nested_under}:" and indent == 0:
+                in_parent = True
+                parent_indent = indent
+                out.append(line)
+                i += 1
+                continue
+            if in_parent and stripped and not stripped.startswith("#") and indent <= parent_indent:
+                in_parent = False
+        if in_parent and stripped == f"{section_header}: []":
+            out.append(f"{' ' * indent}{section_header}:\n")
+            out.append(f"{' ' * (indent + 2)}- {target_val}\n")
+            i += 1
+            continue
+        if in_parent and stripped == f"{section_header}:":
+            out.append(line)
+            sec_indent = indent
+            i += 1
+            block: list[str] = []
+            item_indent = sec_indent + 2
+            present = False
+            while i < len(lines):
+                nxt = lines[i]
+                n_strip = nxt.strip()
+                n_ind = len(nxt) - len(nxt.lstrip(" "))
+                if n_strip and not n_strip.startswith("#"):
+                    if n_strip.startswith("- ") and n_ind >= sec_indent:
+                        item_indent = n_ind
+                        val = n_strip[2:].strip().strip('"').strip("'")
+                        if val == target_val:
+                            present = True
+                    elif n_ind <= sec_indent:
+                        break
+                block.append(nxt)
+                i += 1
+            out.extend(block)
+            if not present:
+                out.append(f"{' ' * item_indent}- {target_val}\n")
+            continue
+        out.append(line)
+        i += 1
+    return out
+
+
+def _ensure_export_support_in_config(config_path: Path, profile_dir: Path) -> None:
+    """Idempotently enable tuik_ops toolset & cache/exports media dir in an existing config.yaml."""
+    (profile_dir / "cache" / "exports").mkdir(parents=True, exist_ok=True)
+    if not config_path.is_file():
+        return
+    try:
+        orig = config_path.read_text(encoding="utf-8")
+    except OSError:
+        return
+    lines = orig.splitlines(keepends=True)
+    if any(ln.strip() in ("toolsets:", "toolsets: []") for ln in lines):
+        lines = _ensure_yaml_list_entry(lines, "toolsets", "tuik_ops")
+    for plat in ("cli", "telegram", "slack"):
+        lines = _ensure_yaml_list_entry(lines, plat, "tuik_ops", nested_under="platform_toolsets")
+    export_dir = str((profile_dir / "cache" / "exports").resolve())
+    if any(ln.strip() in ("media_delivery_allow_dirs:", "media_delivery_allow_dirs: []") for ln in lines):
+        lines = _ensure_yaml_list_entry(lines, "media_delivery_allow_dirs", export_dir, nested_under="gateway")
+    elif any(ln.strip() == "gateway:" for ln in lines):
+        new_lines: list[str] = []
+        inserted = False
+        for ln in lines:
+            new_lines.append(ln)
+            if not inserted and ln.strip() == "gateway:" and not ln.startswith(" "):
+                new_lines.append(f"  media_delivery_allow_dirs:\n    - {export_dir}\n")
+                inserted = True
+        lines = new_lines
+    else:
+        if lines and not lines[-1].endswith("\n"):
+            lines[-1] = lines[-1] + "\n"
+        lines.append(f"gateway:\n  media_delivery_allow_dirs:\n    - {export_dir}\n")
+    updated = "".join(lines)
+    if updated != orig:
+        config_path.write_text(updated, encoding="utf-8")
+
+
 def upgrade_isolated_profile(
     *,
     catalog_dir: Path,
@@ -750,6 +840,7 @@ def upgrade_isolated_profile(
     _copy_remaining_upgrade_files(src_agent_dir, profile_dir, replaced_top, replaced_nested)
     _sync_shared_plugins(catalog_dir, agent, profile_dir, atomic=True)
     hydrate_profile_placeholders(profile_dir, home_dir, skip_rel_paths=UPGRADE_PROTECTED_FILES, skip_dirs=UPGRADE_PROTECTED_DIRS)
+    _ensure_export_support_in_config(profile_dir / "config.yaml", profile_dir)
     _chmod_profile_executables(profile_dir)
 
     env_file = profile_dir / ".env"
@@ -783,7 +874,7 @@ def _initialize_profile_configs(profile_dir: Path, home_dir: Path, lang: str) ->
         shutil.copy2(cron_example, cron_live)
 
     hydrate_profile_placeholders(profile_dir, home_dir)
-    for sub in ("workspace/exports", "cache/images", "cache/audio", "audio_cache", "image_cache"):
+    for sub in ("workspace/exports", "cache/exports", "cache/images", "cache/audio", "audio_cache", "image_cache"):
         (profile_dir / sub).mkdir(parents=True, exist_ok=True)
     _chmod_profile_executables(profile_dir)
     write_env_atomic(profile_dir / ".env", {"TUIK_AGENT_LANG": lang}, template_path=profile_dir / ".env.example")

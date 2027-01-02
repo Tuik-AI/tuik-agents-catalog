@@ -51,6 +51,7 @@ CRON_TOOLS = frozenset({
 })
 
 ALLOWED_TOOLS = SEO_TOOLS | CRON_TOOLS | frozenset({
+    "tuik_export_file",
     "memory",
     "skill_view",
     "web_search",

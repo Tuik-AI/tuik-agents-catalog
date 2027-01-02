@@ -9,8 +9,8 @@ providers:
   openrouter:
     api_key: ${OPENROUTER_API_KEY}
 fallback_providers:
-  - provider: openrouter-everything
-    model: anthropic/claude-haiku-5.5
+- provider: openrouter-everything
+  model: anthropic/claude-haiku-5.5
 openrouter_everything:
   text: deepseek/deepseek-v4.1-flash-1214
   web_search: deepseek/deepseek-v4.1-flash-1214
@@ -23,24 +23,25 @@ openrouter_everything:
 web:
   backend: openrouter-everything
 toolsets:
-  - skills
-  - vision
-  - stt
-  - web
-  - cronjob
-  - delegation
-  - lead_sourcing_tools
+- skills
+- vision
+- stt
+- web
+- cronjob
+- delegation
+- lead_sourcing_tools
+- tuik_ops
 delegation:
   backend: model_map
   reasoning_effort: high
   backends:
     model_map:
       options:
-        - name: fast
-          provider: openrouter-everything
-          model: deepseek/deepseek-v4.1-flash-1214
-          reasoning_effort: high
-          description: Fast worker for bulk lead summarization and structured extraction.
+      - name: fast
+        provider: openrouter-everything
+        model: deepseek/deepseek-v4.1-flash-1214
+        reasoning_effort: high
+        description: Fast worker for bulk lead summarization and structured extraction.
 agent:
   max_turns: 90
   gateway_timeout: 1800
@@ -54,27 +55,27 @@ agent:
   reasoning_effort: medium
   verbose: false
   disabled_toolsets:
-    - browser
-    - catalog
-    - clarify
-    - code_execution
-    - computer_use
-    - connections
-    - debugging
-    - desktop_ui
-    - file
-    - image_gen
-    - kanban
-    - memory
-    - onboarding
-    - project
-    - session_search
-    - terminal
-    - todo
-    - tts
-    - video
-    - video_gen
-    - x_search
+  - browser
+  - catalog
+  - clarify
+  - code_execution
+  - computer_use
+  - connections
+  - debugging
+  - desktop_ui
+  - file
+  - image_gen
+  - kanban
+  - memory
+  - onboarding
+  - project
+  - session_search
+  - terminal
+  - todo
+  - tts
+  - video
+  - video_gen
+  - x_search
 tool_loop_guardrails:
   warn_after:
     exact_failure: 2
@@ -86,9 +87,9 @@ tool_loop_guardrails:
     idempotent_no_progress: 5
 hooks:
   pre_tool_call:
-    - command: __HERMES_PROFILE_DIR__/agent-hooks/guard-sourcing.py
-      fail_closed: true
-      timeout: 10
+  - command: __HERMES_PROFILE_DIR__/agent-hooks/guard-sourcing.py
+    fail_closed: true
+    timeout: 10
 hooks_auto_accept: true
 command_allowlist: []
 checkpoints:
@@ -157,13 +158,13 @@ skills:
   inline_shell: false
   guard_agent_created: false
   allowed_skills:
-    - icp-discovery
-    - lead-sourcing
-    - contact-enrichment
-    - crm-and-sheets-sync
+  - icp-discovery
+  - lead-sourcing
+  - contact-enrichment
+  - crm-and-sheets-sync
   default_includes:
-    - icp-discovery
-    - lead-sourcing
+  - icp-discovery
+  - lead-sourcing
   creation_nudge_interval: 0
   write_approval: true
 curator:
@@ -178,7 +179,7 @@ security:
   allow_private_urls: false
   redact_secrets: true
   protected_instruction_extra_patterns:
-    - SKILL.md
+  - SKILL.md
   allow_lazy_installs: false
 cron:
   wrap_response: false
@@ -188,7 +189,7 @@ tools:
   tool_search:
     enabled: false
     defer:
-      - openrouter_everything_config
+    - openrouter_everything_config
 logging:
   level: INFO
   max_size_mb: 5
@@ -198,7 +199,8 @@ model_catalog:
 gateway:
   strict: true
   media_delivery_allow_dirs:
-    - __HERMES_PROFILE_DIR__/workspace/exports
+  - __HERMES_PROFILE_DIR__/workspace/exports
+  - __HERMES_PROFILE_DIR__/cache/exports
   trust_recent_files: true
   trust_recent_files_seconds: 600
   thread_sessions_per_user: true
@@ -225,29 +227,32 @@ slack:
   allowed_channels:
 platform_toolsets:
   cli:
-    - skills
-    - vision
-    - stt
-    - web
-    - cronjob
-    - delegation
-    - lead_sourcing_tools
+  - skills
+  - vision
+  - stt
+  - web
+  - cronjob
+  - delegation
+  - lead_sourcing_tools
+  - tuik_ops
   slack:
-    - skills
-    - vision
-    - stt
-    - web
-    - cronjob
-    - delegation
-    - lead_sourcing_tools
+  - skills
+  - vision
+  - stt
+  - web
+  - cronjob
+  - delegation
+  - lead_sourcing_tools
+  - tuik_ops
   telegram:
-    - skills
-    - vision
-    - stt
-    - web
-    - cronjob
-    - delegation
-    - lead_sourcing_tools
+  - skills
+  - vision
+  - stt
+  - web
+  - cronjob
+  - delegation
+  - lead_sourcing_tools
+  - tuik_ops
 platforms:
   telegram:
     bot_name: Lead Sourcing Agent
@@ -257,11 +262,26 @@ platforms:
       disable_link_previews: true
       allow_admin_from: []
       user_allowed_commands:
+      - new
+      - reset
+      - stop
+      - start
+      - help
+      - icp
+      - find
+      - signals
+      - enrich
+      - lists
+      - connect
+      - reminders
+      - credits
+      - billing
+      - keys
+      command_menu:
+        priority_mode: replace
+        max_commands: 12
+        priority:
         - new
-        - reset
-        - stop
-        - start
-        - help
         - icp
         - find
         - signals
@@ -270,24 +290,9 @@ platforms:
         - connect
         - reminders
         - credits
-        - billing
         - keys
-      command_menu:
-        priority_mode: replace
-        max_commands: 12
-        priority:
-          - new
-          - icp
-          - find
-          - signals
-          - enrich
-          - lists
-          - connect
-          - reminders
-          - credits
-          - keys
-          - stop
-          - help
+        - stop
+        - help
   slack:
     gateway_restart_notification: false
     home_channel:
@@ -296,39 +301,39 @@ platforms:
       name: tuik-lead-sourcing-agent
     extra:
       allow_admin_from:
-        - REPLACE_WITH_SLACK_ADMIN_USER_ID
+      - REPLACE_WITH_SLACK_ADMIN_USER_ID
       group_allow_admin_from:
-        - REPLACE_WITH_SLACK_ADMIN_USER_ID
+      - REPLACE_WITH_SLACK_ADMIN_USER_ID
       user_allowed_commands:
-        - new
-        - reset
-        - stop
-        - help
-        - icp
-        - find
-        - signals
-        - enrich
-        - lists
-        - connect
-        - reminders
-        - credits
-        - billing
-        - keys
+      - new
+      - reset
+      - stop
+      - help
+      - icp
+      - find
+      - signals
+      - enrich
+      - lists
+      - connect
+      - reminders
+      - credits
+      - billing
+      - keys
       group_user_allowed_commands:
-        - new
-        - reset
-        - stop
-        - help
-        - icp
-        - find
-        - signals
-        - enrich
-        - lists
-        - connect
-        - reminders
-        - credits
-        - billing
-        - keys
+      - new
+      - reset
+      - stop
+      - help
+      - icp
+      - find
+      - signals
+      - enrich
+      - lists
+      - connect
+      - reminders
+      - credits
+      - billing
+      - keys
       unauthorized_dm_behavior: ignore
       rich_blocks: true
       native_task_cards: true
@@ -337,28 +342,28 @@ platforms:
       unfurl_links: false
       unfurl_media: false
       suggested_prompts:
-        - title: "🎯 Define my ICP"
-          message: "Help me set up or refine my Ideal Customer Profile from my website, CRM deals, or a quick Q and A."
-        - title: "🔍 Find matching leads"
-          message: "Find decision-makers matching my active ICP."
-        - title: "📡 Company hiring and signals"
-          message: "Find target companies with recent hiring, funding, or tech stack signals."
-        - title: "🔗 Connect CRM and Sheets"
-          message: "Check which CRM and Google Workspace apps are connected and help me connect one."
+      - title: "🎯 Define my ICP"
+        message: "Help me set up or refine my Ideal Customer Profile from my website, CRM deals, or a quick Q and A."
+      - title: "🔍 Find matching leads"
+        message: "Find decision-makers matching my active ICP."
+      - title: "📡 Company hiring and signals"
+        message: "Find target companies with recent hiring, funding, or tech stack signals."
+      - title: "🔗 Connect CRM and Sheets"
+        message: "Check which CRM and Google Workspace apps are connected and help me connect one."
 plugins:
   enabled:
-    - tuik-ops-commands
-    - openrouter-everything
-    - lead-sourcing-tools
-    - lead-sourcing-guard
-    - advanced-delegation
+  - tuik-ops-commands
+  - openrouter-everything
+  - lead-sourcing-tools
+  - lead-sourcing-guard
+  - advanced-delegation
   entries:
     lead-sourcing-guard:
       enabled: true
       allow_tool_override: true
       allow_gateway_injection: true
       granted_capabilities:
-        - tools.override
+      - tools.override
   disabled: []
 telemetry:
   shared_metrics:

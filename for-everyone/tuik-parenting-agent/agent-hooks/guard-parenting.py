@@ -23,6 +23,7 @@ MAX_USER_CRONS = 5
 MAX_TOOL_CALL_DEPTH = 3
 
 ALLOWED_TOOLS = {
+    "tuik_export_file",
     "parenting_family_profile",
     "parenting_daily_log",
     "parenting_milk_planner",

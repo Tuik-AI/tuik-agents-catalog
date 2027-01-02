@@ -21,6 +21,7 @@ PROFILE_DIR = Path(__file__).resolve().parents[1]
 MAX_TOOL_CALL_DEPTH = 3
 
 ALLOWED_TOOLS = {
+    "tuik_export_file",
     "coach_profile",
     "lingua_add",
     "lingua_due",

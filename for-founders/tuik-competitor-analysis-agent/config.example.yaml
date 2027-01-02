@@ -9,10 +9,10 @@ model:
 _config_version: 57
 plugins:
   enabled:
-    - tuik-ops-commands
-    - openrouter-everything
-    - competitor-tools
-    - competitor-telegram
+  - tuik-ops-commands
+  - openrouter-everything
+  - competitor-tools
+  - competitor-telegram
   disabled: []
   isolation: in_process
   entries:
@@ -34,8 +34,8 @@ stt:
 web:
   backend: openrouter-everything
 fallback_providers:
-  - provider: openrouter-everything
-    model: anthropic/claude-haiku-5.5
+- provider: openrouter-everything
+  model: anthropic/claude-haiku-5.5
 auxiliary:
   vision:
     provider: openrouter-everything
@@ -64,9 +64,11 @@ security:
   allow_private_urls: false
   allow_lazy_installs: false
   protected_instruction_extra_patterns:
-    - SKILL.md
+  - SKILL.md
 gateway:
   strict: true
+  media_delivery_allow_dirs:
+  - __HERMES_PROFILE_DIR__/cache/exports
 command_allowlist: []
 lsp:
   enabled: false
@@ -83,44 +85,44 @@ skills:
   template_vars: false
   inline_shell: false
   allowed_skills:
-    - brand-setup-and-discovery
-    - competitor-product-pricing-tech
-    - competitor-marketing-social-brand
-    - competitor-reviews-sentiment
-    - competitor-swot-positioning
+  - brand-setup-and-discovery
+  - competitor-product-pricing-tech
+  - competitor-marketing-social-brand
+  - competitor-reviews-sentiment
+  - competitor-swot-positioning
   disabled:
-    - hermes-agent
+  - hermes-agent
 agent:
   environment_hint: Dedicated exclusively to researching, comparing, and analyzing competitors against the user's active focused brand (up to 3 user brands).
   disabled_toolsets:
-    - browser
-    - code_execution
-    - computer_use
-    - connections
-    - delegation
-    - desktop_ui
-    - file
-    - image_gen
-    - kanban
-    - memory
-    - onboarding
-    - project
-    - terminal
-    - todo
-    - tts
-    - video
-    - video_gen
-    - x_search
+  - browser
+  - code_execution
+  - computer_use
+  - connections
+  - delegation
+  - desktop_ui
+  - file
+  - image_gen
+  - kanban
+  - memory
+  - onboarding
+  - project
+  - terminal
+  - todo
+  - tts
+  - video
+  - video_gen
+  - x_search
   reasoning_effort: medium
 delegation:
   reasoning_effort: high
 name: tuik-competitor-analysis-agent
 hooks:
   pre_tool_call:
-    - matcher: .*
-      command: __HERMES_PROFILE_DIR__/agent-hooks/guard-competitor.py
-      timeout: 10
-      fail_closed: true
+  - matcher: .*
+    command: __HERMES_PROFILE_DIR__/agent-hooks/guard-competitor.py
+    timeout: 10
+    fail_closed: true
 hooks_auto_accept: true
 curator:
   enabled: false
@@ -129,8 +131,8 @@ cron:
 tools:
   tool_search:
     defer:
-      - session_search
-      - openrouter_everything_config
+    - session_search
+    - openrouter_everything_config
     enabled: false
 tool_loop_guardrails:
   warnings_enabled: true
@@ -145,19 +147,21 @@ tool_loop_guardrails:
     idempotent_no_progress: 5
 platform_toolsets:
   cli:
-    - competitor_tools
-    - cronjob
-    - session_search
-    - skills
-    - vision
-    - web
+  - competitor_tools
+  - cronjob
+  - session_search
+  - skills
+  - vision
+  - web
+  - tuik_ops
   telegram:
-    - competitor_tools
-    - cronjob
-    - session_search
-    - skills
-    - vision
-    - web
+  - competitor_tools
+  - cronjob
+  - session_search
+  - skills
+  - vision
+  - web
+  - tuik_ops
 display:
   personality: concise
   suppress_warning_notifications: true
@@ -182,39 +186,39 @@ platforms:
       disable_link_previews: true
       allow_admin_from: []
       user_allowed_commands:
+      - new
+      - reset
+      - stop
+      - start
+      - help
+      - brands
+      - brand
+      - focus
+      - competitors
+      - teardown
+      - reviews
+      - marketing
+      - swot
+      - matrix
+      - reminders
+      - credits
+      - billing
+      - keys
+      - key
+      - apikey
+      - apikeys
+      command_menu:
+        priority_mode: replace
+        max_commands: 11
+        priority:
         - new
-        - reset
-        - stop
-        - start
-        - help
         - brands
-        - brand
-        - focus
         - competitors
         - teardown
         - reviews
         - marketing
         - swot
-        - matrix
         - reminders
         - credits
-        - billing
         - keys
-        - key
-        - apikey
-        - apikeys
-      command_menu:
-        priority_mode: replace
-        max_commands: 11
-        priority:
-          - new
-          - brands
-          - competitors
-          - teardown
-          - reviews
-          - marketing
-          - swot
-          - reminders
-          - credits
-          - keys
-          - help
+        - help

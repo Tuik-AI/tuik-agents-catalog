@@ -10,8 +10,8 @@ model:
   provider: openrouter-everything
   context_length: 1048576
 fallback_providers:
-  - provider: openrouter-everything
-    model: anthropic/claude-haiku-5.5
+- provider: openrouter-everything
+  model: anthropic/claude-haiku-5.5
 openrouter_everything:
   text: deepseek/deepseek-v4.1-flash-1214
   web_search: deepseek/deepseek-v4.1-flash-1214
@@ -61,7 +61,7 @@ security:
   allow_lazy_installs: false
   protected_instruction_files: true
   protected_instruction_extra_patterns:
-    - SKILL.md
+  - SKILL.md
 approvals:
   destructive_slash_confirm: false
 tool_loop_guardrails:
@@ -96,19 +96,19 @@ memory:
   user_profile_enabled: true
 skills:
   allowed_skills:
-    - onboarding-and-profiles
-    - zodiac-signs-guide
-    - natal-chart
-    - transits-and-horoscope
-    - yearly-forecast
-    - synastry-and-compatibility
-    - lunar-cycles-and-eclipses
-    - electional-timing
-    - astrology-news-and-briefings
-    - astrological-illustration
+  - onboarding-and-profiles
+  - zodiac-signs-guide
+  - natal-chart
+  - transits-and-horoscope
+  - yearly-forecast
+  - synastry-and-compatibility
+  - lunar-cycles-and-eclipses
+  - electional-timing
+  - astrology-news-and-briefings
+  - astrological-illustration
   disabled:
-    - hermes-agent
-    - autonomous-ai-agents
+  - hermes-agent
+  - autonomous-ai-agents
   external_dirs: []
   project_discovery: false
   creation_nudge_interval: 0
@@ -118,10 +118,10 @@ skills:
   guard_agent_created: false
 hooks:
   pre_tool_call:
-    - matcher: .*
-      command: __HERMES_PROFILE_DIR__/agent-hooks/guard-astrology.py
-      timeout: 10
-      fail_closed: true
+  - matcher: .*
+    command: __HERMES_PROFILE_DIR__/agent-hooks/guard-astrology.py
+    timeout: 10
+    fail_closed: true
 hooks_auto_accept: true
 agent:
   max_turns: 20
@@ -136,44 +136,46 @@ agent:
     chart wheels, and creates storybook illustrations ALWAYS on
     a pure solid white (#FFFFFF) background.
   disabled_toolsets:
-    - browser
-    - clarify
-    - code_execution
-    - coding
-    - computer_use
-    - connections
-    - delegation
-    - desktop_ui
-    - file
-    - kanban
-    - onboarding
-    - project
-    - session_search
-    - terminal
-    - todo
-    - tts
-    - video
-    - video_gen
-    - x_search
+  - browser
+  - clarify
+  - code_execution
+  - coding
+  - computer_use
+  - connections
+  - delegation
+  - desktop_ui
+  - file
+  - kanban
+  - onboarding
+  - project
+  - session_search
+  - terminal
+  - todo
+  - tts
+  - video
+  - video_gen
+  - x_search
 delegation:
   reasoning_effort: high
 platform_toolsets:
   cli:
-    - astro_tools
-    - cronjob
-    - image_gen
-    - memory
-    - skills
-    - vision
-    - web
+  - astro_tools
+  - cronjob
+  - image_gen
+  - memory
+  - skills
+  - vision
+  - web
+  - tuik_ops
   telegram:
-    - astro_tools
-    - cronjob
-    - image_gen
-    - memory
-    - skills
-    - vision
-    - web
+  - astro_tools
+  - cronjob
+  - image_gen
+  - memory
+  - skills
+  - vision
+  - web
+  - tuik_ops
 platforms:
   telegram:
     bot_name: Astrology Agent
@@ -183,6 +185,40 @@ platforms:
       disable_link_previews: true
       allow_admin_from: []
       user_allowed_commands:
+      - start
+      - chart
+      - signs
+      - today
+      - year
+      - moon
+      - synastry
+      - news
+      - art
+      - profiles
+      - reminders
+      - new
+      - reset
+      - stop
+      - help
+      - credits
+      - billing
+      - keys
+      - mapa
+      - signos
+      - hoje
+      - lua
+      - sinastria
+      - noticias
+      - arte
+      - perfis
+      - lembretes
+      - novo
+      - ajuda
+      command_menu:
+        priority_mode: replace
+        max_commands: 16
+        priority:
+        - new
         - start
         - chart
         - signs
@@ -194,56 +230,22 @@ platforms:
         - art
         - profiles
         - reminders
-        - new
-        - reset
+        - credits
+        - keys
         - stop
         - help
-        - credits
-        - billing
-        - keys
-        - mapa
-        - signos
-        - hoje
-        - lua
-        - sinastria
-        - noticias
-        - arte
-        - perfis
-        - lembretes
-        - novo
-        - ajuda
-      command_menu:
-        priority_mode: replace
-        max_commands: 16
-        priority:
-          - new
-          - start
-          - chart
-          - signs
-          - today
-          - year
-          - moon
-          - synastry
-          - news
-          - art
-          - profiles
-          - reminders
-          - credits
-          - keys
-          - stop
-          - help
 plugins:
   enabled:
-    - openrouter-everything
-    - astro-tools
-    - tuik-ops-commands
-    - celeste-telegram
+  - openrouter-everything
+  - astro-tools
+  - tuik-ops-commands
+  - celeste-telegram
   disabled:
-    - google
-    - hermes-mobile-app-connector
-    - homeassistant
-    - qqbot
-    - weixin
+  - google
+  - hermes-mobile-app-connector
+  - homeassistant
+  - qqbot
+  - weixin
   isolation: in_process
   entries:
     celeste-telegram:
@@ -264,10 +266,11 @@ gateway:
   strict: true
   trust_recent_files: false
   media_delivery_allow_dirs:
-    - __HERMES_PROFILE_DIR__/image_cache
-    - __HERMES_PROFILE_DIR__/cache/images
-    - __HERMES_PROFILE_DIR__/cache/generated/images
-    - __HERMES_PROFILE_DIR__/cache/vision
+  - __HERMES_PROFILE_DIR__/image_cache
+  - __HERMES_PROFILE_DIR__/cache/images
+  - __HERMES_PROFILE_DIR__/cache/generated/images
+  - __HERMES_PROFILE_DIR__/cache/vision
+  - __HERMES_PROFILE_DIR__/cache/exports
 tools:
   tool_search:
     enabled: false

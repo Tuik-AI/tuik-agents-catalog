@@ -162,6 +162,7 @@ CRON_TOOLS = frozenset({"cronjob_manage", "cronjob", "schedule_cronjob", "remove
 # Approved tools ONLY (fail-closed: terminal, execute_code, process, read_file, write_file, patch,
 # search_files, web_fetch, browser_* are ALL excluded and blocked).
 ALLOWED_TOOLS = frozenset({
+    "tuik_export_file",
     "skill_view",
     "skills_list",
     "vision_analyze",

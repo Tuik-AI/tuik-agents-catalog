@@ -90,6 +90,7 @@ def allowed_media_roots(*, env_getter: Any = None) -> tuple[Path, ...]:
         PROFILE_DIR / "audio_cache",
         PROFILE_DIR / "cache" / "images",
         PROFILE_DIR / "cache" / "generated" / "images",
+        PROFILE_DIR / "cache" / "exports",
         PROFILE_DIR / "workspace" / "exports",
     ]
     out: list[Path] = []

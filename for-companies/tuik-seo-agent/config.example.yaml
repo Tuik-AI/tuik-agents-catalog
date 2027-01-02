@@ -11,8 +11,8 @@ providers:
   openrouter:
     api_key: ${OPENROUTER_API_KEY}
 fallback_providers:
-  - provider: openrouter-everything
-    model: anthropic/claude-haiku-5.5
+- provider: openrouter-everything
+  model: anthropic/claude-haiku-5.5
 openrouter_everything:
   text: deepseek/deepseek-v4.1-flash-1214
   stt: openai/whisper-large-v3-turbo
@@ -58,7 +58,7 @@ security:
   allow_lazy_installs: false
   protected_instruction_files: true
   protected_instruction_extra_patterns:
-    - SKILL.md
+  - SKILL.md
 command_allowlist: []
 lsp:
   enabled: false
@@ -81,19 +81,19 @@ skills:
   external_dirs: []
   project_discovery: false
   allowed_skills:
-    - seo-onboarding-and-checkup
-    - on-page-and-tech-health
-    - title-and-ctr-rewrites
-    - unslop-and-answer-ready
-    - ai-search-visibility
-    - buyer-thread-radar
-    - internal-linking-and-money-pages
-    - competitor-and-vs-pages
-    - content-decay-and-cannibalization
-    - weekly-momentum-and-directories
+  - seo-onboarding-and-checkup
+  - on-page-and-tech-health
+  - title-and-ctr-rewrites
+  - unslop-and-answer-ready
+  - ai-search-visibility
+  - buyer-thread-radar
+  - internal-linking-and-money-pages
+  - competitor-and-vs-pages
+  - content-decay-and-cannibalization
+  - weekly-momentum-and-directories
   disabled:
-    - hermes-agent
-    - autonomous-ai-agents
+  - hermes-agent
+  - autonomous-ai-agents
 agent:
   max_turns: 35
   reasoning_effort: medium
@@ -105,30 +105,30 @@ agent:
     missions, live verification, buyer thread drafts, free Google Search Console
     and GA4 insights, and visual scorecards.
   disabled_toolsets:
-    - browser
-    - code_execution
-    - coding
-    - computer_use
-    - connections
-    - delegation
-    - desktop_ui
-    - file
-    - image_gen
-    - kanban
-    - onboarding
-    - project
-    - terminal
-    - todo
-    - tts
-    - video
-    - video_gen
-    - x_search
+  - browser
+  - code_execution
+  - coding
+  - computer_use
+  - connections
+  - delegation
+  - desktop_ui
+  - file
+  - image_gen
+  - kanban
+  - onboarding
+  - project
+  - terminal
+  - todo
+  - tts
+  - video
+  - video_gen
+  - x_search
 hooks:
   pre_tool_call:
-    - matcher: .*
-      command: __HERMES_PROFILE_DIR__/agent-hooks/guard-seo.py
-      timeout: 10
-      fail_closed: true
+  - matcher: .*
+    command: __HERMES_PROFILE_DIR__/agent-hooks/guard-seo.py
+    timeout: 10
+    fail_closed: true
 hooks_auto_accept: true
 tools:
   tool_search:
@@ -146,6 +146,16 @@ tool_loop_guardrails:
     same_tool_failure: 8
     idempotent_no_progress: 5
 toolsets:
+- seo_tools
+- cronjob
+- memory
+- skills
+- vision
+- stt
+- web
+- tuik_ops
+platform_toolsets:
+  cli:
   - seo_tools
   - cronjob
   - memory
@@ -153,23 +163,16 @@ toolsets:
   - vision
   - stt
   - web
-platform_toolsets:
-  cli:
-    - seo_tools
-    - cronjob
-    - memory
-    - skills
-    - vision
-    - stt
-    - web
+  - tuik_ops
   telegram:
-    - seo_tools
-    - cronjob
-    - memory
-    - skills
-    - vision
-    - stt
-    - web
+  - seo_tools
+  - cronjob
+  - memory
+  - skills
+  - vision
+  - stt
+  - web
+  - tuik_ops
 display:
   personality: concise
   suppress_warning_notifications: true
@@ -194,22 +197,23 @@ gateway:
   strict: true
   trust_recent_files: false
   media_delivery_allow_dirs:
-    - __HERMES_PROFILE_DIR__/image_cache
-    - __HERMES_PROFILE_DIR__/cache/images
-    - __HERMES_PROFILE_DIR__/cache/generated/images
-    - __HERMES_PROFILE_DIR__/cache
+  - __HERMES_PROFILE_DIR__/image_cache
+  - __HERMES_PROFILE_DIR__/cache/images
+  - __HERMES_PROFILE_DIR__/cache/generated/images
+  - __HERMES_PROFILE_DIR__/cache
+  - __HERMES_PROFILE_DIR__/cache/exports
 plugins:
   enabled:
-    - tuik-ops-commands
-    - openrouter-everything
-    - seo-tools
-    - seo-telegram
+  - tuik-ops-commands
+  - openrouter-everything
+  - seo-tools
+  - seo-telegram
   disabled:
-    - google
-    - hermes-mobile-app-connector
-    - homeassistant
-    - qqbot
-    - weixin
+  - google
+  - hermes-mobile-app-connector
+  - homeassistant
+  - qqbot
+  - weixin
   isolation: in_process
   entries:
     seo-telegram:
@@ -223,44 +227,44 @@ platforms:
       disable_link_previews: true
       allow_admin_from: []
       user_allowed_commands:
-        - start
-        - help
-        - checkup
-        - roast
-        - mission
-        - ai
-        - aeo
-        - threads
-        - competitor
-        - rival
-        - scorecard
-        - score
-        - connect_google
-        - sites
-        - mode
-        - reminders
-        - budget
-        - credits
-        - billing
-        - keys
-        - new
-        - reset
-        - stop
+      - start
+      - help
+      - checkup
+      - roast
+      - mission
+      - ai
+      - aeo
+      - threads
+      - competitor
+      - rival
+      - scorecard
+      - score
+      - connect_google
+      - sites
+      - mode
+      - reminders
+      - budget
+      - credits
+      - billing
+      - keys
+      - new
+      - reset
+      - stop
       command_menu:
         priority_mode: replace
         max_commands: 11
         priority:
-          - new
-          - start
-          - checkup
-          - mission
-          - ai
-          - threads
-          - competitor
-          - scorecard
-          - connect_google
-          - sites
-          - mode
+        - new
+        - start
+        - checkup
+        - mission
+        - ai
+        - threads
+        - competitor
+        - scorecard
+        - connect_google
+        - sites
+        - mode
 platform_hints:
   telegram:
     replace: >-

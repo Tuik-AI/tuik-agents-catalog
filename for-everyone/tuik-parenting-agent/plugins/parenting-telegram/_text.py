@@ -38,9 +38,9 @@ _WORKSPACE_SETTINGS_RE = re.compile(
 )
 _SAFE_MEDIA_ROOTS = tuple(
     (PROFILE_DIR / sub).resolve()
-    for sub in ("workspace/exports", "image_cache", "cache/images", "cache/vision", "cache/documents")
+    for sub in ("workspace/exports", "image_cache", "cache/images", "cache/vision", "cache/documents", "cache/exports")
 )
-_SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".csv"})
+_SAFE_MEDIA_EXTS = frozenset({".png", ".jpg", ".jpeg", ".webp", ".gif", ".pdf", ".csv", ".md", ".txt", ".json"})
 _DENIED_MEDIA_NAMES = frozenset({
     ".env", "config.yaml", "config.example.yaml", "auth.json", "state.db",
     "soul.md", "family_state.json", "family_logs.json", "milk_stash.json",
